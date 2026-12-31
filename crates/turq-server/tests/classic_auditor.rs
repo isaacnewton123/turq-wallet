@@ -593,7 +593,7 @@ mod batch_and_parallel_tests {
     };
     use turq_types::{AssetFlags, ExposureTier, StroopAmount, STELLAR_TESTNET_PASSPHRASE};
 
-    use crate::common::dummy_g_address;
+    use crate::common::{dummy_g_address, InFlightGuard};
 
     #[derive(Default)]
     struct InstrumentedMockState {
@@ -612,24 +612,6 @@ mod batch_and_parallel_tests {
         stage2_holder: Option<String>,
         stage2_barrier: Option<Arc<Barrier>>,
         stage2_barrier_remaining: usize,
-    }
-
-    struct InFlightGuard {
-        in_flight: Arc<AtomicUsize>,
-    }
-
-    impl InFlightGuard {
-        fn enter(in_flight: Arc<AtomicUsize>, max_in_flight: &Arc<AtomicUsize>) -> Self {
-            let current = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
-            max_in_flight.fetch_max(current, Ordering::SeqCst);
-            Self { in_flight }
-        }
-    }
-
-    impl Drop for InFlightGuard {
-        fn drop(&mut self) {
-            self.in_flight.fetch_sub(1, Ordering::SeqCst);
-        }
     }
 
     impl InstrumentedMockState {

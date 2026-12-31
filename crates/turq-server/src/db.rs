@@ -1387,6 +1387,26 @@ impl TurqDb {
         Ok(false)
     }
 
+    /// Evaluates transfer guardrails against an already-loaded `PolicyGuardrails` snapshot.
+    pub async fn evaluate_transfer_with_policy(
+        &self,
+        c_address: &str,
+        policy: &PolicyGuardrails,
+        recipient: &str,
+        amount_stroops: StroopAmount,
+        is_regulated_asset: bool,
+    ) -> Result<Vec<RiskFlag>, McpErrorCode> {
+        let is_known_recipient = self.is_known_recipient(c_address, recipient).await?;
+
+        let input = TransferEvaluationInput {
+            recipient: recipient.to_owned(),
+            amount_stroops,
+            is_known_recipient,
+            is_regulated_asset,
+        };
+        validate_transfer_policy(policy, &input)
+    }
+
     /// Evaluates transfer guardrails (must be invoked while holding `wallet_lock(c_address)`).
     pub async fn evaluate_transfer_under_lock(
         &self,
@@ -1399,16 +1419,14 @@ impl TurqDb {
         let (c_address, policy) = self
             .load_policy_guardrails_with_wallet(token_id, now)
             .await?;
-
-        let is_known_recipient = self.is_known_recipient(&c_address, recipient).await?;
-
-        let input = TransferEvaluationInput {
-            recipient: recipient.to_owned(),
+        self.evaluate_transfer_with_policy(
+            &c_address,
+            &policy,
+            recipient,
             amount_stroops,
-            is_known_recipient,
             is_regulated_asset,
-        };
-        validate_transfer_policy(&policy, &input)
+        )
+        .await
     }
 
     /// Evaluates contract-call guardrails against an already-loaded `PolicyGuardrails` snapshot.
@@ -3207,6 +3225,235 @@ mod tests {
             false,
             false,
         );
+        assert_eq!(actual_frozen, expected_frozen);
+        assert_eq!(actual_frozen, Err(McpErrorCode::WalletFrozen));
+    }
+
+    #[tokio::test]
+    async fn evaluate_transfer_with_policy_matches_under_lock_for_all_states() {
+        let db = TurqDb::connect(":memory:").await.expect("connect memory");
+        let c_address = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
+        let known_recipient = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+        let unknown_recipient = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+        let pk_hex = hex::encode([0x77u8; ML_DSA_65_PK_LEN]);
+        db.upsert_wallet(c_address, &pk_hex)
+            .await
+            .expect("upsert wallet");
+
+        let token = db
+            .create_scoped_token(
+                NewScopedTokenParams {
+                    c_address: c_address.to_owned(),
+                    label: "transfer-policy-parity-agent".to_owned(),
+                    scopes: vec![TokenScope::ProposeTransfer],
+                    per_tx_limit_stroops: StroopAmount(100_000_000),
+                    daily_limit_stroops: StroopAmount(150_000_000),
+                    allowed_recipients: vec![],
+                    allowed_contracts: vec![],
+                    ttl_seconds: 3_600,
+                },
+                &hex::encode([0x88u8; 32]),
+            )
+            .await
+            .expect("create scoped token");
+
+        // Seed an older settled approval (>24h ago) so known_recipient is known
+        // without consuming the rolling 24h daily budget.
+        let settled_time = (Utc::now() - chrono::TimeDelta::hours(48)).to_rfc3339();
+        let expires_at = (Utc::now() + chrono::TimeDelta::hours(1)).to_rfc3339();
+        sqlx::query(
+            "INSERT INTO approval_requests (
+                 approval_id, c_address, token_id, kind, status, asset_or_contract,
+                 method, recipient, amount_stroops, args_json, unsigned_xdr,
+                 risk_flags_json, summary, tx_hash, error_message,
+                 expires_at, created_at, updated_at
+             ) VALUES (?, ?, ?, 'transfer', 'APPROVED_SETTLED', 'XLM', 'transfer', ?, '1000000', '{}', '', '[]', 'seed settled', NULL, NULL, ?, ?, ?)",
+        )
+        .bind("apr_transfer_parity_settled")
+        .bind(c_address)
+        .bind(&token.token_id)
+        .bind(known_recipient)
+        .bind(&expires_at)
+        .bind(&settled_time)
+        .bind(&settled_time)
+        .execute(db.pool())
+        .await
+        .expect("insert settled approval");
+
+        let now = Utc::now();
+        let policy = db
+            .load_policy_guardrails(&token.token_id, now)
+            .await
+            .expect("load policy");
+
+        // 1. Known recipient, non-regulated asset
+        let expected_known = db
+            .evaluate_transfer_under_lock(
+                &token.token_id,
+                known_recipient,
+                StroopAmount(10_000_000),
+                false,
+                now,
+            )
+            .await;
+        let actual_known = db
+            .evaluate_transfer_with_policy(
+                c_address,
+                &policy,
+                known_recipient,
+                StroopAmount(10_000_000),
+                false,
+            )
+            .await;
+        assert_eq!(actual_known, expected_known);
+        assert_eq!(actual_known, Ok(vec![]));
+
+        // 2. Unknown recipient, non-regulated asset
+        let expected_unknown = db
+            .evaluate_transfer_under_lock(
+                &token.token_id,
+                unknown_recipient,
+                StroopAmount(10_000_000),
+                false,
+                now,
+            )
+            .await;
+        let actual_unknown = db
+            .evaluate_transfer_with_policy(
+                c_address,
+                &policy,
+                unknown_recipient,
+                StroopAmount(10_000_000),
+                false,
+            )
+            .await;
+        assert_eq!(actual_unknown, expected_unknown);
+        assert_eq!(actual_unknown, Ok(vec![RiskFlag::NewRecipient]));
+
+        // 3. Regulated asset (both known and unknown recipients)
+        let expected_regulated_known = db
+            .evaluate_transfer_under_lock(
+                &token.token_id,
+                known_recipient,
+                StroopAmount(10_000_000),
+                true,
+                now,
+            )
+            .await;
+        let actual_regulated_known = db
+            .evaluate_transfer_with_policy(
+                c_address,
+                &policy,
+                known_recipient,
+                StroopAmount(10_000_000),
+                true,
+            )
+            .await;
+        assert_eq!(actual_regulated_known, expected_regulated_known);
+        assert_eq!(
+            actual_regulated_known,
+            Ok(vec![RiskFlag::RegulatedAssetFlag])
+        );
+
+        let expected_regulated_unknown = db
+            .evaluate_transfer_under_lock(
+                &token.token_id,
+                unknown_recipient,
+                StroopAmount(10_000_000),
+                true,
+                now,
+            )
+            .await;
+        let actual_regulated_unknown = db
+            .evaluate_transfer_with_policy(
+                c_address,
+                &policy,
+                unknown_recipient,
+                StroopAmount(10_000_000),
+                true,
+            )
+            .await;
+        assert_eq!(actual_regulated_unknown, expected_regulated_unknown);
+        assert_eq!(
+            actual_regulated_unknown,
+            Ok(vec![RiskFlag::NewRecipient, RiskFlag::RegulatedAssetFlag])
+        );
+
+        // 4. Daily limit rejection (seed 120M pending in rolling 24h window; 50M <= 100M per-tx but 170M > 150M daily)
+        let recent_time = now.to_rfc3339();
+        sqlx::query(
+            "INSERT INTO approval_requests (
+                 approval_id, c_address, token_id, kind, status, asset_or_contract,
+                 method, recipient, amount_stroops, args_json, unsigned_xdr,
+                 risk_flags_json, summary, tx_hash, error_message,
+                 expires_at, created_at, updated_at
+             ) VALUES (?, ?, ?, 'transfer', 'PENDING_APPROVAL', 'XLM', 'transfer', ?, '120000000', '{}', '', '[]', 'seed pending', NULL, NULL, ?, ?, ?)",
+        )
+        .bind("apr_transfer_parity_pending")
+        .bind(c_address)
+        .bind(&token.token_id)
+        .bind(known_recipient)
+        .bind(&expires_at)
+        .bind(&recent_time)
+        .bind(&recent_time)
+        .execute(db.pool())
+        .await
+        .expect("insert pending approval");
+
+        let used_policy = db
+            .load_policy_guardrails(&token.token_id, now)
+            .await
+            .expect("load policy after pending approval");
+        let expected_daily_exceeded = db
+            .evaluate_transfer_under_lock(
+                &token.token_id,
+                known_recipient,
+                StroopAmount(50_000_000),
+                false,
+                now,
+            )
+            .await;
+        let actual_daily_exceeded = db
+            .evaluate_transfer_with_policy(
+                c_address,
+                &used_policy,
+                known_recipient,
+                StroopAmount(50_000_000),
+                false,
+            )
+            .await;
+        assert_eq!(actual_daily_exceeded, expected_daily_exceeded);
+        assert_eq!(
+            actual_daily_exceeded,
+            Err(McpErrorCode::PolicyLimitExceeded)
+        );
+
+        // 5. Frozen wallet
+        db.set_wallet_frozen(c_address, true, None)
+            .await
+            .expect("freeze wallet");
+        let frozen_policy = db
+            .load_policy_guardrails(&token.token_id, now)
+            .await
+            .expect("load frozen policy");
+        let expected_frozen = db
+            .evaluate_transfer_under_lock(
+                &token.token_id,
+                known_recipient,
+                StroopAmount(10_000_000),
+                false,
+                now,
+            )
+            .await;
+        let actual_frozen = db
+            .evaluate_transfer_with_policy(
+                c_address,
+                &frozen_policy,
+                known_recipient,
+                StroopAmount(10_000_000),
+                false,
+            )
+            .await;
         assert_eq!(actual_frozen, expected_frozen);
         assert_eq!(actual_frozen, Err(McpErrorCode::WalletFrozen));
     }

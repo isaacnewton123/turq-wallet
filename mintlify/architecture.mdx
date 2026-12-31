@@ -94,6 +94,7 @@ Every post-quantum transaction uses Soroban's two-pass workflow so Protocol 30 C
 
 Before `turq-server` wraps any browser-submitted transaction with its Testnet `G...` fee-payer signature, `xdr_guard` validates:
 
+- Client-supplied `TransactionEnvelope` XDR decodes within `CLIENT_XDR_LIMITS` (max recursion depth `64`, max decoded length `256 KiB`; oversized or overly nested payloads fail with HTTP `400` `INVALID_INPUT`), while upstream Soroban RPC and explorer XDR payloads decode within `RPC_XDR_LIMITS` (max recursion depth `64`, max decoded length `4 MiB`).
 - The transaction contains exactly one `InvokeHostFunction` (or `ExtendFootprintTtl` / `RestoreFootprint`) operation.
 - Neither the operation's `source_account` nor any `SorobanAuthorizationEntry` credential references the relayer's `G...` address (blocking auth spoofing against the fee-payer).
 - Simulated `minResourceFee` and inclusion fees remain within configured relayer ceilings (`TURQ_MAX_RESOURCE_FEE_STROOPS`, `TURQ_MAX_INCLUSION_FEE_STROOPS`).
