@@ -48,6 +48,7 @@ pre-commit:
     ci-path-filters:
       glob:
         - ".github/workflows/ci.yml"
+        - ".github/workflows/release.yml"
         - "scripts/verify-ci-path-filters.mjs"
         - "apps/*/package.json"
         - "packages/*/package.json"
