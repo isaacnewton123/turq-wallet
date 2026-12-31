@@ -23,7 +23,7 @@ We acknowledge reports within 48 hours and coordinate disclosure after a fix is 
 
 Security issues we prioritize include:
 
-- Bypassing `TurqAccount::__check_auth` or ML-DSA-65 context separation (`turq:soroban-auth:v1` vs `turq:message:v1`)
+- Bypassing `TurqAccount::__check_auth` or ML-DSA-65 context separation (`turq:soroban-auth:v1`, `turq:message:v1`, and `turq:admin-proof:v1`)
 - Key custody leaks, missing secret zeroization, or vault encryption flaws in `crates/turq-crypto`
 - Relayer fee-sponsorship abuse or XDR validation bypasses in `crates/turq-server`
 - Policy cap, allowlist, revocation, or Emergency Pause bypasses in Turq MCP
