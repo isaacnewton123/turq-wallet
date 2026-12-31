@@ -122,4 +122,44 @@ describe("Next.js App Router route metadata titles", () => {
     const uniqueTitles = new Set(resolvedTitles.values());
     expect(uniqueTitles.size).toBe(discoveredRoutes.length);
   });
+
+  it('opts into OS text scaling via metadata.other["text-scale"] = "scale" without root font-size overrides', () => {
+    const layoutSource = readFileSync(join(appDir, "layout.tsx"), "utf8");
+    expect(layoutSource).toMatch(
+      /export\s+const\s+metadata\s*:\s*Metadata\s*=\s*\{[\s\S]*?other\s*:\s*\{[\s\S]*?["']text-scale["']\s*:\s*["']scale["']/,
+    );
+
+    const stylesheets = [
+      { label: "apps/web/src/app/globals.css", path: join(appDir, "globals.css") },
+      {
+        label: "packages/wallet-ui/src/styles/base.css",
+        path: resolve(__dirname, "../../../../../packages/wallet-ui/src/styles/base.css"),
+      },
+    ];
+
+    for (const { label, path } of stylesheets) {
+      const css = readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      expect(css, `Expected no env(preferred-text-scale) in ${label}`).not.toMatch(
+        /env\(\s*preferred-text-scale\b/i,
+      );
+
+      for (const match of css.matchAll(/([^{}@]+)\{([^{}]*)\}/g)) {
+        const selectorList = match[1] ?? "";
+        const declarations = match[2] ?? "";
+        const selectors = selectorList
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const targetsRoot = selectors.some((selector) =>
+          /^(?:html|:root)(?:[:[.#][^\s>+~]*|\([^)]*\))*$/i.test(selector),
+        );
+        if (targetsRoot) {
+          expect(
+            declarations,
+            `Expected no root font-size override on "${selectorList.trim()}" in ${label}`,
+          ).not.toMatch(/(?:^|[;\s])font-size\s*:/i);
+        }
+      }
+    }
+  });
 });

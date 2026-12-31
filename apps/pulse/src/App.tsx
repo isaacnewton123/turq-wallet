@@ -185,19 +185,19 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    let active = true;
-    void fetchPulseHealth()
+    const controller = new AbortController();
+    void fetchPulseHealth({ signal: controller.signal, priority: "low" })
       .then((info) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setHealth(info);
         setHealthError(null);
       })
       .catch((err) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setHealthError(formatHealthError(err));
       });
     return () => {
-      active = false;
+      controller.abort();
     };
   }, []);
 

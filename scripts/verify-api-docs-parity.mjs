@@ -24,6 +24,10 @@
  * 12. `sep41_amount_arg_index` and `sep41_recipient_arg_index` SEP-41 method and `allowed_recipients`
  *     coverage across MCP policy & setup docs.
  * 13. `mintlify/skill.md` frontmatter `metadata.version` parity with `apps/extension/package.json`.
+ * 14. `TURQ_MCP_*` env defaults (`crates/turq-server/src/config.rs`) and `MCP_MAX_REQUEST_BODY_BYTES`
+ *     (`crates/turq-server/src/mcp.rs`) parity across `.env.example`, `docs/mcp-protocol.md`,
+ *     `mintlify/api-reference.mdx`, `mintlify/mcp-tools-reference.mdx`, and
+ *     `mintlify/agent-mcp-setup.mdx`.
  *
  * Usage:
  *   node scripts/verify-api-docs-parity.mjs [--openapi <path>] [--api-reference <path>]
@@ -38,6 +42,7 @@ const REPO_ROOT = path.resolve(__dirname, "..");
 
 const DEFAULT_OPENAPI_REL = "mintlify/openapi.yaml";
 const DEFAULT_API_REF_REL = "mintlify/api-reference.mdx";
+const ENV_EXAMPLE_REL = ".env.example";
 const EXTENSION_PACKAGE_JSON_REL = "apps/extension/package.json";
 const SKILL_MD_REL = "mintlify/skill.md";
 const PARITY_SCRIPT_REL = "scripts/verify-api-docs-parity.mjs";
@@ -47,7 +52,13 @@ const MCP_SEP41_DOC_PATHS = [
   "mintlify/wallet-review-and-approvals.mdx",
   "mintlify/agent-mcp-setup.mdx",
 ];
+const MCP_HARDENING_DOC_PATHS = [
+  "docs/mcp-protocol.md",
+  "mintlify/mcp-tools-reference.mdx",
+  "mintlify/agent-mcp-setup.mdx",
+];
 export const API_DOCS_PARITY_PATHS = Object.freeze([
+  ENV_EXAMPLE_REL,
   DEFAULT_OPENAPI_REL,
   DEFAULT_API_REF_REL,
   ...MCP_SEP41_DOC_PATHS,
@@ -899,12 +910,224 @@ function verifySkillVersionParity(errors) {
   return actualVersion;
 }
 
+function parseRustIntExpr(expr) {
+  const cleaned = expr.trim();
+  if (/^[0-9_]+$/.test(cleaned)) {
+    return Number.parseInt(cleaned.replaceAll("_", ""), 10);
+  }
+  const mulMatch = cleaned.match(/^([0-9_]+)\s*\*\s*([0-9_]+)$/);
+  if (mulMatch) {
+    return (
+      Number.parseInt(mulMatch[1].replaceAll("_", ""), 10) *
+      Number.parseInt(mulMatch[2].replaceAll("_", ""), 10)
+    );
+  }
+  return null;
+}
+
+function extractMcpConfigDefaults(configRs, errors) {
+  const defaultImplMatch = configRs.match(
+    /impl\s+Default\s+for\s+ServerConfig\s*\{[\s\S]*?Self\s*\{([\s\S]*?)\n\s{8}\}/m,
+  );
+  if (!defaultImplMatch) {
+    errors.push(
+      "[config.rs] Could not locate impl Default for ServerConfig in crates/turq-server/src/config.rs.",
+    );
+    return null;
+  }
+  const defaultBody = defaultImplMatch[1];
+
+  const envBindings = [];
+  const envParseRe =
+    /(\w+)\s*:\s*env_parse\(\s*"(TURQ_MCP_[A-Z0-9_]+)"\s*,\s*defaults\.(\w+)\s*,?\s*\)/g;
+  for (const match of configRs.matchAll(envParseRe)) {
+    const [, fieldName, envName, defaultField] = match;
+    const defaultValMatch = defaultBody.match(
+      new RegExp(`\\b${defaultField}\\s*:\\s*([0-9_]+)\\s*,`),
+    );
+    if (!defaultValMatch) {
+      errors.push(
+        `[config.rs] Could not extract default value for ${defaultField} (${envName}) in ServerConfig::default().`,
+      );
+      continue;
+    }
+    const defaultValue = parseRustIntExpr(defaultValMatch[1]);
+    if (defaultValue === null || Number.isNaN(defaultValue)) {
+      errors.push(
+        `[config.rs] Could not parse integer default "${defaultValMatch[1]}" for ${envName}.`,
+      );
+      continue;
+    }
+    envBindings.push({ fieldName, envName, defaultValue });
+  }
+
+  const expectedFields = [
+    "mcp_ip_hourly_limit",
+    "mcp_global_hourly_limit",
+    "mcp_max_sessions_global",
+    "mcp_max_sessions_per_token",
+    "mcp_session_keep_alive_secs",
+  ];
+  const byField = new Map(envBindings.map((item) => [item.fieldName, item]));
+  for (const field of expectedFields) {
+    if (!byField.has(field)) {
+      errors.push(
+        `[config.rs] Missing TURQ_MCP_* env_parse binding for ${field} in crates/turq-server/src/config.rs.`,
+      );
+    }
+  }
+  if (byField.size < expectedFields.length) {
+    return null;
+  }
+
+  return {
+    envBindings,
+    byField,
+  };
+}
+
+function extractMcpMaxRequestBodyBytes(mcpRs, errors) {
+  const match = mcpRs.match(/pub\s+const\s+MCP_MAX_REQUEST_BODY_BYTES\s*:\s*usize\s*=\s*([^;]+);/);
+  if (!match) {
+    errors.push(
+      "[mcp.rs] Could not extract MCP_MAX_REQUEST_BODY_BYTES from crates/turq-server/src/mcp.rs.",
+    );
+    return null;
+  }
+  const bytes = parseRustIntExpr(match[1]);
+  if (bytes === null || Number.isNaN(bytes) || bytes <= 0 || bytes % 1024 !== 0) {
+    errors.push(
+      `[mcp.rs] Could not parse MCP_MAX_REQUEST_BODY_BYTES expression "${match[1].trim()}" as a positive KiB multiple.`,
+    );
+    return null;
+  }
+  return { bytes, kib: bytes / 1024 };
+}
+
+function parseEnvFile(content) {
+  const values = new Map();
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const eqIdx = line.indexOf("=");
+    if (eqIdx === -1) continue;
+    const key = line.slice(0, eqIdx).trim();
+    const val = line.slice(eqIdx + 1).trim();
+    if (key) {
+      values.set(key, val);
+    }
+  }
+  return values;
+}
+
+function hasIntegerToken(text, value) {
+  const plain = String(value);
+  const formatted = value.toLocaleString("en-US");
+  const pattern = plain === formatted ? `\\b${plain}\\b` : `\\b(?:${plain}|${formatted})\\b`;
+  return new RegExp(pattern).test(text);
+}
+
+function verifyMcpHardeningParity(configRs, mcpRs, apiRefMdx, errors) {
+  const configDefaults = extractMcpConfigDefaults(configRs, errors);
+  const bodyLimit = extractMcpMaxRequestBodyBytes(mcpRs, errors);
+  if (!configDefaults || !bodyLimit) {
+    return { envVarsChecked: 0, bodyLimitKiB: bodyLimit?.kib ?? null };
+  }
+
+  const envMap = parseEnvFile(readRepoFile(ENV_EXAMPLE_REL));
+  for (const { envName, defaultValue } of configDefaults.envBindings) {
+    const actual = envMap.get(envName);
+    const expected = String(defaultValue);
+    if (actual === undefined) {
+      errors.push(`[${ENV_EXAMPLE_REL}] Missing ${envName}=${expected} from config.rs.`);
+    } else if (actual !== expected) {
+      errors.push(
+        `[${ENV_EXAMPLE_REL}] ${envName} is "${actual}", expected "${expected}" to match crates/turq-server/src/config.rs.`,
+      );
+    }
+  }
+
+  const ipHourly = configDefaults.byField.get("mcp_ip_hourly_limit").defaultValue;
+  const globalHourly = configDefaults.byField.get("mcp_global_hourly_limit").defaultValue;
+  const maxGlobal = configDefaults.byField.get("mcp_max_sessions_global").defaultValue;
+  const maxPerToken = configDefaults.byField.get("mcp_max_sessions_per_token").defaultValue;
+  const keepAliveSecs = configDefaults.byField.get("mcp_session_keep_alive_secs").defaultValue;
+
+  const docsToCheck = [
+    ...MCP_HARDENING_DOC_PATHS.map((relPath) => ({ relPath, content: readRepoFile(relPath) })),
+    { relPath: DEFAULT_API_REF_REL, content: apiRefMdx },
+  ];
+
+  const requiredTokens = [
+    `${bodyLimit.kib} KiB`,
+    "401",
+    "413",
+    "429",
+    "RATE_LIMITED",
+    "503",
+    "MCP_SESSION_CAPACITY_EXCEEDED",
+    "Retry-After",
+    "mcp-session-id",
+    "DELETE /mcp",
+  ];
+
+  for (const { relPath, content } of docsToCheck) {
+    for (const token of requiredTokens) {
+      if (!content.includes(token)) {
+        errors.push(`[${relPath}] Missing /mcp transport guard token "${token}".`);
+      }
+    }
+
+    if (!new RegExp(`\\b${ipHourly}/h\\b`).test(content)) {
+      errors.push(
+        `[${relPath}] Missing per-IP /mcp hourly rate limit "${ipHourly}/h" (TURQ_MCP_IP_HOURLY_LIMIT).`,
+      );
+    }
+
+    const globalFormatted = globalHourly.toLocaleString("en-US");
+    const globalRatePattern =
+      String(globalHourly) === globalFormatted
+        ? `\\b${globalHourly}/h\\b`
+        : `\\b(?:${globalHourly}|${globalFormatted})/h\\b`;
+    if (!new RegExp(globalRatePattern).test(content)) {
+      errors.push(
+        `[${relPath}] Missing global /mcp hourly rate limit "${globalHourly}/h" (TURQ_MCP_GLOBAL_HOURLY_LIMIT).`,
+      );
+    }
+
+    if (!hasIntegerToken(content, maxPerToken)) {
+      errors.push(
+        `[${relPath}] Missing per-token concurrent /mcp session cap "${maxPerToken}" (TURQ_MCP_MAX_SESSIONS_PER_TOKEN).`,
+      );
+    }
+
+    if (!hasIntegerToken(content, maxGlobal)) {
+      errors.push(
+        `[${relPath}] Missing global concurrent /mcp session cap "${maxGlobal}" (TURQ_MCP_MAX_SESSIONS_GLOBAL).`,
+      );
+    }
+
+    if (!new RegExp(`\\b${keepAliveSecs}s\\b`).test(content)) {
+      errors.push(
+        `[${relPath}] Missing /mcp idle keep-alive timeout "${keepAliveSecs}s" (TURQ_MCP_SESSION_KEEP_ALIVE_SECS).`,
+      );
+    }
+  }
+
+  return {
+    envVarsChecked: configDefaults.envBindings.length,
+    bodyLimitKiB: bodyLimit.kib,
+  };
+}
+
 function verify() {
   const { openapiFile, apiRefFile } = parseArgs(process.argv.slice(2));
   const openapiYaml = fs.readFileSync(openapiFile, "utf8");
   const apiRefMdx = fs.readFileSync(apiRefFile, "utf8");
 
   const signingRs = stripTestModule(readRepoFile("crates/turq-crypto/src/signing.rs"));
+  const configRs = stripTestModule(readRepoFile("crates/turq-server/src/config.rs"));
+  const mcpRs = stripTestModule(readRepoFile("crates/turq-server/src/mcp.rs"));
   const routesRs = stripTestModule(readRepoFile("crates/turq-server/src/routes.rs"));
   const dbRs = stripTestModule(readRepoFile("crates/turq-server/src/db.rs"));
   const stateRs = stripTestModule(readRepoFile("crates/turq-server/src/state.rs"));
@@ -926,6 +1149,8 @@ function verify() {
   const { amountMethods: sep41Methods, recipientMethods: sep41RecipientMethods } =
     verifySep41DocsParity(stateRs, errors);
   const skillVersion = verifySkillVersionParity(errors);
+  const { envVarsChecked: mcpEnvVarsChecked, bodyLimitKiB: mcpBodyLimitKiB } =
+    verifyMcpHardeningParity(configRs, mcpRs, apiRefMdx, errors);
 
   if (errors.length > 0) {
     console.error("API docs / OpenAPI parity check FAILED:");
@@ -936,7 +1161,7 @@ function verify() {
   }
 
   console.log(
-    `API docs / OpenAPI parity check passed (${errorCodesChecked} live AppError codes, signing constants, response/request schemas, ${sep41Methods.length} SEP-41 amount methods [${sep41Methods.join(", ")}], ${sep41RecipientMethods.length} SEP-41 recipient methods [${sep41RecipientMethods.join(", ")}], and skill version ${skillVersion} verified).`,
+    `API docs / OpenAPI parity check passed (${errorCodesChecked} live AppError codes, signing constants, response/request schemas, ${sep41Methods.length} SEP-41 amount methods [${sep41Methods.join(", ")}], ${sep41RecipientMethods.length} SEP-41 recipient methods [${sep41RecipientMethods.join(", ")}], ${mcpEnvVarsChecked} TURQ_MCP_* env defaults, ${mcpBodyLimitKiB} KiB /mcp body limit, and skill version ${skillVersion} verified).`,
   );
 }
 
