@@ -83,13 +83,15 @@ function globToRegExp(pattern) {
 
 function hasWasmExports(exportsField) {
   if (typeof exportsField === "string") {
-    return exportsField.endsWith(".wasm");
+    return exportsField.endsWith(".wasm") || exportsField.startsWith("./wasm/");
   }
   if (Array.isArray(exportsField)) {
     return exportsField.some((entry) => hasWasmExports(entry));
   }
   if (exportsField && typeof exportsField === "object") {
-    return Object.values(exportsField).some((entry) => hasWasmExports(entry));
+    return Object.entries(exportsField).some(
+      ([key, entry]) => key === "./wasm" || key.startsWith("./wasm/") || hasWasmExports(entry),
+    );
   }
   return false;
 }
@@ -250,6 +252,109 @@ function discoverCrossWorkspaceScriptImports(workspaces) {
     }
   }
   return edges;
+}
+
+function tokenizeShellArgs(argString) {
+  const tokens = [];
+  const tokenRe = /"([^"]*)"|'([^']*)'|(\S+)/g;
+  for (const match of argString.matchAll(tokenRe)) {
+    tokens.push(match[1] ?? match[2] ?? match[3]);
+  }
+  return tokens;
+}
+
+const WASM_PACK_VALUE_FLAGS = new Set([
+  "-t",
+  "--target",
+  "--out-name",
+  "-s",
+  "--scope",
+  "-m",
+  "--mode",
+  "--profile",
+  "--features",
+  "--manifest-path",
+  "--log-level",
+  "--color",
+]);
+
+function discoverWasmPackOutputWorkspaces(workflow, workspaces) {
+  const rustBuildJob = workflow.jobs.get("rust-build-artifacts");
+  if (!rustBuildJob) return [];
+
+  // Join shell backslash line continuations within the job block.
+  const logicalLines = [];
+  let buffer = "";
+  for (const rawLine of rustBuildJob.lines) {
+    const trimmed = rawLine.trim();
+    if (!buffer && trimmed.startsWith("#")) continue;
+    if (trimmed.endsWith("\\")) {
+      buffer += `${trimmed.slice(0, -1)} `;
+    } else {
+      buffer += trimmed;
+      if (buffer.trim()) {
+        logicalLines.push(buffer.trim());
+      }
+      buffer = "";
+    }
+  }
+  if (buffer.trim()) {
+    logicalLines.push(buffer.trim());
+  }
+
+  const matchedWorkspaces = new Set();
+  for (const line of logicalLines) {
+    const commandLine = line.replace(/^run:\s*/, "");
+    const segments = commandLine.split(/\s*(?:&&|;)\s*/);
+    let currentDir = ".";
+
+    for (const segment of segments) {
+      const cdMatch = segment.match(/^cd\s+(?:"([^"]+)"|'([^']+)'|(\S+))/);
+      if (cdMatch) {
+        currentDir = path.join(currentDir, cdMatch[1] ?? cdMatch[2] ?? cdMatch[3]);
+        continue;
+      }
+
+      const wasmPackMatch = segment.match(/\bwasm-pack\s+build\b(.*)$/);
+      if (!wasmPackMatch) continue;
+
+      const tokens = tokenizeShellArgs(wasmPackMatch[1]);
+      let crateDir = ".";
+      let crateDirSet = false;
+      let outDir = null;
+
+      for (let i = 0; i < tokens.length; i += 1) {
+        const token = tokens[i];
+        if (token === "--") break;
+        if (token === "--out-dir" || token === "-d") {
+          if (i + 1 < tokens.length) {
+            outDir = tokens[i + 1];
+            i += 1;
+          }
+        } else if (token.startsWith("--out-dir=")) {
+          outDir = token.slice("--out-dir=".length);
+        } else if (token.startsWith("-d=")) {
+          outDir = token.slice("-d=".length);
+        } else if (WASM_PACK_VALUE_FLAGS.has(token)) {
+          i += 1;
+        } else if (!token.startsWith("-") && !crateDirSet) {
+          crateDir = token;
+          crateDirSet = true;
+        }
+      }
+
+      if (!outDir) continue;
+      const baseDirAbs = path.resolve(REPO_ROOT, currentDir, crateDir);
+      const resolvedOutAbs = path.resolve(baseDirAbs, outDir);
+      const relOutDir = toPosix(path.relative(REPO_ROOT, resolvedOutAbs));
+      const ownerWorkspace = findOwnerWorkspace(relOutDir, workspaces);
+      if (ownerWorkspace) {
+        matchedWorkspaces.add(ownerWorkspace);
+      }
+    }
+  }
+
+  return [...matchedWorkspaces].sort();
 }
 
 function parseCiWorkflow(ciContent) {
@@ -586,9 +691,25 @@ function verify() {
     }
   }
 
-  // 7. Verify workspaces exporting generated Rust WASM bindings trigger on `rust`
+  // 7. Verify workspaces exporting or receiving generated Rust WASM bindings trigger on `rust`
   //    and depend on `rust-build-artifacts`.
-  const wasmBindingWorkspaces = [...workspaces.values()].filter((ws) => ws.exportsWasmBindings);
+  const wasmWorkspaceDirs = new Set(
+    [...workspaces.values()].filter((ws) => ws.exportsWasmBindings).map((ws) => ws.dir),
+  );
+  for (const wsDir of discoverWasmPackOutputWorkspaces(workflow, workspaces)) {
+    wasmWorkspaceDirs.add(wsDir);
+  }
+  const wasmBindingWorkspaces = [...wasmWorkspaceDirs]
+    .sort()
+    .map((dir) => workspaces.get(dir))
+    .filter(Boolean);
+
+  if (workflow.jobs.has("rust-build-artifacts") && wasmBindingWorkspaces.length === 0) {
+    errors.push(
+      "[wasm] Workflow defines 'rust-build-artifacts' but no workspace was detected as exporting or receiving generated Rust WASM bindings.",
+    );
+  }
+
   for (const ws of wasmBindingWorkspaces) {
     const ciJobName = WORKSPACE_TO_CI_JOB[ws.dir];
     const ciJob = ciJobName ? workflow.jobs.get(ciJobName) : null;

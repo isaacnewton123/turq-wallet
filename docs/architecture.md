@@ -192,7 +192,7 @@ CREATE TABLE IF NOT EXISTS approval_requests (
     status              TEXT NOT NULL,         -- 'PENDING_APPROVAL' | 'SUBMITTING' | 'APPROVED_SETTLED' | 'REJECTED' | 'EXPIRED' | 'FAILED_ONCHAIN' | 'CANCELLED_BY_FREEZE'
     asset_or_contract   TEXT NOT NULL,         -- SAC address or target dApp C... address
     method              TEXT NOT NULL,         -- 'transfer' or Soroban function symbol
-    recipient           TEXT,                  -- Destination G.../C... if transfer
+    recipient           TEXT,                  -- Destination G.../C... if transfer or single-recipient SEP-41 contract call
     amount_stroops      TEXT NOT NULL DEFAULT '0',
     args_json           TEXT NOT NULL,         -- Human-readable + ScVal JSON arguments
     unsigned_xdr        TEXT NOT NULL,         -- Recording-mode assembled tx awaiting ML-DSA auth sig
