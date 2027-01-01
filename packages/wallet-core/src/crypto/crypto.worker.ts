@@ -1,4 +1,5 @@
 import initWasm, {
+  type WasmImportedVault,
   WasmUnlockedSigner,
   turq_crypto_version,
   wasm_compute_offchain_digest,
@@ -19,6 +20,7 @@ import {
   type AdminProofResult,
   type SignedOffchainMessageResult,
   type VaultStatusSnapshot,
+  type VaultStatusWithSeed,
   type WorkerRequestMessage,
   type WorkerResponseMessage,
 } from "./worker-protocol";
@@ -29,6 +31,28 @@ interface UnlockedSession {
   passphrase: string;
   identity: PublicWalletIdentity;
   signer: WasmUnlockedSigner;
+}
+
+interface ParsedVaultMetadata {
+  public_key_hex: string;
+  public_key_sha256_hex: string;
+  deploy_salt_hex: string;
+  c_address: string;
+  vault_json: string;
+}
+
+function parseVaultMetadata(json: string): ParsedVaultMetadata {
+  return JSON.parse(json) as ParsedVaultMetadata;
+}
+
+function toPublicWalletIdentity(record: StoredVaultRecord): PublicWalletIdentity {
+  return {
+    c_address: record.cAddress,
+    public_key_hex: record.publicKeyHex,
+    public_key_sha256_hex: record.publicKeySha256Hex,
+    deploy_salt_hex: record.deploySaltHex,
+    factory_contract_id: record.factoryContractId,
+  };
 }
 
 export interface CryptoWorkerOptions {
@@ -187,16 +211,65 @@ function createCryptoWorkerRuntime(options: CryptoWorkerOptions = {}) {
     }
     return {
       status: "locked",
-      identity: {
-        c_address: stored.cAddress,
-        public_key_hex: stored.publicKeyHex,
-        public_key_sha256_hex: stored.publicKeySha256Hex,
-        deploy_salt_hex: stored.deploySaltHex,
-        factory_contract_id: stored.factoryContractId,
-      },
+      identity: toPublicWalletIdentity(stored),
       autoLockMinutes,
       wasmVersion,
     };
+  }
+
+  async function commitImportedVault(params: {
+    imported: WasmImportedVault;
+    passphrase: string;
+    factoryContractId: string;
+    createdAt: string;
+    includeSigningSeed?: boolean;
+    cAddressOverride?: string;
+    expectedSession?: UnlockedSession;
+  }): Promise<VaultStatusWithSeed> {
+    let metadataJson: string;
+    let signer: WasmUnlockedSigner;
+    try {
+      metadataJson = params.imported.metadata_json();
+      signer = params.imported.take_signer();
+    } finally {
+      params.imported.free();
+    }
+
+    let signingSeed: Uint8Array | undefined;
+    try {
+      const parsed = parseVaultMetadata(metadataJson);
+      const record = await writeStoredVault({
+        vaultJson: parsed.vault_json,
+        cAddress: params.cAddressOverride ?? parsed.c_address,
+        publicKeyHex: parsed.public_key_hex,
+        publicKeySha256Hex: parsed.public_key_sha256_hex,
+        deploySaltHex: parsed.deploy_salt_hex,
+        factoryContractId: params.factoryContractId,
+        createdAt: params.createdAt,
+      });
+      if (params.expectedSession && unlockedSession !== params.expectedSession) {
+        throw new Error(lockedError);
+      }
+      const identity = toPublicWalletIdentity(record);
+      if (params.includeSigningSeed) {
+        signingSeed = signer.take_seed();
+      } else {
+        signer.clear_seed();
+      }
+      replaceUnlockedSession({
+        record,
+        passphrase: params.passphrase,
+        identity,
+        signer,
+      });
+    } catch (err) {
+      signingSeed?.fill(0);
+      signer.lock();
+      signer.free();
+      throw err;
+    }
+    const snap = await buildStatusSnapshot();
+    return signingSeed ? { ...snap, signingSeed } : snap;
   }
 
   async function dispatchRequest(msg: WorkerRequestMessage): Promise<unknown> {
@@ -234,54 +307,13 @@ function createCryptoWorkerRuntime(options: CryptoWorkerOptions = {}) {
           msg.factoryCAddress,
           msg.networkPassphrase,
         );
-        let metadataJson: string;
-        let signer: WasmUnlockedSigner;
-        try {
-          metadataJson = imported.metadata_json();
-          signer = imported.take_signer();
-        } finally {
-          imported.free();
-        }
-
-        let signingSeed: Uint8Array | undefined;
-        try {
-          const parsed = JSON.parse(metadataJson) as {
-            public_key_hex: string;
-            public_key_sha256_hex: string;
-            deploy_salt_hex: string;
-            c_address: string;
-            vault_json: string;
-          };
-          const record = await writeStoredVault({
-            vaultJson: parsed.vault_json,
-            cAddress: parsed.c_address,
-            publicKeyHex: parsed.public_key_hex,
-            publicKeySha256Hex: parsed.public_key_sha256_hex,
-            deploySaltHex: parsed.deploy_salt_hex,
-            factoryContractId: msg.factoryCAddress,
-            createdAt: new Date().toISOString(),
-          });
-          const identity: PublicWalletIdentity = {
-            c_address: record.cAddress,
-            public_key_hex: record.publicKeyHex,
-            public_key_sha256_hex: record.publicKeySha256Hex,
-            deploy_salt_hex: record.deploySaltHex,
-            factory_contract_id: record.factoryContractId,
-          };
-          if (msg.includeSigningSeed) {
-            signingSeed = signer.take_seed();
-          } else {
-            signer.clear_seed();
-          }
-          replaceUnlockedSession({ record, passphrase: msg.passphrase, identity, signer });
-        } catch (err) {
-          signingSeed?.fill(0);
-          signer.lock();
-          signer.free();
-          throw err;
-        }
-        const snap = await buildStatusSnapshot();
-        return signingSeed ? { ...snap, signingSeed } : snap;
+        return commitImportedVault({
+          imported,
+          passphrase: msg.passphrase,
+          factoryContractId: msg.factoryCAddress,
+          createdAt: new Date().toISOString(),
+          includeSigningSeed: msg.includeSigningSeed,
+        });
       }
 
       case "REKEY_VAULT": {
@@ -295,62 +327,15 @@ function createCryptoWorkerRuntime(options: CryptoWorkerOptions = {}) {
           effectivePassphrase,
           session.identity.c_address,
         );
-        let metadataJson: string;
-        let signer: WasmUnlockedSigner;
-        try {
-          metadataJson = rekeyed.metadata_json();
-          signer = rekeyed.take_signer();
-        } finally {
-          rekeyed.free();
-        }
-
-        let signingSeed: Uint8Array | undefined;
-        try {
-          const parsed = JSON.parse(metadataJson) as {
-            public_key_hex: string;
-            public_key_sha256_hex: string;
-            deploy_salt_hex: string;
-            c_address: string;
-            vault_json: string;
-          };
-          const record = await writeStoredVault({
-            vaultJson: parsed.vault_json,
-            cAddress: session.identity.c_address,
-            publicKeyHex: parsed.public_key_hex,
-            publicKeySha256Hex: parsed.public_key_sha256_hex,
-            deploySaltHex: parsed.deploy_salt_hex,
-            factoryContractId: session.record.factoryContractId,
-            createdAt: session.record.createdAt,
-          });
-          if (unlockedSession !== session) {
-            throw new Error(lockedError);
-          }
-          const identity: PublicWalletIdentity = {
-            c_address: record.cAddress,
-            public_key_hex: record.publicKeyHex,
-            public_key_sha256_hex: record.publicKeySha256Hex,
-            deploy_salt_hex: record.deploySaltHex,
-            factory_contract_id: record.factoryContractId,
-          };
-          if (msg.includeSigningSeed) {
-            signingSeed = signer.take_seed();
-          } else {
-            signer.clear_seed();
-          }
-          replaceUnlockedSession({
-            record,
-            passphrase: effectivePassphrase,
-            identity,
-            signer,
-          });
-        } catch (err) {
-          signingSeed?.fill(0);
-          signer.lock();
-          signer.free();
-          throw err;
-        }
-        const snap = await buildStatusSnapshot();
-        return signingSeed ? { ...snap, signingSeed } : snap;
+        return commitImportedVault({
+          imported: rekeyed,
+          passphrase: effectivePassphrase,
+          factoryContractId: session.record.factoryContractId,
+          createdAt: session.record.createdAt,
+          includeSigningSeed: msg.includeSigningSeed,
+          cAddressOverride: session.identity.c_address,
+          expectedSession: session,
+        });
       }
 
       case "REBIND_FACTORY": {
@@ -362,13 +347,7 @@ function createCryptoWorkerRuntime(options: CryptoWorkerOptions = {}) {
           msg.networkPassphrase,
         );
         try {
-          const parsed = JSON.parse(reboundJson) as {
-            public_key_hex: string;
-            public_key_sha256_hex: string;
-            deploy_salt_hex: string;
-            c_address: string;
-            vault_json: string;
-          };
+          const parsed = parseVaultMetadata(reboundJson);
           const record = await writeStoredVault({
             vaultJson: parsed.vault_json,
             cAddress: parsed.c_address,
@@ -381,13 +360,7 @@ function createCryptoWorkerRuntime(options: CryptoWorkerOptions = {}) {
           if (unlockedSession !== session) {
             throw new Error(lockedError);
           }
-          const identity: PublicWalletIdentity = {
-            c_address: record.cAddress,
-            public_key_hex: record.publicKeyHex,
-            public_key_sha256_hex: record.publicKeySha256Hex,
-            deploy_salt_hex: record.deploySaltHex,
-            factory_contract_id: record.factoryContractId,
-          };
+          const identity = toPublicWalletIdentity(record);
           session.signer.commit_rebind();
           session.record = record;
           session.identity = identity;
