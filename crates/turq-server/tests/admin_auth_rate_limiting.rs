@@ -12,22 +12,15 @@ use base64::Engine;
 use chrono::{TimeDelta, Utc};
 use reqwest::StatusCode;
 use serde_json::{json, Value};
-use stellar_xdr::ScVal;
 use turq_crypto::{TurqKeypair, ML_DSA_65_SIG_LEN};
-use turq_server::{
-    db::{format_rfc3339, NewPairingSessionParams},
-    test_fixtures::{contract_invocation, sc_addr, AuthEntryBuilder},
-    tx_builder::{
-        build_invoke_contract_envelope_b64, i128_to_scval, sign_soroban_auth_entries,
-        strkey_to_sc_address,
-    },
-};
-use turq_types::{StroopAmount, TokenScope, NATIVE_XLM_SAC_TESTNET, STELLAR_TESTNET_PASSPHRASE};
+use turq_server::db::{format_rfc3339, NewPairingSessionParams};
+use turq_types::{StroopAmount, TokenScope, NATIVE_XLM_SAC_TESTNET};
 
 use common::{
-    db_fixtures::{seed_token, ApprovalRowSeed, TokenSeed},
-    dummy_c_address, dummy_g_address, generate_test_keypair, spawn_test_server, MockSmartAccount,
-    TestHarness,
+    db_fixtures::{insert_approval, seed_token, ApprovalRowSeed, TokenSeed},
+    dummy_c_address, dummy_g_address, generate_test_keypair, spawn_test_server,
+    xdr_fixtures::{build_direct_transfer_xdr, DirectTransferXdrParams, TransferAuthSignature},
+    MockSmartAccount, TestHarness,
 };
 
 async fn register_mock_smart_account(harness: &TestHarness, c_address: &str, kp: &TurqKeypair) {
@@ -49,96 +42,6 @@ async fn register_mock_smart_account(harness: &TestHarness, c_address: &str, kp:
             max_per_tx: None,
         },
     );
-}
-
-fn build_dummy_signed_transfer_xdr(
-    relayer_g: &str,
-    c_address: &str,
-    recipient_g: &str,
-    nonce: i64,
-) -> String {
-    let dummy_sig = vec![0u8; ML_DSA_65_SIG_LEN];
-    let auth_entry = AuthEntryBuilder::address_v2(
-        c_address,
-        contract_invocation(
-            NATIVE_XLM_SAC_TESTNET,
-            "transfer",
-            vec![
-                sc_addr(c_address),
-                sc_addr(recipient_g),
-                i128_to_scval(10_000_000),
-            ],
-            vec![],
-        ),
-    )
-    .with_nonce(nonce)
-    .with_expiration_ledger(60_000)
-    .with_signature(ScVal::Bytes(stellar_xdr::ScBytes(
-        dummy_sig.try_into().expect("dummy sig bytes"),
-    )))
-    .build();
-
-    build_invoke_contract_envelope_b64(
-        relayer_g,
-        10,
-        NATIVE_XLM_SAC_TESTNET,
-        "transfer",
-        vec![
-            ScVal::Address(strkey_to_sc_address(c_address).expect("c_address")),
-            ScVal::Address(strkey_to_sc_address(recipient_g).expect("recipient_g")),
-            i128_to_scval(10_000_000),
-        ],
-        vec![auth_entry],
-        100,
-    )
-    .expect("build dummy signed transfer xdr")
-}
-
-fn build_valid_signed_transfer_xdr(
-    relayer_g: &str,
-    c_address: &str,
-    recipient_g: &str,
-    kp: &TurqKeypair,
-    nonce: i64,
-) -> String {
-    let unsigned_xdr = build_invoke_contract_envelope_b64(
-        relayer_g,
-        10,
-        NATIVE_XLM_SAC_TESTNET,
-        "transfer",
-        vec![
-            ScVal::Address(strkey_to_sc_address(c_address).expect("c_address")),
-            ScVal::Address(strkey_to_sc_address(recipient_g).expect("recipient_g")),
-            i128_to_scval(10_000_000),
-        ],
-        vec![AuthEntryBuilder::address_v2(
-            c_address,
-            contract_invocation(
-                NATIVE_XLM_SAC_TESTNET,
-                "transfer",
-                vec![
-                    sc_addr(c_address),
-                    sc_addr(recipient_g),
-                    i128_to_scval(10_000_000),
-                ],
-                vec![],
-            ),
-        )
-        .with_nonce(nonce)
-        .with_expiration_ledger(60_000)
-        .build()],
-        100,
-    )
-    .expect("build unsigned transfer xdr");
-
-    sign_soroban_auth_entries(
-        &unsigned_xdr,
-        STELLAR_TESTNET_PASSPHRASE,
-        c_address,
-        kp,
-        60_000,
-    )
-    .expect("sign soroban auth entries")
 }
 
 fn dummy_admin_headers(c_address: &str, nonce: &str) -> Vec<(&'static str, String)> {
@@ -176,34 +79,7 @@ async fn seed_pending_approval(
         expires_at: &expires_at,
         ..ApprovalRowSeed::default()
     };
-    sqlx::query(
-        "INSERT INTO approval_requests (
-            approval_id, c_address, token_id, kind, status, asset_or_contract, method,
-            recipient, amount_stroops, args_json, unsigned_xdr, risk_flags_json, summary,
-            tx_hash, error_message, expires_at, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    )
-    .bind(row.approval_id)
-    .bind(row.c_address)
-    .bind(row.token_id)
-    .bind(row.kind)
-    .bind(row.status)
-    .bind(row.asset_or_contract)
-    .bind(row.method)
-    .bind(row.recipient)
-    .bind(row.amount_stroops)
-    .bind(row.args_json)
-    .bind(row.unsigned_xdr)
-    .bind(row.risk_flags_json)
-    .bind(row.summary)
-    .bind(row.tx_hash)
-    .bind(row.error_message)
-    .bind(row.expires_at)
-    .bind(row.created_at)
-    .bind(row.updated_at.unwrap_or(row.created_at))
-    .execute(harness.state.db.pool())
-    .await
-    .expect("insert approval");
+    insert_approval(harness.state.db.pool(), &row).await;
 }
 
 #[tokio::test]
@@ -223,7 +99,17 @@ async fn all_twelve_admin_and_sponsor_routes_enforce_pre_auth_per_ip_and_global_
     register_mock_smart_account(&harness, &c_addr, &kp).await;
 
     let relayer_g = harness.state.relayer.g_address().to_owned();
-    let dummy_signed_xdr = build_dummy_signed_transfer_xdr(&relayer_g, &c_addr, &recipient_g, 1);
+    let dummy_signed_xdr = build_direct_transfer_xdr(
+        &DirectTransferXdrParams {
+            relayer_g: &relayer_g,
+            c_address: &c_addr,
+            recipient_g: &recipient_g,
+            amount_stroops: 10_000_000,
+            nonce: 1,
+            expiration_ledger: 60_000,
+        },
+        TransferAuthSignature::DummyZeroFilled,
+    );
 
     let approval_id = "apr_rate_limit_all_12";
     seed_pending_approval(
@@ -462,7 +348,17 @@ async fn dummy_signature_flood_on_tokens_sponsor_and_approval_submit_is_bounded_
     register_mock_smart_account(&harness, &c_addr, &kp).await;
 
     let relayer_g = harness.state.relayer.g_address().to_owned();
-    let dummy_signed_xdr = build_dummy_signed_transfer_xdr(&relayer_g, &c_addr, &recipient_g, 7);
+    let dummy_signed_xdr = build_direct_transfer_xdr(
+        &DirectTransferXdrParams {
+            relayer_g: &relayer_g,
+            c_address: &c_addr,
+            recipient_g: &recipient_g,
+            amount_stroops: 10_000_000,
+            nonce: 7,
+            expiration_ledger: 60_000,
+        },
+        TransferAuthSignature::DummyZeroFilled,
+    );
     let approval_id = "apr_flood_test";
     seed_pending_approval(
         &harness,
@@ -585,7 +481,17 @@ async fn failed_unauthenticated_sponsor_attempts_do_not_consume_post_auth_sponso
         .await;
 
     let relayer_g = harness.state.relayer.g_address().to_owned();
-    let dummy_signed_xdr = build_dummy_signed_transfer_xdr(&relayer_g, &c_addr, &recipient_g, 11);
+    let dummy_signed_xdr = build_direct_transfer_xdr(
+        &DirectTransferXdrParams {
+            relayer_g: &relayer_g,
+            c_address: &c_addr,
+            recipient_g: &recipient_g,
+            amount_stroops: 10_000_000,
+            nonce: 11,
+            expiration_ledger: 60_000,
+        },
+        TransferAuthSignature::DummyZeroFilled,
+    );
 
     // 3 invalid-signature sponsor attempts fail with 401 (consuming 3/5 admin_auth slots, 0/1 sponsor slots).
     for _ in 0..3 {
@@ -600,7 +506,17 @@ async fn failed_unauthenticated_sponsor_attempts_do_not_consume_post_auth_sponso
     }
 
     // 1st valid ML-DSA-65 signed sponsor tx succeeds (4/5 admin_auth, 1/1 sponsor).
-    let valid_xdr_1 = build_valid_signed_transfer_xdr(&relayer_g, &c_addr, &recipient_g, &kp, 12);
+    let valid_xdr_1 = build_direct_transfer_xdr(
+        &DirectTransferXdrParams {
+            relayer_g: &relayer_g,
+            c_address: &c_addr,
+            recipient_g: &recipient_g,
+            amount_stroops: 10_000_000,
+            nonce: 12,
+            expiration_ledger: 60_000,
+        },
+        TransferAuthSignature::Signed(&kp),
+    );
     let ok_resp = harness
         .http
         .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
@@ -615,7 +531,17 @@ async fn failed_unauthenticated_sponsor_attempts_do_not_consume_post_auth_sponso
     );
 
     // 2nd valid ML-DSA-65 signed sponsor tx is within admin_auth (5/5) but hits post-auth check_sponsor (1/1).
-    let valid_xdr_2 = build_valid_signed_transfer_xdr(&relayer_g, &c_addr, &recipient_g, &kp, 13);
+    let valid_xdr_2 = build_direct_transfer_xdr(
+        &DirectTransferXdrParams {
+            relayer_g: &relayer_g,
+            c_address: &c_addr,
+            recipient_g: &recipient_g,
+            amount_stroops: 10_000_000,
+            nonce: 13,
+            expiration_ledger: 60_000,
+        },
+        TransferAuthSignature::Signed(&kp),
+    );
     let sponsor_limited = harness
         .http
         .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
