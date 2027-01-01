@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 import {
   discoverPackageCrossAppGuardrailTargets,
   discoverWasmPackOutputWorkspaces,
+  extractApiDocsParityClause,
   extractBacktickTokens,
   extractReferencedAppWorkspaces,
   extractReusableWorkflowCall,
@@ -594,7 +595,7 @@ describe("verifyContributorDocsParity", () => {
   const completeContributorDoc = [
     "Packages: `packages/eslint-config` and `packages/wallet-core`.",
     "Conditional CI jobs: `rust-lint-and-test`, `security-docs-parity`.",
-    "Watched API docs: `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`.",
+    "Hooks: `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`), `security-docs-parity` (`node scripts/verify-security-docs-parity.mjs` on `docs/security-and-testing.md`).",
   ].join("\n");
 
   const completeUxRefDoc =
@@ -659,7 +660,7 @@ echo "\`ignored-token\`"
     const missingPkgDoc = [
       "Packages: `packages/wallet-core`.",
       "Jobs: `rust-lint-and-test`, `security-docs-parity`.",
-      "Watched API docs: `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`.",
+      "Hooks: `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`).",
     ].join("\n");
 
     withTempRepo(makeCompleteFiles({ "AGENTS.md": missingPkgDoc }), (tmpDir) => {
@@ -680,7 +681,7 @@ echo "\`ignored-token\`"
     const missingJobDoc = [
       "Packages: `packages/eslint-config`, `packages/wallet-core`.",
       "Jobs: `rust-lint-and-test`.",
-      "Watched API docs: `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`.",
+      "Hooks: `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`).",
     ].join("\n");
 
     withTempRepo(makeCompleteFiles({ "CONTRIBUTING.md": missingJobDoc }), (tmpDir) => {
@@ -730,6 +731,115 @@ echo "\`ignored-token\`"
         assert.ok(errors[0].includes(omittedDoc));
       });
     }
+  });
+
+  it("extracts only the api-docs-parity hook clause in both AGENTS.md and CONTRIBUTING.md formats", () => {
+    const agentsStyle =
+      "Before commit: `node scripts/verify-api-docs-parity.mjs` (`api-docs-parity`) for staged Mintlify docs (`mintlify/api-reference.mdx`, `mintlify/post-quantum-security.mdx`), `README.md`, `node scripts/verify-security-docs-parity.mjs` (`security-docs-parity`) for staged `docs/cryptography.md`.";
+    const agentsClause = extractApiDocsParityClause(agentsStyle);
+    assert.ok(agentsClause);
+    assert.ok(agentsClause.includes("mintlify/post-quantum-security.mdx"));
+    assert.ok(!agentsClause.includes("docs/cryptography.md"));
+
+    const contributingStyle =
+      "Hooks: `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `mintlify/api-reference.mdx`, `README.md`), `security-docs-parity` (`node scripts/verify-security-docs-parity.mjs` on `mintlify/post-quantum-security.mdx`).";
+    const contributingClause = extractApiDocsParityClause(contributingStyle);
+    assert.ok(contributingClause);
+    assert.ok(contributingClause.includes("mintlify/api-reference.mdx"));
+    assert.ok(!contributingClause.includes("mintlify/post-quantum-security.mdx"));
+
+    assert.equal(
+      extractApiDocsParityClause(
+        "```bash\n`api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `README.md`)\n```",
+      ),
+      null,
+    );
+  });
+
+  it("fails when a watched api-docs-parity Markdown path appears only in another clause such as security-docs-parity, and passes when inside api-docs-parity", () => {
+    const workflow = parseCiWorkflow(makeConditionalJobsCiYaml());
+    const watchedPaths = [...sampleApiDocsParityPaths, "mintlify/post-quantum-security.mdx"];
+
+    const agentsMissingInApiClause = [
+      "Packages: `packages/eslint-config` and `packages/wallet-core`.",
+      "Conditional CI jobs: `rust-lint-and-test`, `security-docs-parity`.",
+      "Hook runs `node scripts/verify-api-docs-parity.mjs` (`api-docs-parity`) for staged `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`, `node scripts/verify-security-docs-parity.mjs` (`security-docs-parity`) for staged `mintlify/post-quantum-security.mdx`.",
+    ].join("\n");
+
+    const agentsPresentInApiClause = agentsMissingInApiClause.replace(
+      "`README.md`,",
+      "`README.md`, `mintlify/post-quantum-security.mdx`,",
+    );
+
+    const contributingMissingInApiClause = [
+      "Packages: `packages/eslint-config` and `packages/wallet-core`.",
+      "Conditional CI jobs: `rust-lint-and-test`, `security-docs-parity`.",
+      "Hooks: `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`), `security-docs-parity` (`node scripts/verify-security-docs-parity.mjs` on `mintlify/post-quantum-security.mdx`).",
+    ].join("\n");
+
+    const contributingPresentInApiClause = contributingMissingInApiClause.replace(
+      "`README.md`),",
+      "`README.md`, `mintlify/post-quantum-security.mdx`),",
+    );
+
+    withTempRepo(
+      makeCompleteFiles({
+        "AGENTS.md": agentsMissingInApiClause,
+        "CONTRIBUTING.md": contributingMissingInApiClause,
+      }),
+      (tmpDir) => {
+        const errors = verifyContributorDocsParity({
+          workflow,
+          workspaces: sampleWorkspaces,
+          repoRoot: tmpDir,
+          apiDocsParityPaths: watchedPaths,
+        });
+        assert.equal(errors.length, 2);
+        assert.match(errors[0], /AGENTS\.md/);
+        assert.ok(errors[0].includes("mintlify/post-quantum-security.mdx"));
+        assert.match(errors[0], /api-docs-parity/);
+        assert.match(errors[1], /CONTRIBUTING\.md/);
+        assert.ok(errors[1].includes("mintlify/post-quantum-security.mdx"));
+        assert.match(errors[1], /api-docs-parity/);
+      },
+    );
+
+    withTempRepo(
+      makeCompleteFiles({
+        "AGENTS.md": agentsPresentInApiClause,
+        "CONTRIBUTING.md": contributingPresentInApiClause,
+      }),
+      (tmpDir) => {
+        const errors = verifyContributorDocsParity({
+          workflow,
+          workspaces: sampleWorkspaces,
+          repoRoot: tmpDir,
+          apiDocsParityPaths: watchedPaths,
+        });
+        assert.deepEqual(errors, []);
+      },
+    );
+  });
+
+  it("reports a clear parity failure when the api-docs-parity hook clause itself is missing", () => {
+    const workflow = parseCiWorkflow(makeConditionalJobsCiYaml());
+    const docWithoutApiClause = [
+      "Packages: `packages/eslint-config` and `packages/wallet-core`.",
+      "Conditional CI jobs: `rust-lint-and-test`, `security-docs-parity`.",
+      "Docs mentioned elsewhere: `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`.",
+    ].join("\n");
+
+    withTempRepo(makeCompleteFiles({ "AGENTS.md": docWithoutApiClause }), (tmpDir) => {
+      const errors = verifyContributorDocsParity({
+        workflow,
+        workspaces: sampleWorkspaces,
+        repoRoot: tmpDir,
+        apiDocsParityPaths: sampleApiDocsParityPaths,
+      });
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /AGENTS\.md/);
+      assert.match(errors[0], /api-docs-parity/);
+    });
   });
 
   it("reports a clear parity failure when ux-docs-parity is omitted from docs/security-and-testing.md or .github/PULL_REQUEST_TEMPLATE.md", () => {
