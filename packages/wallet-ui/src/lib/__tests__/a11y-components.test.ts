@@ -246,7 +246,7 @@ describe("wallet-ui accessibility semantics", () => {
               daily_spent_or_pending_stroops: "350000000",
               allowed_recipients: [],
               allowed_contracts: [],
-              expires_at: "2027-01-01T00:00:00Z",
+              expires_at: "2099-01-01T00:00:00Z",
               revoked_at: null,
               created_at: "2026-01-01T00:00:00Z",
             },

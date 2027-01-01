@@ -12,6 +12,7 @@ import {
   AgentsView,
   AssistantPolicySummary,
   PlatformAdapterProvider,
+  resolveTokenLifecycleStatus,
   type ApprovalRecord,
   type PairingSessionPublic,
   type ScopedTokenSummary,
@@ -473,5 +474,342 @@ describe("Shared AssistantPolicySummary, AgentsView inspector, and AgentSetupCar
     });
     expect(buttons[1]?.getAttribute("aria-expanded")).toBe("true");
     expect(dom.container.textContent).toContain(NATIVE_XLM_SAC_TESTNET);
+  });
+
+  it("resolveTokenLifecycleStatus prefers server status over local clock and falls back cleanly when omitted", () => {
+    const nowMs = Date.parse("2027-01-01T12:00:00Z");
+
+    // Server status wins even when local expires_at disagrees (clock skew).
+    expect(
+      resolveTokenLifecycleStatus(
+        {
+          status: "expired",
+          revoked_at: null,
+          expires_at: "2099-01-01T00:00:00Z",
+        },
+        nowMs,
+      ),
+    ).toBe("expired");
+    expect(
+      resolveTokenLifecycleStatus(
+        {
+          status: "active",
+          revoked_at: null,
+          expires_at: "2020-01-01T00:00:00Z",
+        },
+        nowMs,
+      ),
+    ).toBe("active");
+    expect(
+      resolveTokenLifecycleStatus(
+        {
+          status: "revoked",
+          revoked_at: null,
+          expires_at: "2099-01-01T00:00:00Z",
+        },
+        nowMs,
+      ),
+    ).toBe("revoked");
+
+    // Fallback when status is omitted (rolling deployment / older server).
+    expect(
+      resolveTokenLifecycleStatus(
+        {
+          revoked_at: "2026-12-01T00:00:00Z",
+          expires_at: "2099-01-01T00:00:00Z",
+        },
+        nowMs,
+      ),
+    ).toBe("revoked");
+    expect(
+      resolveTokenLifecycleStatus(
+        {
+          revoked_at: null,
+          expires_at: "2027-01-01T12:00:00Z",
+        },
+        nowMs,
+      ),
+    ).toBe("expired");
+    expect(
+      resolveTokenLifecycleStatus(
+        {
+          revoked_at: null,
+          expires_at: "2026-12-31T23:59:59Z",
+        },
+        nowMs,
+      ),
+    ).toBe("expired");
+    expect(
+      resolveTokenLifecycleStatus(
+        {
+          revoked_at: null,
+          expires_at: "not-a-date",
+        },
+        nowMs,
+      ),
+    ).toBe("expired");
+    expect(
+      resolveTokenLifecycleStatus(
+        {
+          revoked_at: null,
+          expires_at: "2027-01-01T12:00:01Z",
+        },
+        nowMs,
+      ),
+    ).toBe("active");
+  });
+
+  it("AgentsView moves expired tokens to Inactive, shows Expired badges and past-tense copy, and hides disconnect in the inspector", async () => {
+    const activeToken = makeToken({
+      token_id: "tok_active_live",
+      label: "Active Assistant",
+      expires_at: "2099-03-15T12:00:00Z",
+      status: "active",
+    });
+    const expiredToken = makeToken({
+      token_id: "tok_expired_1",
+      label: "Expired Assistant",
+      expires_at: "2025-05-10T12:00:00Z",
+      revoked_at: null,
+      status: "expired",
+    });
+    const revokedToken = makeToken({
+      token_id: "tok_revoked_2",
+      label: "Revoked Assistant",
+      expires_at: "2099-03-15T12:00:00Z",
+      revoked_at: "2026-12-20T00:00:00Z",
+      status: "revoked",
+    });
+
+    const adapter = createMockPlatformAdapter({
+      navigation: { searchParams: new URLSearchParams("tab=connected") },
+      services: {
+        api: {
+          listTokens: vi.fn(async () => [activeToken, expiredToken, revokedToken]),
+        },
+      },
+    });
+
+    mount(
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider value={createWalletTestSlices(BASE_WALLET_OVERRIDES)}>
+          <AgentsView />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const activeFilter = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "connected-filter-active",
+    );
+    const inactiveFilter = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "connected-filter-disconnected",
+    );
+
+    // Only the 1 active token counts toward Active; expired + revoked are in Inactive (2).
+    expect(activeFilter?.textContent).toContain("1");
+    expect(inactiveFilter?.textContent).toContain("2");
+    expect(
+      findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "token-row-tok_active_live",
+      ),
+    ).not.toBeNull();
+    expect(
+      findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "token-row-tok_expired_1",
+      ),
+    ).toBeNull();
+
+    // Switch to Inactive filter -> expired and revoked rows appear.
+    act(() => {
+      inactiveFilter?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    const expiredRow = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "token-row-tok_expired_1",
+    );
+    expect(expiredRow).not.toBeNull();
+    expect(expiredRow?.textContent).toContain("Expired Assistant");
+    expect(expiredRow?.textContent).toContain("Expired");
+    expect(expiredRow?.textContent).not.toContain("Connected");
+    expect(expiredRow?.textContent).not.toContain("Expires");
+    // No green active dot on expired rows.
+    expect(findElement(expiredRow!, (el) => el.className.includes("bg-accent"))).toBeNull();
+
+    // Open inspector modal for the expired assistant.
+    const manageExpiredBtn = findElement(
+      expiredRow!,
+      (el) => el.getAttribute("data-testid") === "manage-token-tok_expired_1",
+    );
+    expect(manageExpiredBtn).not.toBeNull();
+    await act(async () => {
+      manageExpiredBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    const dialog = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "assistant-inspector-dialog",
+    );
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain("Expired Assistant");
+    expect(dialog?.textContent).toContain("Expired");
+    expect(dialog?.textContent).not.toContain("Connected");
+
+    // AssistantPolicySummary shows past-tense "Expired" label rather than "Expires".
+    const policySummary = findElement(
+      dialog!,
+      (el) => el.getAttribute("data-testid") === "inspector-policy-summary",
+    );
+    expect(policySummary).not.toBeNull();
+    expect(policySummary?.textContent).toContain("Expired");
+    expect(policySummary?.textContent).not.toContain("Expires");
+
+    // Disconnect controls and warning are hidden for expired tokens.
+    expect(
+      findElement(dialog!, (el) => el.getAttribute("data-testid") === "inspector-disconnect-btn"),
+    ).toBeNull();
+    expect(
+      findElement(
+        dialog!,
+        (el) => el.getAttribute("data-testid") === "inspector-disconnect-warning",
+      ),
+    ).toBeNull();
+  });
+
+  it("AgentsView trusts server status under client clock skew and falls back to expires_at when status is omitted", async () => {
+    // Server says expired despite far-future expires_at (client clock lagging behind server).
+    const skewExpiredToken = makeToken({
+      token_id: "tok_skew_expired",
+      label: "Skewed Expired",
+      expires_at: "2099-01-01T00:00:00Z",
+      revoked_at: null,
+      status: "expired",
+    });
+    // Server says active despite past expires_at (client clock ahead of server).
+    const skewActiveToken = makeToken({
+      token_id: "tok_skew_active",
+      label: "Skewed Active",
+      expires_at: "2020-01-01T00:00:00Z",
+      revoked_at: null,
+      status: "active",
+    });
+    // Legacy server omits status; local expires_at in the past falls back to expired.
+    const legacyExpiredToken = makeToken({
+      token_id: "tok_legacy_expired",
+      label: "Legacy Expired",
+      expires_at: "2020-01-01T00:00:00Z",
+      revoked_at: null,
+    });
+
+    const adapter = createMockPlatformAdapter({
+      navigation: { searchParams: new URLSearchParams("tab=connected") },
+      services: {
+        api: {
+          listTokens: vi.fn(async () => [skewExpiredToken, skewActiveToken, legacyExpiredToken]),
+        },
+      },
+    });
+
+    mount(
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider value={createWalletTestSlices(BASE_WALLET_OVERRIDES)}>
+          <AgentsView />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const activeFilter = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "connected-filter-active",
+    );
+    const inactiveFilter = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "connected-filter-disconnected",
+    );
+
+    // Only skewActiveToken is active (count = 1); skewExpiredToken and legacyExpiredToken are inactive (count = 2).
+    expect(activeFilter?.textContent).toContain("1");
+    expect(inactiveFilter?.textContent).toContain("2");
+
+    const skewActiveRow = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "token-row-tok_skew_active",
+    );
+    expect(skewActiveRow).not.toBeNull();
+    expect(skewActiveRow?.textContent).toContain("Connected");
+    expect(skewActiveRow?.textContent).toContain("Expires");
+
+    // Inspect skewActiveToken -> shows Connected, future-tense Expires, and Disconnect button.
+    const manageActiveBtn = findElement(
+      skewActiveRow!,
+      (el) => el.getAttribute("data-testid") === "manage-token-tok_skew_active",
+    );
+    await act(async () => {
+      manageActiveBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+    const activeDialog = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "assistant-inspector-dialog",
+    );
+    expect(activeDialog?.textContent).toContain("Connected");
+    expect(
+      findElement(
+        activeDialog!,
+        (el) => el.getAttribute("data-testid") === "inspector-policy-summary",
+      )?.textContent,
+    ).toContain("Expires");
+    expect(
+      findElement(
+        activeDialog!,
+        (el) => el.getAttribute("data-testid") === "inspector-disconnect-btn",
+      ),
+    ).not.toBeNull();
+
+    // Close modal and switch to Inactive filter to verify both skewExpiredToken and legacyExpiredToken.
+    const closeBtn = findElement(
+      activeDialog!,
+      (el) => el.getAttribute("aria-label") === "Close assistant inspector",
+    );
+    await act(async () => {
+      closeBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+    act(() => {
+      inactiveFilter?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    const skewExpiredRow = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "token-row-tok_skew_expired",
+    );
+    const legacyExpiredRow = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "token-row-tok_legacy_expired",
+    );
+    expect(skewExpiredRow?.textContent).toContain("Expired");
+    expect(skewExpiredRow?.textContent).not.toContain("Connected");
+    expect(legacyExpiredRow?.textContent).toContain("Expired");
+    expect(legacyExpiredRow?.textContent).not.toContain("Connected");
+  });
+
+  it("AssistantPolicySummary renders past-tense Expired label for past timestamps", () => {
+    mount(<AssistantPolicySummary scopes={["read:balances"]} expiresAt="2020-01-01T00:00:00Z" />);
+
+    const text = dom.container.textContent;
+    expect(text).toContain("Expired");
+    expect(text).not.toContain("Expires");
   });
 });

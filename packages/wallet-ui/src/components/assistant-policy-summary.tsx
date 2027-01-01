@@ -2,6 +2,7 @@
 
 import { friendlyKnownContractLabel } from "@turq/wallet-core/stroops-format";
 import { Eye, Lock, ShieldAlert, Sparkles } from "lucide-react";
+import { useState } from "react";
 import { ALL_SCOPES } from "../lib/agent-policy";
 import type { TokenScope } from "../types";
 import { InspectableAddress } from "./soroban-auth-review";
@@ -9,6 +10,7 @@ import { InspectableAddress } from "./soroban-auth-review";
 export interface AssistantPolicySummaryProps {
   scopes: readonly TokenScope[];
   expiresAt?: string | null;
+  isExpired?: boolean;
   perTxLimit?: string | null;
   dailyLimit?: string | null;
   allowedRecipients?: readonly string[];
@@ -44,6 +46,7 @@ function formatList(items: readonly string[]): string {
 export function AssistantPolicySummary({
   scopes,
   expiresAt,
+  isExpired,
   perTxLimit,
   dailyLimit,
   allowedRecipients,
@@ -66,7 +69,10 @@ export function AssistantPolicySummary({
 
   const proposeDescription = `Can ${formatList(proposeOptions.map((opt) => opt.label.toLowerCase()))}. Every action waits for your approval.`;
 
+  const [renderedAtMs] = useState(() => Date.now());
   const parsedExpiry = expiresAt ? parseIsoTimestamp(expiresAt) : null;
+  const expiryPassed =
+    isExpired ?? (parsedExpiry !== null && parsedExpiry.getTime() <= renderedAtMs);
   const hasPolicyDetails =
     Boolean(dailyLimit) ||
     Boolean(perTxLimit) ||
@@ -175,7 +181,7 @@ export function AssistantPolicySummary({
             )}
             {expiresAt && (
               <div className="flex items-center justify-between gap-2">
-                <dt className="text-muted">Expires</dt>
+                <dt className="text-muted">{expiryPassed ? "Expired" : "Expires"}</dt>
                 <dd className="m-0 font-medium text-ink">
                   {parsedExpiry ? (
                     <time dateTime={expiresAt}>{formatExpiryDate(parsedExpiry)}</time>
