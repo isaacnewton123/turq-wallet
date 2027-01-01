@@ -205,7 +205,7 @@ jobs:
                 docs/ux-and-design-system.md|docs/dapp-integration.md)
                   ux_docs_parity=true
                   ;;
-                mintlify/dapp-integration.mdx|mintlify/quickstart.mdx|mintlify/architecture.mdx)
+                mintlify/dapp-integration.mdx|mintlify/quickstart.mdx|mintlify/architecture.mdx|mintlify/smart-accounts-and-recovery.mdx)
                   docs=true
                   ux_docs_parity=true
                   ;;
