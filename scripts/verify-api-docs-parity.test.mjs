@@ -277,4 +277,139 @@ describe("verify-api-docs-parity", () => {
         String(err.stderr).includes("getHealth (GET /api/v1/health)"),
     );
   });
+
+  it("fails on ScopedTokenSummary.status drift in mintlify/openapi.yaml", (t) => {
+    const fixtureRoot = createFixtureRepo(t);
+    mutateFile(fixtureRoot, "mintlify/openapi.yaml", (src) => {
+      const schemaBlock = extractYamlBlock(src, 4, "ScopedTokenSummary");
+      assert.ok(schemaBlock, "Expected ScopedTokenSummary block in openapi.yaml");
+      const mutatedBlock = schemaBlock
+        .replace("        - status\n", "")
+        .replace(
+          '        status:\n          $ref: "#/components/schemas/TokenLifecycleStatus"\n',
+          "",
+        );
+      assert.notEqual(mutatedBlock, schemaBlock, "Expected status removal in ScopedTokenSummary");
+      return src.replace(schemaBlock, mutatedBlock);
+    });
+
+    const { errors } = verifyApiDocsParity(fixtureRoot);
+    assert.ok(
+      errors.some(
+        (err) => err.includes("ScopedTokenSummary") && err.includes('missing property "status"'),
+      ),
+    );
+    assert.ok(
+      errors.some(
+        (err) => err.includes("ScopedTokenSummary") && err.includes('must require field "status"'),
+      ),
+    );
+  });
+
+  it("fails on TokenLifecycleStatus enum drift in mintlify/openapi.yaml", (t) => {
+    const fixtureRoot = createFixtureRepo(t);
+    mutateFile(fixtureRoot, "mintlify/openapi.yaml", (src) => {
+      const enumBlock = extractYamlBlock(src, 4, "TokenLifecycleStatus");
+      assert.ok(enumBlock, "Expected TokenLifecycleStatus block in openapi.yaml");
+      const mutatedBlock = enumBlock.replace("        - expired\n", "        - suspended\n");
+      assert.notEqual(mutatedBlock, enumBlock, "Expected enum mutation in TokenLifecycleStatus");
+      return src.replace(enumBlock, mutatedBlock);
+    });
+
+    const { errors } = verifyApiDocsParity(fixtureRoot);
+    assert.ok(
+      errors.some(
+        (err) =>
+          err.includes("TokenLifecycleStatus") && err.includes('missing Rust variant "expired"'),
+      ),
+    );
+    assert.ok(
+      errors.some(
+        (err) =>
+          err.includes("TokenLifecycleStatus") && err.includes('unexpected variant "suspended"'),
+      ),
+    );
+  });
+
+  it("fails on ErrorBody.technical_detail omission and nullable drift in mintlify/openapi.yaml", (t) => {
+    const fixtureMissing = createFixtureRepo(t);
+    mutateFile(fixtureMissing, "mintlify/openapi.yaml", (src) => {
+      const errorBodyBlock = extractYamlBlock(src, 4, "ErrorBody");
+      assert.ok(errorBodyBlock, "Expected ErrorBody block in openapi.yaml");
+      const propBlock = extractYamlBlock(errorBodyBlock, 8, "technical_detail");
+      assert.ok(propBlock, "Expected technical_detail property in ErrorBody");
+      const mutatedBlock = errorBodyBlock.replace(`\n${propBlock}`, "");
+      return src.replace(errorBodyBlock, mutatedBlock);
+    });
+
+    const missingResult = verifyApiDocsParity(fixtureMissing);
+    assert.ok(
+      missingResult.errors.some(
+        (err) => err.includes("ErrorBody") && err.includes('missing property "technical_detail"'),
+      ),
+    );
+
+    const fixtureNullableAndRequired = createFixtureRepo(t);
+    mutateFile(fixtureNullableAndRequired, "mintlify/openapi.yaml", (src) => {
+      const errorBodyBlock = extractYamlBlock(src, 4, "ErrorBody");
+      assert.ok(errorBodyBlock, "Expected ErrorBody block in openapi.yaml");
+      const mutatedBlock = errorBodyBlock
+        .replace("required: [code, message]", "required: [code, message, technical_detail]")
+        .replace(
+          "        technical_detail:\n          type: string",
+          "        technical_detail:\n          type: string\n          nullable: true",
+        );
+      assert.notEqual(mutatedBlock, errorBodyBlock, "Expected ErrorBody mutation");
+      return src.replace(errorBodyBlock, mutatedBlock);
+    });
+
+    const nullableResult = verifyApiDocsParity(fixtureNullableAndRequired);
+    assert.ok(
+      nullableResult.errors.some(
+        (err) =>
+          err.includes("ErrorBody") &&
+          err.includes('must not require optional field "technical_detail"'),
+      ),
+    );
+    assert.ok(
+      nullableResult.errors.some(
+        (err) =>
+          err.includes("ErrorBody.technical_detail") && err.includes("must not set nullable: true"),
+      ),
+    );
+  });
+
+  it("fails on GET /api/v1/tokens expired and status documentation drift", (t) => {
+    const fixtureRoot = createFixtureRepo(t);
+    mutateFile(fixtureRoot, "mintlify/api-reference.mdx", (src) =>
+      src.replace(
+        "Lists active, expired, and revoked scoped tokens with server-computed `status`",
+        "Lists active and revoked scoped tokens",
+      ),
+    );
+    mutateFile(fixtureRoot, "docs/architecture.md", (src) =>
+      src.replace(
+        "Lists active, expired, and revoked scoped agent tokens with server-computed `status`",
+        "Lists active and revoked scoped agent tokens",
+      ),
+    );
+
+    const { errors } = verifyApiDocsParity(fixtureRoot);
+    assert.ok(
+      errors.some(
+        (err) =>
+          err.includes("[api-reference.mdx]") &&
+          err.includes("GET /api/v1/tokens/{target}") &&
+          err.includes("expired"),
+      ),
+    );
+    assert.ok(
+      errors.some(
+        (err) =>
+          err.includes("[docs/architecture.md]") &&
+          err.includes("GET /api/v1/tokens/{c_address}") &&
+          err.includes("`status`"),
+      ),
+    );
+  });
 });

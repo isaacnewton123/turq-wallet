@@ -53,7 +53,7 @@ Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{t
 | `POST /api/v1/pairing/{pairing_id}/reject` | Admin proof (pre-auth `check_admin_auth`: `300/h` per IP, `3000/h` global) | Declines a pairing request |
 | `POST /api/v1/pairing/{pairing_id}/poll` | `poll_secret` | Claims single-use `raw_token` once upon `APPROVED` status |
 | `POST /api/v1/tokens` | Admin proof (pre-auth `check_admin_auth`: `300/h` per IP, `3000/h` global) | Issues a scoped `turq_tok_...` bearer token (plaintext returned once, SHA-256 stored) |
-| `GET /api/v1/tokens/{target}` | Admin proof (pre-auth `check_admin_auth`: `300/h` per IP, `3000/h` global) | Lists active and revoked scoped tokens with rolling 24h spend (`target` = `c_address`) |
+| `GET /api/v1/tokens/{target}` | Admin proof (pre-auth `check_admin_auth`: `300/h` per IP, `3000/h` global) | Lists active, expired, and revoked scoped tokens with server-computed `status` and rolling 24h spend (`target` = `c_address`) |
 | `DELETE /api/v1/tokens/{target}` | Admin proof (pre-auth `check_admin_auth`: `300/h` per IP, `3000/h` global) | Immediately revokes a `tok_...` scoped agent token (`target` = `token_id`) |
 | `GET /api/v1/approvals/{target}` | Admin proof (pre-auth `check_admin_auth`: `300/h` per IP, `3000/h` global) | Lists pending and settled agent approval requests as projected summaries omitting `unsigned_xdr` and `args_json` (`target` = `c_address`) |
 | `GET /api/v1/approvals/{target}/stream` | Admin proof (SSE; pre-auth `check_admin_auth`: `300/h` per IP, `3000/h` global) | Real-time Server-Sent Events stream (`connected` + `approval` events) |

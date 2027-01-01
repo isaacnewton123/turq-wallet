@@ -39,6 +39,12 @@
  *     doc/test parity across `.env.example`, `mintlify/openapi.yaml`, `mintlify/api-reference.mdx`,
  *     `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`, and
  *     `mintlify/post-quantum-security.mdx`.
+ * 17. `TokenLifecycleStatus` enum values and `ScopedTokenSummary` fields
+ *     (`crates/turq-server/src/db.rs`) parity with `mintlify/openapi.yaml`, plus expired-token and
+ *     `status` coverage on `GET /api/v1/tokens/{target}` across `mintlify/openapi.yaml`,
+ *     `mintlify/api-reference.mdx`, and `docs/architecture.md`.
+ * 18. `ErrorBody` fields and `skip_serializing_if = "Option::is_none"` omission semantics
+ *     (`crates/turq-server/src/error.rs`) parity with `mintlify/openapi.yaml`.
  *
  * Usage:
  *   node scripts/verify-api-docs-parity.mjs [--repo-root <path>] [--openapi <path>] [--api-reference <path>]
@@ -238,6 +244,79 @@ export function extractRequiredFields(yamlBlock) {
     }
   }
   return required;
+}
+
+/**
+ * Extracts enum values from a YAML block (supports inline `[a, b]` and
+ * block-list `- a` forms).
+ */
+export function extractYamlEnumValues(yamlBlock) {
+  const values = [];
+  const lines = yamlBlock.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const inlineMatch = lines[i].match(/^(\s*)enum:\s*\[([^\]]*)\]\s*$/);
+    if (inlineMatch) {
+      for (const item of inlineMatch[2].split(",")) {
+        const cleaned = item.trim().replace(/^["']|["']$/g, "");
+        if (cleaned) values.push(cleaned);
+      }
+      continue;
+    }
+    const listMatch = lines[i].match(/^(\s*)enum:\s*$/);
+    if (listMatch) {
+      const baseIndent = listMatch[1].length;
+      for (let j = i + 1; j < lines.length; j += 1) {
+        const line = lines[j];
+        if (line.trim() === "") continue;
+        const itemMatch = line.match(/^(\s*)-\s*([^\s#]+)\s*$/);
+        if (!itemMatch || itemMatch[1].length <= baseIndent) break;
+        values.push(itemMatch[2].replace(/^["']|["']$/g, ""));
+        i = j;
+      }
+    }
+  }
+  return values;
+}
+
+/**
+ * Extracts serialized variant names from a Rust unit enum, honoring
+ * `#[serde(rename_all = "snake_case")]` and per-variant `#[serde(rename = "...")]`.
+ */
+export function extractRustEnumVariants(rustSource, enumName) {
+  const re = new RegExp(
+    `((?:^\\s*(?:#\\[[^\\n]*\\]|//[^\\n]*)\\r?\\n)*)\\s*(?:pub\\s+)?enum\\s+${enumName}\\s*\\{([\\s\\S]*?)\\n\\}`,
+    "m",
+  );
+  const match = rustSource.match(re);
+  if (!match) return null;
+
+  const headerAttrs = match[1] ?? "";
+  const renameSnakeCase = /rename_all\s*=\s*"snake_case"/.test(headerAttrs);
+  const body = match[2];
+
+  const variants = [];
+  let pendingRename = null;
+  for (const rawLine of body.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("//")) continue;
+    if (line.startsWith("#[")) {
+      const renameMatch = line.match(/rename\s*=\s*"([^"]+)"/);
+      if (renameMatch) pendingRename = renameMatch[1];
+      continue;
+    }
+    const variantMatch = line.match(/^([A-Z][A-Za-z0-9_]*)\s*,?\s*$/);
+    if (variantMatch) {
+      const rustVariant = variantMatch[1];
+      const jsonName =
+        pendingRename ??
+        (renameSnakeCase
+          ? rustVariant.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase()
+          : rustVariant);
+      variants.push(jsonName);
+      pendingRename = null;
+    }
+  }
+  return variants;
 }
 
 /**
@@ -1672,6 +1751,185 @@ function verifyAdminAuthLimitsParity(
   };
 }
 
+function verifyScopedTokenSummaryParity(dbRs, openapiYaml, apiRefMdx, architectureMd, errors) {
+  const rustStatuses = extractRustEnumVariants(dbRs, "TokenLifecycleStatus");
+  if (!rustStatuses || rustStatuses.length === 0) {
+    errors.push("[db.rs] Could not locate enum TokenLifecycleStatus.");
+  } else {
+    const statusSchema = extractYamlBlock(openapiYaml, 4, "TokenLifecycleStatus");
+    if (!statusSchema) {
+      errors.push("[openapi.yaml] Missing components.schemas.TokenLifecycleStatus.");
+    } else {
+      const yamlStatuses = extractYamlEnumValues(statusSchema);
+      const yamlStatusSet = new Set(yamlStatuses);
+      const rustStatusSet = new Set(rustStatuses);
+      for (const status of rustStatuses) {
+        if (!yamlStatusSet.has(status)) {
+          errors.push(
+            `[openapi.yaml] TokenLifecycleStatus enum is missing Rust variant "${status}".`,
+          );
+        }
+      }
+      for (const status of yamlStatuses) {
+        if (!rustStatusSet.has(status)) {
+          errors.push(
+            `[openapi.yaml] TokenLifecycleStatus enum contains unexpected variant "${status}" not in db.rs.`,
+          );
+        }
+      }
+    }
+  }
+
+  const structBody = extractRustStructBody(dbRs, "ScopedTokenSummary");
+  if (!structBody) {
+    errors.push("[db.rs] Could not locate struct ScopedTokenSummary.");
+  } else {
+    const fields = parseRustStructFields(structBody);
+    const schemaBlock = extractYamlBlock(openapiYaml, 4, "ScopedTokenSummary");
+    if (!schemaBlock) {
+      errors.push("[openapi.yaml] Missing components.schemas.ScopedTokenSummary.");
+    } else {
+      const requiredFields = extractRequiredFields(schemaBlock);
+      for (const field of fields) {
+        const propBlock = extractYamlBlock(schemaBlock, 8, field.jsonName);
+        if (!propBlock) {
+          errors.push(`[openapi.yaml] ScopedTokenSummary is missing property "${field.jsonName}".`);
+        }
+        if (!field.isOption && !requiredFields.has(field.jsonName)) {
+          errors.push(`[openapi.yaml] ScopedTokenSummary must require field "${field.jsonName}".`);
+        }
+        if (field.isOption && requiredFields.has(field.jsonName)) {
+          errors.push(
+            `[openapi.yaml] ScopedTokenSummary must not require optional field "${field.jsonName}".`,
+          );
+        }
+        if (
+          field.skipSerializingIfNone &&
+          propBlock &&
+          /^\s+nullable:\s*true\s*$/m.test(propBlock)
+        ) {
+          errors.push(
+            `[openapi.yaml] ScopedTokenSummary.${field.jsonName} must not set nullable: true (uses skip_serializing_if = "Option::is_none").`,
+          );
+        }
+        if (
+          field.rustType === "TokenLifecycleStatus" &&
+          propBlock &&
+          !propBlock.includes('$ref: "#/components/schemas/TokenLifecycleStatus"')
+        ) {
+          errors.push(
+            `[openapi.yaml] ScopedTokenSummary.${field.jsonName} must reference "#/components/schemas/TokenLifecycleStatus".`,
+          );
+        }
+      }
+    }
+  }
+
+  const tokensPathBlock = extractYamlBlock(openapiYaml, 2, "/api/v1/tokens/{target}");
+  const listTokensBlock = tokensPathBlock ? extractYamlBlock(tokensPathBlock, 4, "get") : null;
+  if (!listTokensBlock) {
+    errors.push("[openapi.yaml] Missing GET operation on /api/v1/tokens/{target}.");
+  } else {
+    if (!/\bexpired\b/i.test(listTokensBlock)) {
+      errors.push(
+        "[openapi.yaml] listTokens (GET /api/v1/tokens/{target}) description must mention expired tokens.",
+      );
+    }
+    if (!listTokensBlock.includes("`status`")) {
+      errors.push(
+        "[openapi.yaml] listTokens (GET /api/v1/tokens/{target}) description must mention the `status` field.",
+      );
+    }
+  }
+
+  const apiRefLine = apiRefMdx
+    .split(/\r?\n/)
+    .find((line) => line.trimStart().startsWith("| `GET /api/v1/tokens/{target}` |"));
+  if (!apiRefLine) {
+    errors.push("[api-reference.mdx] Missing GET /api/v1/tokens/{target} summary row.");
+  } else {
+    if (!/\bexpired\b/i.test(apiRefLine)) {
+      errors.push(
+        "[api-reference.mdx] GET /api/v1/tokens/{target} row must document expired tokens.",
+      );
+    }
+    if (!apiRefLine.includes("`status`")) {
+      errors.push(
+        "[api-reference.mdx] GET /api/v1/tokens/{target} row must document the `status` field.",
+      );
+    }
+  }
+
+  const archLine = architectureMd
+    .split(/\r?\n/)
+    .find((line) => line.trimStart().startsWith("| `GET /api/v1/tokens/{c_address}`"));
+  if (!archLine) {
+    errors.push(`[${ARCHITECTURE_DOC_REL}] Missing GET /api/v1/tokens/{c_address} summary row.`);
+  } else {
+    if (!/\bexpired\b/i.test(archLine)) {
+      errors.push(
+        `[${ARCHITECTURE_DOC_REL}] GET /api/v1/tokens/{c_address} row must document expired tokens.`,
+      );
+    }
+    if (!archLine.includes("`status`")) {
+      errors.push(
+        `[${ARCHITECTURE_DOC_REL}] GET /api/v1/tokens/{c_address} row must document the \`status\` field.`,
+      );
+    }
+  }
+}
+
+function verifyErrorBodyParity(errorRs, openapiYaml, errors) {
+  const structBody = extractRustStructBody(errorRs, "ErrorBody");
+  if (!structBody) {
+    errors.push("[error.rs] Could not locate struct ErrorBody.");
+    return;
+  }
+
+  const fields = parseRustStructFields(structBody);
+  const schemaBlock = extractYamlBlock(openapiYaml, 4, "ErrorBody");
+  if (!schemaBlock) {
+    errors.push("[openapi.yaml] Missing components.schemas.ErrorBody.");
+    return;
+  }
+
+  const requiredFields = extractRequiredFields(schemaBlock);
+  for (const field of fields) {
+    const propBlock = extractYamlBlock(schemaBlock, 8, field.jsonName);
+    if (!propBlock) {
+      errors.push(`[openapi.yaml] ErrorBody is missing property "${field.jsonName}".`);
+      continue;
+    }
+    if (!field.isOption && !requiredFields.has(field.jsonName)) {
+      errors.push(`[openapi.yaml] ErrorBody must require field "${field.jsonName}".`);
+    }
+    if (field.isOption && requiredFields.has(field.jsonName)) {
+      errors.push(`[openapi.yaml] ErrorBody must not require optional field "${field.jsonName}".`);
+    }
+    if (field.skipSerializingIfNone) {
+      if (/^\s+nullable:\s*true\s*$/m.test(propBlock)) {
+        errors.push(
+          `[openapi.yaml] ErrorBody.${field.jsonName} must not set nullable: true (uses skip_serializing_if = "Option::is_none").`,
+        );
+      }
+      if (!/omit/i.test(propBlock)) {
+        errors.push(
+          `[openapi.yaml] ErrorBody.${field.jsonName} description must note that the field is omitted when absent.`,
+        );
+      }
+      if (field.jsonName === "technical_detail") {
+        for (const omittedCode of ["INTERNAL_ERROR", "RATE_LIMITED"]) {
+          if (!propBlock.includes(omittedCode)) {
+            errors.push(
+              `[openapi.yaml] ErrorBody.technical_detail description must note that \`${omittedCode}\` omits it.`,
+            );
+          }
+        }
+      }
+    }
+  }
+}
+
 export function verifyApiDocsParity(repoRoot = REPO_ROOT, options = {}) {
   const openapiFile = options.openapiFile ?? path.join(repoRoot, DEFAULT_OPENAPI_REL);
   const apiRefFile = options.apiRefFile ?? path.join(repoRoot, DEFAULT_API_REF_REL);
@@ -1683,10 +1941,12 @@ export function verifyApiDocsParity(repoRoot = REPO_ROOT, options = {}) {
   const mcpRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-server/src/mcp.rs"));
   const routesRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-server/src/routes.rs"));
   const dbRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-server/src/db.rs"));
+  const errorRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-server/src/error.rs"));
   const stateRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-server/src/state.rs"));
   const xdrGuardRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-server/src/xdr_guard.rs"));
   const dappsRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-types/src/dapps.rs"));
   const auditRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-types/src/audit.rs"));
+  const architectureMd = readRepoFile(repoRoot, ARCHITECTURE_DOC_REL);
 
   const errors = [];
 
@@ -1708,6 +1968,8 @@ export function verifyApiDocsParity(repoRoot = REPO_ROOT, options = {}) {
     verifyPublicRpcLimitsParity(configRs, openapiYaml, apiRefMdx, errors, repoRoot);
   const { envVarsChecked: adminAuthEnvVarsChecked, operationsChecked: adminAuthOperationsChecked } =
     verifyAdminAuthLimitsParity(configRs, openapiYaml, apiRefMdx, errors, repoRoot);
+  verifyScopedTokenSummaryParity(dbRs, openapiYaml, apiRefMdx, architectureMd, errors);
+  verifyErrorBodyParity(errorRs, openapiYaml, errors);
 
   return {
     errors,
