@@ -63,7 +63,11 @@ export {
 
 export { AccessibleDialog, type AccessibleDialogProps } from "./components/accessible-dialog";
 export { AccountMenu } from "./components/account-menu";
-export { AddressPill } from "./components/address-pill";
+export {
+  AddressPill,
+  type AddressPillPanelPlacement,
+  type AddressPillProps,
+} from "./components/address-pill";
 export {
   AgentPolicyFields,
   type AgentPolicyDensity,
