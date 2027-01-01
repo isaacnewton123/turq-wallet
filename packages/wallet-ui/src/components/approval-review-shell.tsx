@@ -281,7 +281,13 @@ export interface ApprovalReviewShellProps {
   afterReview?: ReactNode;
 }
 
-function ApprovalTerminalFooter({ terminalState }: { terminalState: ApprovalTerminalState }) {
+function ApprovalTerminalFooter({
+  terminalState,
+  primaryActionRef,
+}: {
+  terminalState: ApprovalTerminalState;
+  primaryActionRef?: (el: HTMLElement | null) => void;
+}) {
   const navigation = useOptionalPlatformNavigation();
   const LinkComponent = navigation?.Link;
   const returnLabel = terminalState.returnLabel ?? "Return to app";
@@ -329,6 +335,7 @@ function ApprovalTerminalFooter({ terminalState }: { terminalState: ApprovalTerm
       >
         {renderBackLink(secondaryClass)}
         <a
+          ref={primaryActionRef}
           href={terminalState.returnUrl}
           data-testid="approval-terminal-return-link"
           className={primaryClass}
@@ -343,6 +350,7 @@ function ApprovalTerminalFooter({ terminalState }: { terminalState: ApprovalTerm
     return (
       <div data-testid="approval-terminal-footer">
         <a
+          ref={primaryActionRef}
           href={terminalState.returnUrl}
           data-testid="approval-terminal-return-link"
           className={primaryClass}
@@ -361,6 +369,7 @@ function ApprovalTerminalFooter({ terminalState }: { terminalState: ApprovalTerm
       >
         {renderBackLink(secondaryClass)}
         <button
+          ref={primaryActionRef}
           type="button"
           onClick={terminalState.onCloseWindow}
           data-testid="approval-terminal-close-btn"
@@ -376,6 +385,7 @@ function ApprovalTerminalFooter({ terminalState }: { terminalState: ApprovalTerm
     return (
       <div data-testid="approval-terminal-footer">
         <button
+          ref={primaryActionRef}
           type="button"
           onClick={terminalState.onCloseWindow}
           data-testid="approval-terminal-close-btn"
@@ -419,6 +429,10 @@ export function ApprovalReviewShell({
 }: ApprovalReviewShellProps) {
   const [autoCloseCancelled, setAutoCloseCancelled] = useState(false);
   const onCloseWindowRef = useRef(terminalState?.onCloseWindow);
+  const primaryTerminalActionRef = useRef<HTMLElement | null>(null);
+  const setPrimaryTerminalAction = useCallback((el: HTMLElement | null) => {
+    primaryTerminalActionRef.current = el;
+  }, []);
 
   useEffect(() => {
     onCloseWindowRef.current = terminalState?.onCloseWindow;
@@ -468,7 +482,10 @@ export function ApprovalReviewShell({
   const shouldAutoOpenBundledActions = additionalActionsCount > 0 || hasBundledRiskWarning;
 
   const effectiveFooter = terminalState ? (
-    <ApprovalTerminalFooter terminalState={terminalState} />
+    <ApprovalTerminalFooter
+      terminalState={terminalState}
+      primaryActionRef={setPrimaryTerminalAction}
+    />
   ) : actions ? (
     <ReviewTwoButtonFooter
       cancelLabel={actions.cancelLabel}
@@ -818,22 +835,26 @@ export function ApprovalReviewShell({
         </div>
       )}
 
-      {terminalState && autoCloseActive && (
-        <div
-          data-testid="approval-autoclose-banner"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hairline bg-well px-3.5 py-2.5 text-xs text-muted"
-        >
-          <span>Closing window automatically…</span>
-          <button
-            type="button"
-            onClick={() => setAutoCloseCancelled(true)}
-            data-testid="approval-cancel-autoclose-btn"
-            className="rounded-full border border-hairline bg-card px-3 py-1 text-caption font-semibold text-ink transition-colors hover:bg-container-high"
-          >
-            Stay open
-          </button>
-        </div>
-      )}
+      <StatusMessage
+        politeness="polite"
+        data-testid="approval-autoclose-banner"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hairline bg-well px-3.5 py-2.5 text-xs text-muted"
+        restoreFocusTo={() => primaryTerminalActionRef.current}
+      >
+        {terminalState && autoCloseActive ? (
+          <>
+            <span>Closing window automatically…</span>
+            <button
+              type="button"
+              onClick={() => setAutoCloseCancelled(true)}
+              data-testid="approval-cancel-autoclose-btn"
+              className="rounded-full border border-hairline bg-card px-3 py-1 text-caption font-semibold text-ink transition-colors hover:bg-container-high"
+            >
+              Stay open
+            </button>
+          </>
+        ) : null}
+      </StatusMessage>
     </FullReviewScaffold>
   );
 }

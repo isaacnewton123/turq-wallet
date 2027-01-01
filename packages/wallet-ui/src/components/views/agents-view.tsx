@@ -228,11 +228,12 @@ export function AgentsView() {
     [inspectedTokenId, tokens],
   );
 
-  useEffect(() => {
-    if (confirmingDisconnect) {
-      cancelDisconnectRef.current?.focus();
-    }
-  }, [confirmingDisconnect]);
+  const { arm: armDisconnectConfirmFocus } = useFocusTransition({
+    transitionKey: confirmingDisconnect,
+    requireArmed: true,
+    resolveTarget: (confirming) =>
+      confirming ? cancelDisconnectRef.current : disconnectBtnRef.current,
+  });
 
   useEffect(() => {
     const pending = pendingRevokeFocusRef.current;
@@ -1338,8 +1339,8 @@ export function AgentsView() {
                             data-testid="inspector-cancel-disconnect-btn"
                             aria-describedby="assistant-disconnect-warning"
                             onClick={() => {
+                              armDisconnectConfirmFocus();
                               setConfirmingDisconnect(false);
-                              disconnectBtnRef.current?.focus();
                             }}
                             className={fluidButtonClassName(
                               "md",
@@ -1354,7 +1355,10 @@ export function AgentsView() {
                           ref={disconnectBtnRef}
                           type="button"
                           data-testid="inspector-disconnect-btn"
-                          onClick={() => setConfirmingDisconnect(true)}
+                          onClick={() => {
+                            armDisconnectConfirmFocus();
+                            setConfirmingDisconnect(true);
+                          }}
                           className={fluidButtonClassName(
                             "md",
                             "gap-1.5 rounded-full bg-danger-container px-4 text-xs font-semibold text-on-danger-container transition-opacity duration-150 hover:opacity-90",

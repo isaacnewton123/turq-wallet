@@ -379,13 +379,17 @@ describe("StatusMessage", () => {
         el.getAttribute("aria-live") === "polite" &&
         el.getAttribute("aria-atomic") === "true",
     );
-    expect(statusNodes.length).toBe(2);
+    expect(statusNodes.length).toBe(3);
     const liveNode = statusNodes[0]!;
     const rejectedStatusNode = statusNodes[1]!;
+    const autoCloseStatusNode = statusNodes[2]!;
     expect(liveNode.textContent).toBe("Checking transaction details on Stellar Testnet…");
     expect(liveNode.className).toBe("text-center text-xs text-muted");
     expect(rejectedStatusNode.className).toBe("sr-only");
     expect(rejectedStatusNode.textContent).toBe("");
+    expect(autoCloseStatusNode.getAttribute("data-testid")).toBe("approval-autoclose-banner");
+    expect(autoCloseStatusNode.className).toBe("sr-only");
+    expect(autoCloseStatusNode.textContent).toBe("");
 
     await act(async () => {
       resolveSim({
@@ -398,7 +402,7 @@ describe("StatusMessage", () => {
     });
 
     const afterNodes = env.container.findAll((el) => el.getAttribute("role") === "status");
-    expect(afterNodes).toEqual([liveNode, rejectedStatusNode]);
+    expect(afterNodes).toEqual([liveNode, rejectedStatusNode, autoCloseStatusNode]);
     expect(liveNode.textContent).toBe("");
     expect(liveNode.className).toBe("sr-only");
   });
