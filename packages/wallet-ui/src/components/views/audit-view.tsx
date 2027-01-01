@@ -361,29 +361,34 @@ export function AuditView() {
                 {plainRecommendation}
               </p>
 
-              <div className="grid grid-cols-1 gap-2.5 @sm/wallet:grid-cols-3 @sm/wallet:gap-3">
+              <dl className="m-0 grid grid-cols-1 gap-2.5 @sm/wallet:grid-cols-3 @sm/wallet:gap-3">
                 <div className="min-w-0 rounded-2xl bg-well p-3.5 text-xs @sm/wallet:p-4">
-                  <span className="text-muted">Total XLM on account</span>
-                  <p className="mt-1 text-base font-semibold tabular-nums text-ink @sm/wallet:text-lg">
-                    {services.stroops.formatFriendlyAmount(report.xlm_balance_stroops)} XLM
-                  </p>
+                  <dt className="text-muted">
+                    Total <span translate="no">XLM</span> on account
+                  </dt>
+                  <dd className="m-0 mt-1 text-base font-semibold tabular-nums text-ink @sm/wallet:text-lg">
+                    {services.stroops.formatFriendlyAmount(report.xlm_balance_stroops)}{" "}
+                    <span translate="no">XLM</span>
+                  </dd>
                 </div>
                 <div className="min-w-0 rounded-2xl bg-well p-3.5 text-xs @sm/wallet:p-4">
-                  <span className="text-muted">Required Stellar reserve</span>
-                  <p className="mt-1 text-base font-semibold tabular-nums text-muted @sm/wallet:text-lg">
-                    {services.stroops.formatFriendlyAmount(report.xlm_reserve_stroops)} XLM
-                  </p>
+                  <dt className="text-muted">Required Stellar reserve</dt>
+                  <dd className="m-0 mt-1 text-base font-semibold tabular-nums text-muted @sm/wallet:text-lg">
+                    {services.stroops.formatFriendlyAmount(report.xlm_reserve_stroops)}{" "}
+                    <span translate="no">XLM</span>
+                  </dd>
                 </div>
                 <div className="min-w-0 rounded-2xl bg-secondary-container p-3.5 text-xs @sm/wallet:p-4">
-                  <span className="font-medium text-on-secondary-container">Ready to move</span>
-                  <p
+                  <dt className="font-medium text-on-secondary-container">Ready to move</dt>
+                  <dd
                     data-testid="audit-migratable-xlm"
-                    className="mt-1 text-base font-semibold tabular-nums text-primary @sm/wallet:text-lg"
+                    className="m-0 mt-1 text-base font-semibold tabular-nums text-primary @sm/wallet:text-lg"
                   >
-                    {services.stroops.formatFriendlyAmount(report.xlm_migratable_stroops)} XLM
-                  </p>
+                    {services.stroops.formatFriendlyAmount(report.xlm_migratable_stroops)}{" "}
+                    <span translate="no">XLM</span>
+                  </dd>
                 </div>
-              </div>
+              </dl>
 
               <TechDetails label="Account security details" testId="audit-tech-details">
                 <dl className="m-0 grid grid-cols-1 gap-2.5 @sm/wallet:grid-cols-2 @sm/wallet:gap-3">
@@ -434,7 +439,7 @@ export function AuditView() {
               {report.assets.length === 0 ? (
                 <p className="text-xs text-muted">Only XLM is held on this classic account.</p>
               ) : (
-                <ul className="list-none m-0 p-0 divide-y divide-hairline">
+                <ul role="list" className="list-none m-0 p-0 divide-y divide-hairline">
                   {report.assets.map((asset, idx) => {
                     const isDeferred = idx >= EAGER_ASSET_ROW_COUNT;
                     return (

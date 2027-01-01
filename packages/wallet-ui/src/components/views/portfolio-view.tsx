@@ -419,7 +419,7 @@ export function PortfolioView() {
                 : null}
             </StatusMessage>
             {balances.length > 0 && (
-              <ul className="m-0 list-none divide-y divide-hairline p-0">
+              <ul role="list" className="m-0 list-none divide-y divide-hairline p-0">
                 {balances.map((entry, idx) => {
                   const meta = services.stroops.friendlyAssetMeta(entry.sac_address, entry.asset);
                   return (
@@ -516,7 +516,7 @@ export function PortfolioView() {
                 </div>
               ) : null
             ) : (
-              <ul className="list-none m-0 p-0 divide-y divide-hairline">
+              <ul role="list" className="list-none m-0 p-0 divide-y divide-hairline">
                 {activityRows.map((row, idx) => {
                   const hasAmount = BigInt(row.amount_stroops || "0") > 0n;
                   const prefix = row.direction === "in" ? "+" : row.direction === "out" ? "-" : "";

@@ -694,9 +694,13 @@ export function OnboardingStudio() {
                   label="24-word recovery phrase"
                   labelClassName="text-xs font-medium text-ink"
                   labelTrailing={
-                    <span className="font-mono text-xs text-muted">
+                    <output
+                      htmlFor="restore-mnemonic-input"
+                      aria-live="off"
+                      className="font-mono text-xs text-muted"
+                    >
                       {importWordCount} / 24 words
-                    </span>
+                    </output>
                   }
                   error={errorMsg}
                   required

@@ -574,7 +574,10 @@ export function SettingsView() {
               here.
             </p>
           ) : (
-            <ul className="m-0 list-none divide-y divide-hairline rounded-2xl bg-well p-0 px-3.5">
+            <ul
+              role="list"
+              className="m-0 list-none divide-y divide-hairline rounded-2xl bg-well p-0 px-3.5"
+            >
               {sites.map((site) => (
                 <li
                   key={site.origin}

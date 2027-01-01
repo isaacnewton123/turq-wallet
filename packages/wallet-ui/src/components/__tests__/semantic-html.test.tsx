@@ -1,8 +1,9 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import path, { resolve } from "node:path";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AgentPairView,
@@ -744,6 +745,345 @@ describe("Semantic HTML and control regression checks", () => {
     expect(typeof AgentPairView).toBe("function");
   });
 
+  it('renders AuditView XLM reserve summary cards as a <dl> with <dt>/<dd> pairs and translate="no" on XLM', async () => {
+    const report: ClassicAuditReport = {
+      g_address: "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7",
+      network: "testnet",
+      quantum_vulnerable: true,
+      outbound_tx_count_sampled: 3,
+      exposure_tier: "EXPOSED_ACTIVE_ED25519",
+      master_key_weight: 1,
+      ed25519_signers_count: 1,
+      thresholds: { low: 1, med: 1, high: 1 },
+      xlm_balance_stroops: "500000000",
+      xlm_reserve_stroops: "150000000",
+      xlm_migratable_stroops: "350000000",
+      recommended_action: "Migrate soon",
+      assets: [],
+    };
+
+    const adapter = createMockPlatformAdapter({
+      services: {
+        api: {
+          auditClassicAccount: vi.fn(async () => report),
+        },
+      },
+    });
+    const wallet = createWalletTestSlices(DEFAULT_WALLET_OVERRIDES);
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(WalletTestProvider, { value: wallet }, React.createElement(AuditView)),
+      ),
+    );
+
+    const gInput = findElement(dom.container, (el) => el.id === "audit-g-input");
+    const form = findElement(dom.container, (el) => el.tagName === "FORM");
+    act(() => {
+      setInputValue(gInput!, report.g_address);
+    });
+    await act(async () => {
+      form?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const migratableValue = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "audit-migratable-xlm",
+    );
+    expect(migratableValue).not.toBeNull();
+    expect(migratableValue?.tagName).toBe("DD");
+
+    const reserveCard = migratableValue?.parentNode as FakeElement | null;
+    const reserveDl = reserveCard?.parentNode as FakeElement | null;
+    expect(reserveDl?.tagName).toBe("DL");
+
+    const dts = findElements(reserveDl!, (el) => el.tagName === "DT");
+    const dds = findElements(reserveDl!, (el) => el.tagName === "DD");
+    expect(dts).toHaveLength(3);
+    expect(dds).toHaveLength(3);
+    expect(dts.map((el) => el.textContent.trim())).toEqual([
+      "Total XLM on account",
+      "Required Stellar reserve",
+      "Ready to move",
+    ]);
+
+    const xlmNoTranslate = findElements(
+      reserveDl!,
+      (el) => el.getAttribute("translate") === "no" && el.textContent.trim() === "XLM",
+    );
+    expect(xlmNoTranslate).toHaveLength(4);
+  });
+
+  it('renders OnboardingStudio import word count in <output htmlFor="restore-mnemonic-input" aria-live="off">', async () => {
+    const adapter = createMockPlatformAdapter();
+    const wallet = createWalletTestSlices({
+      ...DEFAULT_WALLET_OVERRIDES,
+      status: "no_vault",
+      identity: null,
+    });
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: wallet },
+          React.createElement(OnboardingStudio),
+        ),
+      ),
+    );
+
+    const importBtn = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "onboard-import-btn",
+    );
+    expect(importBtn).not.toBeNull();
+    await act(async () => {
+      importBtn?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+    });
+
+    const output = findElement(dom.container, (el) => el.tagName === "OUTPUT");
+    expect(output).not.toBeNull();
+    expect(output?.getAttribute("for")).toBe("restore-mnemonic-input");
+    expect(output?.getAttribute("aria-live")).toBe("off");
+    expect(output?.textContent.trim()).toBe("0 / 24 words");
+
+    const textarea = findElement(dom.container, (el) => el.id === "restore-mnemonic-input");
+    expect(textarea).not.toBeNull();
+    act(() => {
+      setInputValue(textarea!, "abandon ability able");
+    });
+    expect(output?.textContent.trim()).toBe("3 / 24 words");
+  });
+
+  it('renders RecoveryPhraseModal countdown badge with role="timer" and implicit aria-live="off"', () => {
+    const words = Array.from({ length: 24 }, (_, idx) => `word${idx + 1}`).join(" ");
+
+    mount(
+      React.createElement(RecoveryPhraseModal, {
+        mnemonic: words,
+        onClose: vi.fn(),
+        autoHideSeconds: 60,
+      }),
+    );
+
+    const countdown = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "recovery-phrase-countdown",
+    );
+    expect(countdown).not.toBeNull();
+    expect(countdown?.getAttribute("role")).toBe("timer");
+    expect(countdown?.getAttribute("aria-live")).toBeNull();
+  });
+
+  it('enforces role="list" on every list-none <ul>/<ol> outside <nav> across packages/wallet-ui/src and apps/pulse/src', () => {
+    const repoRoot = resolve(currentDir, "../../../../..");
+    const scanRoots = ["packages/wallet-ui/src", "apps/pulse/src"] as const;
+    const sourcePattern = /\.(?:ts|tsx)$/;
+    const testPattern = /\.(?:test|spec|e2e)\.(?:ts|tsx)$/;
+
+    const collectFiles = (dir: string, out: string[]): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isDirectory()) {
+          if (entry.name !== "__tests__" && entry.name !== "node_modules") {
+            collectFiles(path.join(dir, entry.name), out);
+          }
+          continue;
+        }
+        if (entry.isFile() && sourcePattern.test(entry.name) && !testPattern.test(entry.name)) {
+          out.push(path.join(dir, entry.name));
+        }
+      }
+    };
+
+    const scanListNoneRoles = (
+      sourceText: string,
+      fileLabel: string,
+    ): {
+      totalListNoneOutsideNav: number;
+      violations: Array<{ file: string; line: number; tag: string }>;
+    } => {
+      const sf = ts.createSourceFile(
+        fileLabel,
+        sourceText,
+        ts.ScriptTarget.Latest,
+        true,
+        ts.ScriptKind.TSX,
+      );
+
+      // Map identifier names and object property names to whether their initializer contains `list-none`.
+      const identHasListNone = new Set<string>();
+      const propHasListNone = new Set<string>();
+
+      const nodeContainsListNone = (node: ts.Node, depth = 0): boolean => {
+        if (depth > 4) return false;
+        if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+          return /\blist-none\b/.test(node.text);
+        }
+        if (ts.isTemplateExpression(node)) {
+          if (/\blist-none\b/.test(node.head.text)) return true;
+          for (const span of node.templateSpans) {
+            if (
+              /\blist-none\b/.test(span.literal.text) ||
+              nodeContainsListNone(span.expression, depth + 1)
+            ) {
+              return true;
+            }
+          }
+          return false;
+        }
+        if (ts.isIdentifier(node)) {
+          return identHasListNone.has(node.text);
+        }
+        if (ts.isPropertyAccessExpression(node)) {
+          return propHasListNone.has(node.name.text);
+        }
+        let found = false;
+        ts.forEachChild(node, (child) => {
+          if (!found && nodeContainsListNone(child, depth + 1)) {
+            found = true;
+          }
+        });
+        return found;
+      };
+
+      const collectBindings = (node: ts.Node): void => {
+        if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+          if (nodeContainsListNone(node.initializer)) {
+            identHasListNone.add(node.name.text);
+          }
+        }
+        if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name)) {
+          if (nodeContainsListNone(node.initializer)) {
+            propHasListNone.add(node.name.text);
+          }
+        }
+        ts.forEachChild(node, collectBindings);
+      };
+      collectBindings(sf);
+
+      const getAttr = (
+        opening: ts.JsxOpeningLikeElement,
+        name: string,
+      ): ts.JsxAttribute | undefined => {
+        for (const prop of opening.attributes.properties) {
+          if (ts.isJsxAttribute(prop) && ts.isIdentifier(prop.name) && prop.name.text === name) {
+            return prop;
+          }
+        }
+        return undefined;
+      };
+
+      const hasRoleList = (opening: ts.JsxOpeningLikeElement): boolean => {
+        const attr = getAttr(opening, "role");
+        if (!attr?.initializer) return false;
+        if (ts.isStringLiteral(attr.initializer)) {
+          return attr.initializer.text === "list";
+        }
+        if (ts.isJsxExpression(attr.initializer) && attr.initializer.expression) {
+          const expr = attr.initializer.expression;
+          return (
+            (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) &&
+            expr.text === "list"
+          );
+        }
+        return false;
+      };
+
+      const hasListNoneClass = (opening: ts.JsxOpeningLikeElement): boolean => {
+        const attr = getAttr(opening, "className");
+        if (!attr?.initializer) return false;
+        return nodeContainsListNone(attr.initializer);
+      };
+
+      let totalListNoneOutsideNav = 0;
+      const violations: Array<{ file: string; line: number; tag: string }> = [];
+
+      const visit = (node: ts.Node, insideNav: boolean): void => {
+        let nextInsideNav = insideNav;
+        if (ts.isJsxElement(node)) {
+          const tag = ts.isIdentifier(node.openingElement.tagName)
+            ? node.openingElement.tagName.text
+            : "";
+          if (tag === "nav") {
+            nextInsideNav = true;
+          }
+          if (
+            !insideNav &&
+            (tag === "ul" || tag === "ol") &&
+            hasListNoneClass(node.openingElement)
+          ) {
+            totalListNoneOutsideNav += 1;
+            if (!hasRoleList(node.openingElement)) {
+              const { line } = sf.getLineAndCharacterOfPosition(node.openingElement.getStart(sf));
+              violations.push({ file: fileLabel, line: line + 1, tag });
+            }
+          }
+        } else if (ts.isJsxSelfClosingElement(node)) {
+          const tag = ts.isIdentifier(node.tagName) ? node.tagName.text : "";
+          if (!insideNav && (tag === "ul" || tag === "ol") && hasListNoneClass(node)) {
+            totalListNoneOutsideNav += 1;
+            if (!hasRoleList(node)) {
+              const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+              violations.push({ file: fileLabel, line: line + 1, tag });
+            }
+          }
+        }
+        ts.forEachChild(node, (child) => visit(child, nextInsideNav));
+      };
+
+      visit(sf, false);
+      return { totalListNoneOutsideNav, violations };
+    };
+
+    // Self-check: verify the static guard catches missing role="list" and skips <nav> lists.
+    expect(
+      scanListNoneRoles('<ul className="list-none m-0 p-0"><li /></ul>', "synthetic-bad.tsx")
+        .violations,
+    ).toHaveLength(1);
+    expect(
+      scanListNoneRoles(
+        'const GRID = "m-0 grid list-none p-0"; export const X = () => <ol className={GRID}><li /></ol>;',
+        "synthetic-const-bad.tsx",
+      ).violations,
+    ).toHaveLength(1);
+    expect(
+      scanListNoneRoles(
+        '<ul role="list" className="list-none m-0 p-0"><li /></ul>',
+        "synthetic-good.tsx",
+      ).violations,
+    ).toHaveLength(0);
+    expect(
+      scanListNoneRoles(
+        '<nav aria-label="Primary"><ul className="list-none m-0 p-0"><li /></ul></nav>',
+        "synthetic-nav.tsx",
+      ).violations,
+    ).toHaveLength(0);
+
+    const files: string[] = [];
+    for (const root of scanRoots) {
+      collectFiles(resolve(repoRoot, root), files);
+    }
+
+    let totalListNone = 0;
+    const allViolations: Array<{ file: string; line: number; tag: string }> = [];
+    for (const absFile of files) {
+      const relFile = path.relative(repoRoot, absFile);
+      const result = scanListNoneRoles(readFileSync(absFile, "utf8"), relFile);
+      totalListNone += result.totalListNoneOutsideNav;
+      allViolations.push(...result.violations);
+    }
+
+    expect(totalListNone).toBeGreaterThanOrEqual(15);
+    expect(allViolations).toEqual([]);
+  });
+
   it("renders <h1> for all six modal dialog titles and sequential <h2> subheadings", async () => {
     const token: ScopedTokenSummary = {
       token_id: "tok-modal-1",
@@ -756,7 +1096,7 @@ describe("Semantic HTML and control regression checks", () => {
       allowed_recipients: [],
       allowed_contracts: [],
       created_at: "2026-01-01T00:00:00Z",
-      expires_at: "2027-01-01T00:00:00Z",
+      expires_at: "2099-01-01T00:00:00Z",
       revoked_at: null,
     };
     const adapter = createMockPlatformAdapter({

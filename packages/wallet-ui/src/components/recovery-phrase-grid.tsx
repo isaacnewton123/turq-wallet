@@ -128,7 +128,7 @@ export function RecoveryPhraseGrid({
       {loading ? (
         <p className="rounded-2xl bg-well p-4 text-center text-xs text-muted">{loadingMessage}</p>
       ) : (
-        <ol data-testid={testId} className={classes.grid}>
+        <ol role="list" data-testid={testId} className={classes.grid}>
           {words.map((word, idx) => (
             <li key={`${idx}-${word}`} className={classes.item} translate="no">
               <span aria-hidden="true" className={classes.index}>

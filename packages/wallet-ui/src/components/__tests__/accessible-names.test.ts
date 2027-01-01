@@ -657,7 +657,7 @@ describe("WCAG 2.4.4 / 2.5.3 semantic lists and accessible link context for shar
   it("renders PortfolioView activity rows as a semantic list with sr-only Receipt context", () => {
     const source = readFileSync(new URL("../views/portfolio-view.tsx", import.meta.url), "utf8");
 
-    const listBlocks = [...source.matchAll(/<ul\s+className="([^"]*)"\s*>([\s\S]*?)<\/ul>/g)];
+    const listBlocks = [...source.matchAll(/<ul\b[^>]*className="([^"]*)"[^>]*>([\s\S]*?)<\/ul>/g)];
     const activityListMatch = listBlocks.find((match) =>
       (match[2] ?? "").includes('data-testid="activity-row"'),
     );
@@ -1128,7 +1128,7 @@ describe("Semantic <time> and <dl>/<dt>/<dd> markup", () => {
 
   it("renders SendSignView, PortfolioView, ExploreView, and SettingsView interactive lists as <ul>/<li> with m-0 list-none p-0 and translate='no' on site origins", () => {
     const assertSemanticUl = (source: string, marker: string, label: string): string => {
-      const matches = [...source.matchAll(/<ul\s+className="([^"]*)"\s*>([\s\S]*?)<\/ul>/g)];
+      const matches = [...source.matchAll(/<ul\b[^>]*className="([^"]*)"[^>]*>([\s\S]*?)<\/ul>/g)];
       const match = matches.find((entry) => (entry[2] ?? "").includes(marker));
       expect(match, `${label} should render a <ul> containing ${marker}`).toBeDefined();
       const ulClasses = match?.[1] ?? "";

@@ -168,6 +168,7 @@ export function AssistantPolicySummary({
           <div className="p-3 @sm/wallet:p-4">
             <p className="text-caption font-medium text-muted">Granted permissions</p>
             <ul
+              role="list"
               data-testid={`${testId}-scopes`}
               className="m-0 mt-2 flex list-none flex-wrap gap-1.5 p-0"
             >
@@ -216,7 +217,7 @@ export function AssistantPolicySummary({
                   {allowedRecipients.length === 0 ? (
                     <span className="font-medium">Any recipient</span>
                   ) : (
-                    <ul className="m-0 space-y-1.5 list-none p-0">
+                    <ul role="list" className="m-0 space-y-1.5 list-none p-0">
                       {allowedRecipients.map((recipient) => (
                         <li
                           key={recipient}
@@ -242,7 +243,7 @@ export function AssistantPolicySummary({
                   {allowedContracts.length === 0 ? (
                     <span className="font-medium">Any app</span>
                   ) : (
-                    <ul className="m-0 space-y-1.5 list-none p-0">
+                    <ul role="list" className="m-0 space-y-1.5 list-none p-0">
                       {allowedContracts.map((contractId) => {
                         const contractLabel = friendlyKnownContractLabel(contractId);
                         return (

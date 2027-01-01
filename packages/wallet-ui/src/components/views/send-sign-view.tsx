@@ -371,7 +371,7 @@ export function SendSignView() {
           </search>
 
           {filteredTokens.length > 0 ? (
-            <ul className="m-0 list-none divide-y divide-hairline p-0">
+            <ul role="list" className="m-0 list-none divide-y divide-hairline p-0">
               {filteredTokens.map((entry, idx) => {
                 const meta = services.stroops.friendlyAssetMeta(entry.sac_address, entry.asset);
                 return (
