@@ -1122,22 +1122,11 @@ function verifySkillVersionParity(errors, repoRoot = REPO_ROOT) {
   return actualVersion;
 }
 
-function parseRustIntExpr(expr) {
-  const cleaned = expr.trim();
-  if (/^[0-9_]+$/.test(cleaned)) {
-    return Number.parseInt(cleaned.replaceAll("_", ""), 10);
-  }
-  const mulMatch = cleaned.match(/^([0-9_]+)\s*\*\s*([0-9_]+)$/);
-  if (mulMatch) {
-    return (
-      Number.parseInt(mulMatch[1].replaceAll("_", ""), 10) *
-      Number.parseInt(mulMatch[2].replaceAll("_", ""), 10)
-    );
-  }
-  return null;
-}
-
-function extractMcpConfigDefaults(configRs, errors) {
+function extractServerConfigDefaults(
+  configRs,
+  { envNamePattern, expectedFields, bindingLabel },
+  errors,
+) {
   const defaultImplMatch = configRs.match(
     /impl\s+Default\s+for\s+ServerConfig\s*\{[\s\S]*?Self\s*\{([\s\S]*?)\n\s{8}\}/m,
   );
@@ -1150,8 +1139,10 @@ function extractMcpConfigDefaults(configRs, errors) {
   const defaultBody = defaultImplMatch[1];
 
   const envBindings = [];
-  const envParseRe =
-    /(\w+)\s*:\s*env_parse\(\s*"(TURQ_MCP_[A-Z0-9_]+)"\s*,\s*defaults\.(\w+)\s*,?\s*\)/g;
+  const envParseRe = new RegExp(
+    `(\\w+)\\s*:\\s*env_parse\\(\\s*"(${envNamePattern})"\\s*,\\s*defaults\\.(\\w+)\\s*,?\\s*\\)`,
+    "g",
+  );
   for (const match of configRs.matchAll(envParseRe)) {
     const [, fieldName, envName, defaultField] = match;
     const defaultValMatch = defaultBody.match(
@@ -1163,7 +1154,7 @@ function extractMcpConfigDefaults(configRs, errors) {
       );
       continue;
     }
-    const defaultValue = parseRustIntExpr(defaultValMatch[1]);
+    const defaultValue = parseRustUintExpr(defaultValMatch[1]);
     if (defaultValue === null || Number.isNaN(defaultValue)) {
       errors.push(
         `[config.rs] Could not parse integer default "${defaultValMatch[1]}" for ${envName}.`,
@@ -1173,18 +1164,11 @@ function extractMcpConfigDefaults(configRs, errors) {
     envBindings.push({ fieldName, envName, defaultValue });
   }
 
-  const expectedFields = [
-    "mcp_ip_hourly_limit",
-    "mcp_global_hourly_limit",
-    "mcp_max_sessions_global",
-    "mcp_max_sessions_per_token",
-    "mcp_session_keep_alive_secs",
-  ];
   const byField = new Map(envBindings.map((item) => [item.fieldName, item]));
   for (const field of expectedFields) {
     if (!byField.has(field)) {
       errors.push(
-        `[config.rs] Missing TURQ_MCP_* env_parse binding for ${field} in crates/turq-server/src/config.rs.`,
+        `[config.rs] Missing ${bindingLabel} env_parse binding for ${field} in crates/turq-server/src/config.rs.`,
       );
     }
   }
@@ -1206,7 +1190,7 @@ function extractMcpMaxRequestBodyBytes(mcpRs, errors) {
     );
     return null;
   }
-  const bytes = parseRustIntExpr(match[1]);
+  const bytes = parseRustUintExpr(match[1]);
   if (bytes === null || Number.isNaN(bytes) || bytes <= 0 || bytes % 1024 !== 0) {
     errors.push(
       `[mcp.rs] Could not parse MCP_MAX_REQUEST_BODY_BYTES expression "${match[1].trim()}" as a positive KiB multiple.`,
@@ -1232,22 +1216,8 @@ export function parseEnvFile(content) {
   return values;
 }
 
-function hasIntegerToken(text, value) {
-  const plain = String(value);
-  const formatted = value.toLocaleString("en-US");
-  const pattern = plain === formatted ? `\\b${plain}\\b` : `\\b(?:${plain}|${formatted})\\b`;
-  return new RegExp(pattern).test(text);
-}
-
-function verifyMcpHardeningParity(configRs, mcpRs, apiRefMdx, errors, repoRoot = REPO_ROOT) {
-  const configDefaults = extractMcpConfigDefaults(configRs, errors);
-  const bodyLimit = extractMcpMaxRequestBodyBytes(mcpRs, errors);
-  if (!configDefaults || !bodyLimit) {
-    return { envVarsChecked: 0, bodyLimitKiB: bodyLimit?.kib ?? null };
-  }
-
-  const envMap = parseEnvFile(readRepoFile(repoRoot, ENV_EXAMPLE_REL));
-  for (const { envName, defaultValue } of configDefaults.envBindings) {
+function verifyEnvExampleDefaults(envBindings, envMap, errors) {
+  for (const { envName, defaultValue } of envBindings) {
     const actual = envMap.get(envName);
     const expected = String(defaultValue);
     if (actual === undefined) {
@@ -1258,6 +1228,44 @@ function verifyMcpHardeningParity(configRs, mcpRs, apiRefMdx, errors, repoRoot =
       );
     }
   }
+}
+
+function hasIntegerToken(text, value) {
+  const plain = String(value);
+  const formatted = value.toLocaleString("en-US");
+  const pattern = plain === formatted ? `\\b${plain}\\b` : `\\b(?:${plain}|${formatted})\\b`;
+  return new RegExp(pattern).test(text);
+}
+
+function verifyMcpHardeningParity(
+  configRs,
+  mcpRs,
+  apiRefMdx,
+  envMap,
+  errors,
+  repoRoot = REPO_ROOT,
+) {
+  const configDefaults = extractServerConfigDefaults(
+    configRs,
+    {
+      envNamePattern: "TURQ_MCP_[A-Z0-9_]+",
+      expectedFields: [
+        "mcp_ip_hourly_limit",
+        "mcp_global_hourly_limit",
+        "mcp_max_sessions_global",
+        "mcp_max_sessions_per_token",
+        "mcp_session_keep_alive_secs",
+      ],
+      bindingLabel: "TURQ_MCP_*",
+    },
+    errors,
+  );
+  const bodyLimit = extractMcpMaxRequestBodyBytes(mcpRs, errors);
+  if (!configDefaults || !bodyLimit) {
+    return { envVarsChecked: 0, bodyLimitKiB: bodyLimit?.kib ?? null };
+  }
+
+  verifyEnvExampleDefaults(configDefaults.envBindings, envMap, errors);
 
   const ipHourly = configDefaults.byField.get("mcp_ip_hourly_limit").defaultValue;
   const globalHourly = configDefaults.byField.get("mcp_global_hourly_limit").defaultValue;
@@ -1335,65 +1343,6 @@ function verifyMcpHardeningParity(configRs, mcpRs, apiRefMdx, errors, repoRoot =
   };
 }
 
-function extractPublicRpcConfigDefaults(configRs, errors) {
-  const defaultImplMatch = configRs.match(
-    /impl\s+Default\s+for\s+ServerConfig\s*\{[\s\S]*?Self\s*\{([\s\S]*?)\n\s{8}\}/m,
-  );
-  if (!defaultImplMatch) {
-    errors.push(
-      "[config.rs] Could not locate impl Default for ServerConfig in crates/turq-server/src/config.rs.",
-    );
-    return null;
-  }
-  const defaultBody = defaultImplMatch[1];
-
-  const envBindings = [];
-  const envParseRe =
-    /(\w+)\s*:\s*env_parse\(\s*"(TURQ_PUBLIC_RPC_[A-Z0-9_]+|TURQ_HEALTH_CACHE_TTL_SECS)"\s*,\s*defaults\.(\w+)\s*,?\s*\)/g;
-  for (const match of configRs.matchAll(envParseRe)) {
-    const [, fieldName, envName, defaultField] = match;
-    const defaultValMatch = defaultBody.match(
-      new RegExp(`\\b${defaultField}\\s*:\\s*([0-9_]+)\\s*,`),
-    );
-    if (!defaultValMatch) {
-      errors.push(
-        `[config.rs] Could not extract default value for ${defaultField} (${envName}) in ServerConfig::default().`,
-      );
-      continue;
-    }
-    const defaultValue = parseRustIntExpr(defaultValMatch[1]);
-    if (defaultValue === null || Number.isNaN(defaultValue)) {
-      errors.push(
-        `[config.rs] Could not parse integer default "${defaultValMatch[1]}" for ${envName}.`,
-      );
-      continue;
-    }
-    envBindings.push({ fieldName, envName, defaultValue });
-  }
-
-  const expectedFields = [
-    "public_rpc_ip_hourly_limit",
-    "public_rpc_global_hourly_limit",
-    "health_cache_ttl_secs",
-  ];
-  const byField = new Map(envBindings.map((item) => [item.fieldName, item]));
-  for (const field of expectedFields) {
-    if (!byField.has(field)) {
-      errors.push(
-        `[config.rs] Missing TURQ_PUBLIC_RPC_* / TURQ_HEALTH_CACHE_TTL_SECS env_parse binding for ${field} in crates/turq-server/src/config.rs.`,
-      );
-    }
-  }
-  if (byField.size < expectedFields.length) {
-    return null;
-  }
-
-  return {
-    envBindings,
-    byField,
-  };
-}
-
 function hasRatePerHourToken(text, value) {
   const plain = String(value);
   const formatted = value.toLocaleString("en-US");
@@ -1401,41 +1350,16 @@ function hasRatePerHourToken(text, value) {
   return new RegExp(pattern).test(text);
 }
 
-function verifyPublicRpcLimitsParity(
-  configRs,
+function verifyOpenApiRateLimitOperations(
   openapiYaml,
-  apiRefMdx,
+  { operations, missingPathLabel, rateLimitLabel, ipHourly, globalHourly, verifyOperation },
   errors,
-  repoRoot = REPO_ROOT,
 ) {
-  const configDefaults = extractPublicRpcConfigDefaults(configRs, errors);
-  if (!configDefaults) {
-    return { envVarsChecked: 0, operationsChecked: 0 };
-  }
-
-  const envMap = parseEnvFile(readRepoFile(repoRoot, ENV_EXAMPLE_REL));
-  for (const { envName, defaultValue } of configDefaults.envBindings) {
-    const actual = envMap.get(envName);
-    const expected = String(defaultValue);
-    if (actual === undefined) {
-      errors.push(`[${ENV_EXAMPLE_REL}] Missing ${envName}=${expected} from config.rs.`);
-    } else if (actual !== expected) {
-      errors.push(
-        `[${ENV_EXAMPLE_REL}] ${envName} is "${actual}", expected "${expected}" to match crates/turq-server/src/config.rs.`,
-      );
-    }
-  }
-
-  const ipHourly = configDefaults.byField.get("public_rpc_ip_hourly_limit").defaultValue;
-  const globalHourly = configDefaults.byField.get("public_rpc_global_hourly_limit").defaultValue;
-  const healthCacheTtlSecs = configDefaults.byField.get("health_cache_ttl_secs").defaultValue;
-  const cacheTtlRe = new RegExp(`\\b${healthCacheTtlSecs}s\\b`);
-
   let operationsChecked = 0;
-  for (const op of PUBLIC_RPC_OPERATIONS) {
+  for (const op of operations) {
     const pathBlock = extractYamlBlock(openapiYaml, 2, op.path);
     if (!pathBlock) {
-      errors.push(`[openapi.yaml] Missing public RPC path ${op.path}.`);
+      errors.push(`[openapi.yaml] Missing ${missingPathLabel} path ${op.path}.`);
       continue;
     }
     const methodBlock = extractYamlBlock(pathBlock, 4, op.method);
@@ -1458,39 +1382,88 @@ function verifyPublicRpcLimitsParity(
     }
     if (!hasRatePerHourToken(methodBlock, ipHourly)) {
       errors.push(
-        `[openapi.yaml] ${op.operationId} (${op.method.toUpperCase()} ${op.path}) must document per-IP public RPC rate limit "${ipHourly}/h".`,
+        `[openapi.yaml] ${op.operationId} (${op.method.toUpperCase()} ${op.path}) must document per-IP ${rateLimitLabel} rate limit "${ipHourly}/h".`,
       );
     }
     if (!hasRatePerHourToken(methodBlock, globalHourly)) {
       errors.push(
-        `[openapi.yaml] ${op.operationId} (${op.method.toUpperCase()} ${op.path}) must document global public RPC rate limit "${globalHourly}/h".`,
+        `[openapi.yaml] ${op.operationId} (${op.method.toUpperCase()} ${op.path}) must document global ${rateLimitLabel} rate limit "${globalHourly}/h".`,
       );
     }
-    if (op.path === "/api/v1/health" && !cacheTtlRe.test(methodBlock)) {
-      errors.push(
-        `[openapi.yaml] ${op.operationId} (GET /api/v1/health) must document "${healthCacheTtlSecs}s" upstream health cache TTL.`,
-      );
-    }
-    if (op.path === "/api/v1/accounts/deploy") {
-      for (const token of ["check_public_rpc", "peek_deploy"]) {
-        if (!methodBlock.includes(token)) {
-          errors.push(
-            `[openapi.yaml] ${op.operationId} (POST /api/v1/accounts/deploy) must document pre-RPC guard "${token}".`,
-          );
-        }
-      }
-    }
-    if (op.path === "/api/v1/accounts/{c_address}/fund") {
-      for (const token of ["check_public_rpc", "peek_fund"]) {
-        if (!methodBlock.includes(token)) {
-          errors.push(
-            `[openapi.yaml] ${op.operationId} (POST /api/v1/accounts/{c_address}/fund) must document pre-RPC guard "${token}".`,
-          );
-        }
-      }
-    }
+    verifyOperation?.(op, methodBlock);
     operationsChecked += 1;
   }
+  return operationsChecked;
+}
+
+function verifyPublicRpcLimitsParity(
+  configRs,
+  openapiYaml,
+  apiRefMdx,
+  envMap,
+  errors,
+  repoRoot = REPO_ROOT,
+) {
+  const configDefaults = extractServerConfigDefaults(
+    configRs,
+    {
+      envNamePattern: "TURQ_PUBLIC_RPC_[A-Z0-9_]+|TURQ_HEALTH_CACHE_TTL_SECS",
+      expectedFields: [
+        "public_rpc_ip_hourly_limit",
+        "public_rpc_global_hourly_limit",
+        "health_cache_ttl_secs",
+      ],
+      bindingLabel: "TURQ_PUBLIC_RPC_* / TURQ_HEALTH_CACHE_TTL_SECS",
+    },
+    errors,
+  );
+  if (!configDefaults) {
+    return { envVarsChecked: 0, operationsChecked: 0 };
+  }
+
+  verifyEnvExampleDefaults(configDefaults.envBindings, envMap, errors);
+
+  const ipHourly = configDefaults.byField.get("public_rpc_ip_hourly_limit").defaultValue;
+  const globalHourly = configDefaults.byField.get("public_rpc_global_hourly_limit").defaultValue;
+  const healthCacheTtlSecs = configDefaults.byField.get("health_cache_ttl_secs").defaultValue;
+  const cacheTtlRe = new RegExp(`\\b${healthCacheTtlSecs}s\\b`);
+
+  const operationsChecked = verifyOpenApiRateLimitOperations(
+    openapiYaml,
+    {
+      operations: PUBLIC_RPC_OPERATIONS,
+      missingPathLabel: "public RPC",
+      rateLimitLabel: "public RPC",
+      ipHourly,
+      globalHourly,
+      verifyOperation: (op, methodBlock) => {
+        if (op.path === "/api/v1/health" && !cacheTtlRe.test(methodBlock)) {
+          errors.push(
+            `[openapi.yaml] ${op.operationId} (GET /api/v1/health) must document "${healthCacheTtlSecs}s" upstream health cache TTL.`,
+          );
+        }
+        if (op.path === "/api/v1/accounts/deploy") {
+          for (const token of ["check_public_rpc", "peek_deploy"]) {
+            if (!methodBlock.includes(token)) {
+              errors.push(
+                `[openapi.yaml] ${op.operationId} (POST /api/v1/accounts/deploy) must document pre-RPC guard "${token}".`,
+              );
+            }
+          }
+        }
+        if (op.path === "/api/v1/accounts/{c_address}/fund") {
+          for (const token of ["check_public_rpc", "peek_fund"]) {
+            if (!methodBlock.includes(token)) {
+              errors.push(
+                `[openapi.yaml] ${op.operationId} (POST /api/v1/accounts/{c_address}/fund) must document pre-RPC guard "${token}".`,
+              );
+            }
+          }
+        }
+      },
+    },
+    errors,
+  );
 
   const architectureMd = readRepoFile(repoRoot, ARCHITECTURE_DOC_REL);
   const securityTestingMd = readRepoFile(repoRoot, SECURITY_TESTING_DOC_REL);
@@ -1560,131 +1533,50 @@ function verifyPublicRpcLimitsParity(
   };
 }
 
-function extractAdminAuthConfigDefaults(configRs, errors) {
-  const defaultImplMatch = configRs.match(
-    /impl\s+Default\s+for\s+ServerConfig\s*\{[\s\S]*?Self\s*\{([\s\S]*?)\n\s{8}\}/m,
-  );
-  if (!defaultImplMatch) {
-    errors.push(
-      "[config.rs] Could not locate impl Default for ServerConfig in crates/turq-server/src/config.rs.",
-    );
-    return null;
-  }
-  const defaultBody = defaultImplMatch[1];
-
-  const envBindings = [];
-  const envParseRe =
-    /(\w+)\s*:\s*env_parse\(\s*"(TURQ_ADMIN_AUTH_[A-Z0-9_]+)"\s*,\s*defaults\.(\w+)\s*,?\s*\)/g;
-  for (const match of configRs.matchAll(envParseRe)) {
-    const [, fieldName, envName, defaultField] = match;
-    const defaultValMatch = defaultBody.match(
-      new RegExp(`\\b${defaultField}\\s*:\\s*([0-9_]+)\\s*,`),
-    );
-    if (!defaultValMatch) {
-      errors.push(
-        `[config.rs] Could not extract default value for ${defaultField} (${envName}) in ServerConfig::default().`,
-      );
-      continue;
-    }
-    const defaultValue = parseRustIntExpr(defaultValMatch[1]);
-    if (defaultValue === null || Number.isNaN(defaultValue)) {
-      errors.push(
-        `[config.rs] Could not parse integer default "${defaultValMatch[1]}" for ${envName}.`,
-      );
-      continue;
-    }
-    envBindings.push({ fieldName, envName, defaultValue });
-  }
-
-  const expectedFields = ["admin_auth_ip_hourly_limit", "admin_auth_global_hourly_limit"];
-  const byField = new Map(envBindings.map((item) => [item.fieldName, item]));
-  for (const field of expectedFields) {
-    if (!byField.has(field)) {
-      errors.push(
-        `[config.rs] Missing TURQ_ADMIN_AUTH_* env_parse binding for ${field} in crates/turq-server/src/config.rs.`,
-      );
-    }
-  }
-  if (byField.size < expectedFields.length) {
-    return null;
-  }
-
-  return {
-    envBindings,
-    byField,
-  };
-}
-
 function verifyAdminAuthLimitsParity(
   configRs,
   openapiYaml,
   apiRefMdx,
+  envMap,
   errors,
   repoRoot = REPO_ROOT,
 ) {
-  const configDefaults = extractAdminAuthConfigDefaults(configRs, errors);
+  const configDefaults = extractServerConfigDefaults(
+    configRs,
+    {
+      envNamePattern: "TURQ_ADMIN_AUTH_[A-Z0-9_]+",
+      expectedFields: ["admin_auth_ip_hourly_limit", "admin_auth_global_hourly_limit"],
+      bindingLabel: "TURQ_ADMIN_AUTH_*",
+    },
+    errors,
+  );
   if (!configDefaults) {
     return { envVarsChecked: 0, operationsChecked: 0 };
   }
 
-  const envMap = parseEnvFile(readRepoFile(repoRoot, ENV_EXAMPLE_REL));
-  for (const { envName, defaultValue } of configDefaults.envBindings) {
-    const actual = envMap.get(envName);
-    const expected = String(defaultValue);
-    if (actual === undefined) {
-      errors.push(`[${ENV_EXAMPLE_REL}] Missing ${envName}=${expected} from config.rs.`);
-    } else if (actual !== expected) {
-      errors.push(
-        `[${ENV_EXAMPLE_REL}] ${envName} is "${actual}", expected "${expected}" to match crates/turq-server/src/config.rs.`,
-      );
-    }
-  }
+  verifyEnvExampleDefaults(configDefaults.envBindings, envMap, errors);
 
   const ipHourly = configDefaults.byField.get("admin_auth_ip_hourly_limit").defaultValue;
   const globalHourly = configDefaults.byField.get("admin_auth_global_hourly_limit").defaultValue;
 
-  let operationsChecked = 0;
-  for (const op of ADMIN_AUTH_OPERATIONS) {
-    const pathBlock = extractYamlBlock(openapiYaml, 2, op.path);
-    if (!pathBlock) {
-      errors.push(`[openapi.yaml] Missing admin/sponsor path ${op.path}.`);
-      continue;
-    }
-    const methodBlock = extractYamlBlock(pathBlock, 4, op.method);
-    if (!methodBlock) {
-      errors.push(`[openapi.yaml] Missing ${op.method.toUpperCase()} operation on ${op.path}.`);
-      continue;
-    }
-    const responsesBlock = extractYamlBlock(methodBlock, 6, "responses");
-    if (!responsesBlock) {
-      errors.push(
-        `[openapi.yaml] Missing responses block on ${op.method.toUpperCase()} ${op.path}.`,
-      );
-      continue;
-    }
-    const tooManyBlock = extractYamlBlock(responsesBlock, 8, '"429"');
-    if (!tooManyBlock || !tooManyBlock.includes('$ref: "#/components/responses/TooManyRequests"')) {
-      errors.push(
-        `[openapi.yaml] ${op.operationId} (${op.method.toUpperCase()} ${op.path}) must declare "429": $ref: "#/components/responses/TooManyRequests".`,
-      );
-    }
-    if (!methodBlock.includes("check_admin_auth")) {
-      errors.push(
-        `[openapi.yaml] ${op.operationId} (${op.method.toUpperCase()} ${op.path}) must document pre-auth guard "check_admin_auth".`,
-      );
-    }
-    if (!hasRatePerHourToken(methodBlock, ipHourly)) {
-      errors.push(
-        `[openapi.yaml] ${op.operationId} (${op.method.toUpperCase()} ${op.path}) must document per-IP admin auth rate limit "${ipHourly}/h".`,
-      );
-    }
-    if (!hasRatePerHourToken(methodBlock, globalHourly)) {
-      errors.push(
-        `[openapi.yaml] ${op.operationId} (${op.method.toUpperCase()} ${op.path}) must document global admin auth rate limit "${globalHourly}/h".`,
-      );
-    }
-    operationsChecked += 1;
-  }
+  const operationsChecked = verifyOpenApiRateLimitOperations(
+    openapiYaml,
+    {
+      operations: ADMIN_AUTH_OPERATIONS,
+      missingPathLabel: "admin/sponsor",
+      rateLimitLabel: "admin auth",
+      ipHourly,
+      globalHourly,
+      verifyOperation: (op, methodBlock) => {
+        if (!methodBlock.includes("check_admin_auth")) {
+          errors.push(
+            `[openapi.yaml] ${op.operationId} (${op.method.toUpperCase()} ${op.path}) must document pre-auth guard "check_admin_auth".`,
+          );
+        }
+      },
+    },
+    errors,
+  );
 
   const architectureMd = readRepoFile(repoRoot, ARCHITECTURE_DOC_REL);
   const securityTestingMd = readRepoFile(repoRoot, SECURITY_TESTING_DOC_REL);
@@ -1947,6 +1839,7 @@ export function verifyApiDocsParity(repoRoot = REPO_ROOT, options = {}) {
   const dappsRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-types/src/dapps.rs"));
   const auditRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-types/src/audit.rs"));
   const architectureMd = readRepoFile(repoRoot, ARCHITECTURE_DOC_REL);
+  const envMap = parseEnvFile(readRepoFile(repoRoot, ENV_EXAMPLE_REL));
 
   const errors = [];
 
@@ -1963,11 +1856,11 @@ export function verifyApiDocsParity(repoRoot = REPO_ROOT, options = {}) {
     verifySep41DocsParity(stateRs, errors, repoRoot);
   const skillVersion = verifySkillVersionParity(errors, repoRoot);
   const { envVarsChecked: mcpEnvVarsChecked, bodyLimitKiB: mcpBodyLimitKiB } =
-    verifyMcpHardeningParity(configRs, mcpRs, apiRefMdx, errors, repoRoot);
+    verifyMcpHardeningParity(configRs, mcpRs, apiRefMdx, envMap, errors, repoRoot);
   const { envVarsChecked: publicRpcEnvVarsChecked, operationsChecked: publicRpcOperationsChecked } =
-    verifyPublicRpcLimitsParity(configRs, openapiYaml, apiRefMdx, errors, repoRoot);
+    verifyPublicRpcLimitsParity(configRs, openapiYaml, apiRefMdx, envMap, errors, repoRoot);
   const { envVarsChecked: adminAuthEnvVarsChecked, operationsChecked: adminAuthOperationsChecked } =
-    verifyAdminAuthLimitsParity(configRs, openapiYaml, apiRefMdx, errors, repoRoot);
+    verifyAdminAuthLimitsParity(configRs, openapiYaml, apiRefMdx, envMap, errors, repoRoot);
   verifyScopedTokenSummaryParity(dbRs, openapiYaml, apiRefMdx, architectureMd, errors);
   verifyErrorBodyParity(errorRs, openapiYaml, errors);
 
