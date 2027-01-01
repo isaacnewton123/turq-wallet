@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ApprovalTerminalState } from "@turq/wallet-ui/approval-review-shell";
+import { useLiveAnnouncer } from "@turq/wallet-ui/context/live-announcer";
 import { useWalletActions, useWalletAuth } from "@turq/wallet-ui/context/wallet-context";
 import {
   DappApprovalReview,
@@ -23,19 +24,35 @@ export function ConfirmDappView({
 } = {}) {
   const { status, identity } = useWalletAuth();
   const { announceNotice } = useWalletActions();
+  const { announceLive } = useLiveAnnouncer();
   const [request, setRequest] = useState<PendingDappApproval | null>(initialRequest ?? null);
   const [loading, setLoading] = useState(!initialRequest);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [terminalState, setTerminalState] = useState<ApprovalTerminalState | null>(null);
+  const lastAnnouncedLoadErrorRef = useRef<string | null>(null);
 
   const reqId =
     typeof window !== "undefined"
       ? (new URLSearchParams(window.location.search).get("reqId") ?? "")
       : "";
 
+  const announceLoadError = useCallback(
+    (key: string, message: string) => {
+      if (lastAnnouncedLoadErrorRef.current === key) return;
+      lastAnnouncedLoadErrorRef.current = key;
+      announceLive("assertive", message);
+    },
+    [announceLive],
+  );
+
   useEffect(() => {
-    if (initialRequest || !reqId) {
+    if (initialRequest) {
+      return;
+    }
+    if (!reqId) {
+      const message = "Missing approval request identifier.";
+      announceLoadError(`missing-req-id:${message}`, message);
       return;
     }
     let active = true;
@@ -43,13 +60,19 @@ export function ConfirmDappView({
       .then((found) => {
         if (!active) return;
         if (!found) {
-          setErrorMsg("This approval request has expired or was already handled.");
+          const message = "This approval request has expired or was already handled.";
+          setErrorMsg(message);
+          announceLoadError(`${reqId}:${message}`, message);
         } else {
+          lastAnnouncedLoadErrorRef.current = null;
           setRequest(found);
         }
       })
       .catch((err) => {
-        if (active) setErrorMsg(formatActionableError(err));
+        if (!active) return;
+        const message = formatActionableError(err);
+        setErrorMsg(message);
+        announceLoadError(`${reqId}:${message}`, message);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -57,7 +80,7 @@ export function ConfirmDappView({
     return () => {
       active = false;
     };
-  }, [initialRequest, reqId]);
+  }, [announceLoadError, initialRequest, reqId]);
 
   const normalizedRequest = useMemo<DappApprovalRequest | null>(
     () =>
@@ -170,7 +193,7 @@ export function ConfirmDappView({
           </button>
         }
       >
-        <ReviewErrorBox compact>
+        <ReviewErrorBox compact live={false}>
           {effectiveErrorMsg ?? "Approval request not found."}
         </ReviewErrorBox>
       </FullReviewScaffold>
