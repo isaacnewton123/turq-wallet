@@ -543,7 +543,10 @@ export default function App() {
                   resetMs={1600}
                   data-testid="pulse-connected-address"
                   leadingContent={
-                    <span className="h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
+                    <span
+                      className="turq-status-dot-accent h-2 w-2 rounded-full bg-accent"
+                      aria-hidden="true"
+                    />
                   }
                   label={truncateAddress(account.cAddress, 4, 4)}
                   copiedLabel={truncateAddress(account.cAddress, 4, 4)}

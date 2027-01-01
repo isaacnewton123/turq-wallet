@@ -307,5 +307,43 @@
       outline: 2px solid Highlight;
       outline-offset: -2px;
     }
+
+    .turq-status-dot {
+      background-color: CanvasText !important;
+      border: 1px solid CanvasText;
+    }
+
+    .turq-status-dot-accent {
+      background-color: Highlight !important;
+      border: 1px solid Highlight;
+    }
+
+    .turq-status-dot-overlay,
+    .turq-pill-badge-overlay {
+      outline: 1px solid Canvas;
+    }
+
+    .turq-step-indicator {
+      background-color: Canvas !important;
+      border: 1px solid ButtonBorder;
+    }
+
+    .turq-step-indicator-active {
+      background-color: Highlight !important;
+      border: 1px solid Highlight;
+    }
+
+    .turq-pill-badge {
+      background-color: Canvas !important;
+      color: CanvasText !important;
+      border: 1px solid ButtonBorder;
+    }
+
+    .turq-pill-badge-accent {
+      background-color: Highlight !important;
+      color: HighlightText !important;
+      border: 1px solid Highlight;
+      forced-color-adjust: preserve-parent-color;
+    }
   }
 }

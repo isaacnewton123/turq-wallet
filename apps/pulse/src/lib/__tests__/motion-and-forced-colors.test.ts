@@ -56,4 +56,15 @@ describe("apps/pulse reduced-motion and forced-colors styling", () => {
       /@media\s*\(\s*prefers-contrast:\s*more\s*\)\s*\{[\s\S]*:root\s*\{[^}]*--on-surface-variant:\s*light-dark\([^;]+\);[^}]*--outline-variant:\s*light-dark\([^;]+\);/s,
     );
   });
+
+  it("applies shared .turq-status-dot-accent to the connected wallet dot in App.tsx and inherits forced-colors rules from a11y.css", () => {
+    expect(indexCss).toContain('@import "@turq/wallet-ui/styles/base.css";');
+    expect(indexCss).not.toContain("forced-colors");
+    expect(indexCss).not.toContain("forced-color-adjust: none");
+    expect(a11yCss).not.toContain("forced-color-adjust: none");
+    expect(a11yCss).toMatch(
+      /\.turq-status-dot-accent\s*\{[^}]*background-color:\s*Highlight[^;]*;[^}]*border:\s*1px solid Highlight;/s,
+    );
+    expect(appTsx).toContain("turq-status-dot-accent");
+  });
 });

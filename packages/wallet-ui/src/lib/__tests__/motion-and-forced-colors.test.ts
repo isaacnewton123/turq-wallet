@@ -182,4 +182,76 @@ describe("packages/wallet-ui reduced-motion and forced-colors styling", () => {
     expect(exploreView).toContain("turq-deferred-row");
     expect(exploreView).toContain('"--turq-row-intrinsic-height": "72px"');
   });
+
+  it("defines shared forced-colors status dot, tour step, and pill badge classes in a11y.css and applies them across wallet-ui components", () => {
+    const componentsForcedColorsMatch = a11yCss.match(
+      /@layer\s+components\s*\{\s*@media\s*\(\s*forced-colors:\s*active\s*\)\s*\{([\s\S]*)\}\s*\}\s*$/,
+    );
+    expect(componentsForcedColorsMatch).not.toBeNull();
+    const block = componentsForcedColorsMatch?.[1] ?? "";
+
+    expect(block).toMatch(
+      /\.turq-status-dot\s*\{[^}]*background-color:\s*CanvasText[^;]*;[^}]*border:\s*1px solid CanvasText;/s,
+    );
+    expect(block).toMatch(
+      /\.turq-status-dot-accent\s*\{[^}]*background-color:\s*Highlight[^;]*;[^}]*border:\s*1px solid Highlight;/s,
+    );
+    expect(block).toMatch(
+      /\.turq-status-dot-overlay,\s*\.turq-pill-badge-overlay\s*\{[^}]*outline:\s*1px solid Canvas;/s,
+    );
+    expect(block).toMatch(
+      /\.turq-step-indicator\s*\{[^}]*background-color:\s*Canvas[^;]*;[^}]*border:\s*1px solid ButtonBorder;/s,
+    );
+    expect(block).toMatch(
+      /\.turq-step-indicator-active\s*\{[^}]*background-color:\s*Highlight[^;]*;[^}]*border:\s*1px solid Highlight;/s,
+    );
+    expect(block).toMatch(
+      /\.turq-pill-badge\s*\{[^}]*background-color:\s*Canvas[^;]*;[^}]*color:\s*CanvasText[^;]*;[^}]*border:\s*1px solid ButtonBorder;/s,
+    );
+    expect(block).toMatch(
+      /\.turq-pill-badge-accent\s*\{[^}]*background-color:\s*Highlight[^;]*;[^}]*color:\s*HighlightText[^;]*;[^}]*border:\s*1px solid Highlight;/s,
+    );
+    expect(a11yCss).not.toContain("forced-color-adjust: none");
+
+    const accountMenu = readFileSync(resolve(componentsDir, "account-menu.tsx"), "utf8");
+    expect(accountMenu).toContain("turq-status-dot-overlay");
+    expect(accountMenu).toContain("turq-status-dot-accent");
+    expect(accountMenu).toContain("turq-status-dot ");
+    expect(accountMenu).toContain("turq-pill-badge");
+
+    const walletTour = readFileSync(resolve(componentsDir, "wallet-tour.tsx"), "utf8");
+    expect(walletTour).toContain("turq-step-indicator-active");
+    expect(walletTour).toContain("turq-step-indicator ");
+
+    const fullApprovalScreen = readFileSync(
+      resolve(componentsDir, "full-approval-screen.tsx"),
+      "utf8",
+    );
+    expect(fullApprovalScreen).toContain("turq-status-dot-accent");
+
+    const testnetBadge = readFileSync(resolve(componentsDir, "testnet-badge.tsx"), "utf8");
+    expect(testnetBadge).toContain("turq-status-dot ");
+    expect(testnetBadge).toContain("turq-status-dot-accent");
+
+    const walletShell = readFileSync(resolve(componentsDir, "wallet-shell.tsx"), "utf8");
+    expect(walletShell.match(/\bturq-pill-badge-accent\b/g) ?? []).toHaveLength(2);
+    expect(walletShell).toContain("turq-pill-badge-overlay");
+
+    const brandLogo = readFileSync(resolve(componentsDir, "brand-logo.tsx"), "utf8");
+    expect(brandLogo).toContain("turq-pill-badge");
+
+    const portfolioView = readFileSync(resolve(componentsDir, "views/portfolio-view.tsx"), "utf8");
+    expect(portfolioView).toContain("turq-pill-badge");
+
+    const auditView = readFileSync(resolve(componentsDir, "views/audit-view.tsx"), "utf8");
+    expect(auditView).toContain("turq-pill-badge");
+
+    const settingsView = readFileSync(resolve(componentsDir, "views/settings-view.tsx"), "utf8");
+    expect(settingsView).toContain("turq-pill-badge");
+
+    const agentsView = readFileSync(resolve(componentsDir, "views/agents-view.tsx"), "utf8");
+    expect(agentsView).toContain("turq-status-dot-accent");
+    expect(agentsView.match(/\bturq-pill-badge-accent\b/g) ?? []).toHaveLength(1);
+    expect(agentsView.match(/\bturq-pill-badge(?!-)/g) ?? []).toHaveLength(7);
+  });
 });

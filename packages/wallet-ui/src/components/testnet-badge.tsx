@@ -32,8 +32,8 @@ const TONE_TRIGGER_CLASSES: Record<TestnetBadgeTone, string> = {
 };
 
 const TONE_DOT_CLASSES: Record<TestnetBadgeTone, string> = {
-  neutral: "bg-success",
-  accent: "bg-accent",
+  neutral: "turq-status-dot bg-success",
+  accent: "turq-status-dot-accent bg-accent",
 };
 
 export function TestnetBadge({

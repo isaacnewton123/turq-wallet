@@ -76,7 +76,7 @@ export function BrandLogo({
             <span
               className={`${
                 isWeb && !alwaysShowSubtitle ? "hidden sm:inline" : "inline"
-              } whitespace-nowrap rounded-full bg-secondary-container px-1.5 py-0.5 text-2xs font-semibold tracking-wide text-on-secondary-container sm:px-2`}
+              } turq-pill-badge whitespace-nowrap rounded-full bg-secondary-container px-1.5 py-0.5 text-2xs font-semibold tracking-wide text-on-secondary-container sm:px-2`}
             >
               {subtitle}
             </span>

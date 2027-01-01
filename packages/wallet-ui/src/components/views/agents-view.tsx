@@ -529,7 +529,7 @@ export function AgentsView() {
               <>
                 <span>Requests</span>
                 {pendingApprovals.length > 0 && (
-                  <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-mono text-2xs font-semibold tabular-nums text-on-primary">
+                  <span className="turq-pill-badge-accent inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-mono text-2xs font-semibold tabular-nums text-on-primary">
                     {pendingApprovals.length}
                   </span>
                 )}
@@ -545,7 +545,7 @@ export function AgentsView() {
             label: (
               <>
                 <span>Connected</span>
-                <span className="rounded-full bg-well px-1.5 py-0.5 text-2xs tabular-nums text-muted">
+                <span className="turq-pill-badge rounded-full bg-well px-1.5 py-0.5 text-2xs tabular-nums text-muted">
                   {activeTokensCount}
                 </span>
               </>
@@ -586,7 +586,7 @@ export function AgentsView() {
                 </div>
                 <span
                   data-testid="pending-approvals-count"
-                  className="rounded-full bg-well px-3 py-1 text-xs font-semibold tabular-nums text-ink"
+                  className="turq-pill-badge rounded-full bg-well px-3 py-1 text-xs font-semibold tabular-nums text-ink"
                 >
                   {pendingApprovals.length} waiting
                 </span>
@@ -716,7 +716,7 @@ export function AgentsView() {
                         {item.summary}
                       </span>
                       <div className="flex shrink-0 items-center gap-2.5">
-                        <span className="rounded-full bg-well px-2.5 py-0.5 text-caption font-medium text-ink">
+                        <span className="turq-pill-badge rounded-full bg-well px-2.5 py-0.5 text-caption font-medium text-ink">
                           {services.stroops.friendlyApprovalStatus(item.status)}
                         </span>
                         {item.tx_hash && (
@@ -780,7 +780,7 @@ export function AgentsView() {
                   label: (
                     <>
                       <span>Active</span>
-                      <span className="rounded-full bg-surface px-1.5 py-0.5 text-2xs tabular-nums text-muted">
+                      <span className="turq-pill-badge rounded-full bg-surface px-1.5 py-0.5 text-2xs tabular-nums text-muted">
                         {activeTokensCount}
                       </span>
                     </>
@@ -794,7 +794,7 @@ export function AgentsView() {
                   label: (
                     <>
                       <span>Inactive</span>
-                      <span className="rounded-full bg-surface px-1.5 py-0.5 text-2xs tabular-nums text-muted">
+                      <span className="turq-pill-badge rounded-full bg-surface px-1.5 py-0.5 text-2xs tabular-nums text-muted">
                         {disconnectedTokens.length}
                       </span>
                     </>
@@ -861,11 +861,14 @@ export function AgentsView() {
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
                             {tokenStatus === "active" && (
-                              <span className="h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
+                              <span
+                                className="turq-status-dot-accent h-2 w-2 rounded-full bg-accent"
+                                aria-hidden="true"
+                              />
                             )}
                             <span className="text-sm font-semibold text-ink">{tok.label}</span>
                             <span
-                              className={`rounded-full bg-well px-2.5 py-0.5 text-caption font-medium ${statusBadge.className}`}
+                              className={`turq-pill-badge rounded-full bg-well px-2.5 py-0.5 text-caption font-medium ${statusBadge.className}`}
                             >
                               {statusBadge.label}
                             </span>
@@ -1284,7 +1287,7 @@ export function AgentsView() {
                           {inspectedToken.label}
                         </h1>
                         <span
-                          className={`rounded-full bg-well px-2.5 py-0.5 text-caption font-medium ${inspectedBadge.className}`}
+                          className={`turq-pill-badge rounded-full bg-well px-2.5 py-0.5 text-caption font-medium ${inspectedBadge.className}`}
                         >
                           {inspectedBadge.label}
                         </span>

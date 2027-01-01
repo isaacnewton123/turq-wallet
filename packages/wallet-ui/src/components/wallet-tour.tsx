@@ -329,7 +329,9 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
                 <span
                   key={item.title}
                   className={`h-1.5 rounded-full transition-colors duration-150 ${
-                    idx === stepIdx ? "w-5 bg-primary" : "w-1.5 bg-hairline"
+                    idx === stepIdx
+                      ? "turq-step-indicator-active w-5 bg-primary"
+                      : "turq-step-indicator w-1.5 bg-hairline"
                   }`}
                 />
               ))}

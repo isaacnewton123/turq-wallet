@@ -528,7 +528,7 @@ export function AuditView() {
                   Move funds to your Turq wallet
                 </h2>
               </div>
-              <span className="rounded-full bg-secondary-container px-2.5 py-0.5 text-caption font-semibold text-on-secondary-container">
+              <span className="turq-pill-badge rounded-full bg-secondary-container px-2.5 py-0.5 text-caption font-semibold text-on-secondary-container">
                 Signed by you
               </span>
             </div>
