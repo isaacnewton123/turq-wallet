@@ -8,6 +8,24 @@ icon: "history"
 Release notes for Turq Wallet web app, browser extension, TurqPulse, and `turq-server` on Stellar Testnet Protocol 30.
 
 <Update
+  label="2027-01-01"
+  description="Emergency Pause Recovery, Onboarding & AI Review UX, Accessibility Guardrails, and CI Governance Updates"
+  tags={["UI", "TurqPulse", "Accessibility", "API", "CI"]}
+  rss={{
+    title: "Emergency Pause Recovery, Onboarding & AI Review UX, Accessibility Guardrails, and CI Governance Updates",
+    description: "Shipped chain-first Emergency Pause unpause with inline error recovery, safe returnTo web onboarding handoff, status-aware AI review headers, persistent migration Step 3 editing, AuditView live regions, TurqPulse header connect error recovery, coarse-pointer touch targets, ActionRetryBanner and FocusRecoveryBoundary, dynamic UX docs parity CI filters, ESLint barrel-import guardrails, expanded test harnesses, and removal of the unsupported merge_queue rule from main branch release governance.",
+    date: "2027-01-01"
+  }}
+>
+  Consolidated 35 commits on `main` across the web wallet, browser extension, TurqPulse, shared packages, `turq-server`, docs, and CI/release governance (`3f9b1dd..66d52e2`, PRs `#400`–`#432`, `45c0a90`, and `66d52e2`):
+
+  - **Wallet & TurqPulse UX:** Added chain-first Emergency Pause unpause with deployment-aware sync and inline error recovery (`4b83118`, `#430`), preserved safe `returnTo` paths through web onboarding (`a76ff76`, `#413`), added status-aware headers and top outcome banners to AI review views (`4cc090f`, `#420`), kept migration Step 3 mounted with disabled transfer actions while editing (`419918c`, `#427`), surfaced TurqPulse header connect errors above the fold and restored focus on disconnect (`7c9b4fc`, `#407`), wired resource status into `SendSignView` and `TokenDetailSheet` (`#412`), branched busy and terminal copy for wallet connections (`#409`), and cleaned up UI and TurqPulse helpers (`useAgentPolicyValidation` `#415`, `PulseErrorStatus` `#418`, obsolete re-export shims `#421`, `connectTriggerRef` `#424`, and `WalletConnectOptions` `#431`).
+  - **Accessibility & Styling:** Adapted shared touch targets with a coarse-pointer CSS token (`ce1c1d7`, `#422`), added `ActionRetryBanner`, `FocusRecoveryBoundary`, and a `StatusBanner` focus guardrail (`dee433d`, `#423`), added `StatusMessage` live regions and retry focus handoff in `AuditView` (`250770e`, `#417`), adopted `ScrollableRegion`, `touch-target-24`, and `CopyButton` `liveStatus` in `ReviewErrorBox` (`#408`, `#416`), standardized modal dialog headings, scrollbars, and control ARIA labels (`#410`), and restored `role="list"` on six lists with an expanded Preflight AST guard (`#411`).
+  - **Server, Core & Dependencies:** Unified Soroban credential traversal with shared `MAX_DELEGATE_DEPTH` (`#425`) and extracted `AppState::finalize_reverted_approval` (`#429`) in `turq-server`, extracted private vault commit and mapping helpers in `crypto.worker` (`#419`), and removed five unused Cargo workspace features (`#426`).
+  - **CI, Testing, Governance & Docs:** Removed the unsupported `merge_queue` rule from `.github/release-governance.json`, `scripts/sync-release-governance.mjs`, and `scripts/sync-release-governance.test.mjs` (`66d52e2`), added the scheduled release governance drift check workflow (`e4d67bc`, `#402`), derived UX docs parity CI filters dynamically from the test suite (`b8cc2a0`, `#406`), enabled `createBarrelImportGuardrail` in the `@turq/wallet-ui` ESLint config (`52179d5`, `#404`), extended `dom-shim` helpers and broadened test guardrails (`bdff079`, `#428`), lifted signed transfer XDR builders into `turq-server` `tests/common` (`3d9837a`, `#432`), consolidated duplicated parity checks in `verify-api-docs-parity.mjs` (`#414`), bumped `v0.1.6` (`45c0a90`), and synchronized testing, OpenAPI/API, UX/recovery, and changelog docs (`#400`, `#401`, `#403`, `#405`).
+</Update>
+
+<Update
   label="v0.1.6"
   description="MV3 Trusted Types & Session Sealing, Pre-Auth Rate Limiting, Guided Key Rotation, WCAG 2.2 Accessibility, and Release Governance"
   tags={["Release", "Security", "UI", "TurqPulse", "Accessibility", "CI"]}
