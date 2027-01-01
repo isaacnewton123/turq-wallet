@@ -2,6 +2,12 @@
 
 import type { xdr } from "@stellar/stellar-sdk";
 import { WalletClientError, formatWalletError } from "@turq/wallet-core/error-catalog";
+import type {
+  ResourceSettlement,
+  WalletDataRefreshOptions,
+  WalletDataRefreshResult,
+  WalletRefreshSource,
+} from "@turq/wallet-core/wallet-refresh";
 import React, {
   createContext,
   useCallback,
@@ -75,11 +81,72 @@ export interface WalletAuthContextValue {
   onboardingCompletePending: boolean;
 }
 
+export interface ResourceStatus {
+  loading: boolean;
+  error: string | null;
+  lastUpdatedAt: number | null;
+}
+
+export const INITIAL_RESOURCE_STATUS: ResourceStatus = Object.freeze({
+  loading: false,
+  error: null,
+  lastUpdatedAt: null,
+});
+
+function updateResourceStatus(prev: ResourceStatus, next: ResourceStatus): ResourceStatus {
+  if (
+    prev.loading === next.loading &&
+    prev.error === next.error &&
+    prev.lastUpdatedAt === next.lastUpdatedAt
+  ) {
+    return prev;
+  }
+  return next;
+}
+
+function setLoadingResourceStatus(prev: ResourceStatus): ResourceStatus {
+  return updateResourceStatus(prev, {
+    loading: true,
+    error: null,
+    lastUpdatedAt: prev.lastUpdatedAt,
+  });
+}
+
+function applySettledResourceStatus<T>(
+  prev: ResourceStatus,
+  settlement: ResourceSettlement<T>,
+  now: number,
+  formatError: (err: unknown) => string,
+): ResourceStatus {
+  if (settlement.status === "fulfilled") {
+    return updateResourceStatus(prev, {
+      loading: false,
+      error: null,
+      lastUpdatedAt: now,
+    });
+  }
+  if (settlement.status === "rejected") {
+    return updateResourceStatus(prev, {
+      loading: false,
+      error: formatError(settlement.reason),
+      lastUpdatedAt: prev.lastUpdatedAt,
+    });
+  }
+  return updateResourceStatus(prev, {
+    loading: false,
+    error: prev.error,
+    lastUpdatedAt: prev.lastUpdatedAt,
+  });
+}
+
 export interface WalletDataContextValue {
   accountInfo: AccountInfoResponse | null;
   approvals: ApprovalSummary[];
   pendingCount: number;
   activity: WalletActivityItem[];
+  accountStatus: ResourceStatus;
+  activityStatus: ResourceStatus;
+  approvalsStatus: ResourceStatus;
 }
 
 export interface WalletUiContextValue {
@@ -161,6 +228,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const { surface, isCompact } = surfaceAdapter;
   const {
     api: turqApi,
+    formatActionableError,
     isApiError,
     cryptoWorker,
     loadStellarXdr,
@@ -178,6 +246,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [accountInfo, setAccountInfo] = useState<AccountInfoResponse | null>(null);
   const [approvals, setApprovals] = useState<ApprovalSummary[]>([]);
   const [activity, setActivity] = useState<WalletActivityItem[]>([]);
+  const [accountStatus, setAccountStatus] = useState<ResourceStatus>(INITIAL_RESOURCE_STATUS);
+  const [activityStatus, setActivityStatus] = useState<ResourceStatus>(INITIAL_RESOURCE_STATUS);
+  const [approvalsStatus, setApprovalsStatus] = useState<ResourceStatus>(INITIAL_RESOURCE_STATUS);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [modalTarget, setModalTarget] = useState<ApprovalModalTarget | null>(null);
   const [freezeModalOpen, setFreezeModalOpen] = useState(false);
@@ -304,6 +375,30 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     return loaded;
   }, [extension]);
 
+  const handleRefreshStart = useCallback((source: WalletRefreshSource) => {
+    if (source === "initial" || source === "manual") {
+      setAccountStatus(setLoadingResourceStatus);
+      setApprovalsStatus(setLoadingResourceStatus);
+      setActivityStatus(setLoadingResourceStatus);
+    }
+  }, []);
+
+  const handleRefreshSettled = useCallback(
+    (result: WalletDataRefreshResult) => {
+      const now = Date.now();
+      setAccountStatus((prev) =>
+        applySettledResourceStatus(prev, result.account, now, formatActionableError),
+      );
+      setApprovalsStatus((prev) =>
+        applySettledResourceStatus(prev, result.approvals, now, formatActionableError),
+      );
+      setActivityStatus((prev) =>
+        applySettledResourceStatus(prev, result.activity, now, formatActionableError),
+      );
+    },
+    [formatActionableError],
+  );
+
   const walletRefresher = useMemo(
     () =>
       walletRefresh.createWalletDataRefresher({
@@ -326,21 +421,41 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           }
         },
         onActivity: setActivity,
+        onStart: handleRefreshStart,
+        onSettled: handleRefreshSettled,
       }),
-    [cryptoWorker, extension, turqApi, walletRefresh],
+    [cryptoWorker, extension, handleRefreshSettled, handleRefreshStart, turqApi, walletRefresh],
   );
 
   useEffect(() => () => walletRefresher.cancel(), [walletRefresher]);
 
   const refreshWalletData = useCallback(
-    (cAddress: string) => walletRefresher.refresh(cAddress),
+    (cAddress: string, options?: WalletDataRefreshOptions) =>
+      walletRefresher.refresh(cAddress, options),
     [walletRefresher],
   );
 
   const refreshWalletState = useCallback(async () => {
     const currentCAddress = identityRef.current?.c_address;
     if (currentCAddress) {
-      await Promise.all([refreshHealth(), refreshWalletData(currentCAddress)]);
+      const [, result] = await Promise.all([
+        refreshHealth(),
+        refreshWalletData(currentCAddress, { source: "manual" }),
+      ]);
+      if (result.stale) {
+        return;
+      }
+      const firstFailure =
+        result.account.status === "rejected"
+          ? result.account.reason
+          : result.approvals.status === "rejected"
+            ? result.approvals.reason
+            : result.activity.status === "rejected"
+              ? result.activity.reason
+              : null;
+      if (firstFailure !== null) {
+        announceNotice("error", formatActionableError(firstFailure));
+      }
       return;
     }
     const h = await refreshHealth();
@@ -352,7 +467,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         ),
       );
     }
-  }, [announceNotice, extension, refreshHealth, refreshWalletData]);
+  }, [announceNotice, extension, formatActionableError, refreshHealth, refreshWalletData]);
 
   useEffect(() => {
     let active = true;
@@ -435,6 +550,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   }, [announceNotice, cryptoWorker, ensureHealth, extension, healthLoader]);
 
   const activeCAddress = identity?.c_address ?? null;
+  const [prevActiveCAddress, setPrevActiveCAddress] = useState<string | null>(activeCAddress);
+  if (prevActiveCAddress !== activeCAddress) {
+    setPrevActiveCAddress(activeCAddress);
+    setAccountStatus(INITIAL_RESOURCE_STATUS);
+    setActivityStatus(INITIAL_RESOURCE_STATUS);
+    setApprovalsStatus(INITIAL_RESOURCE_STATUS);
+  }
 
   useEffect(() => {
     statusRef.current = status;
@@ -443,9 +565,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (status !== "unlocked" || !activeCAddress || surface === "confirm") return;
-    void refreshWalletData(activeCAddress);
+    void refreshWalletData(activeCAddress, { source: "initial" });
     const scheduler = walletRefresh.createSseRefreshScheduler({
-      onRefresh: () => refreshWalletData(activeCAddress),
+      onRefresh: () => refreshWalletData(activeCAddress, { source: "background" }),
     });
     const unsubscribe = turqApi.subscribeApprovalStream(
       activeCAddress,
@@ -572,6 +694,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setAccountInfo(null);
     setApprovals([]);
     setActivity([]);
+    setAccountStatus(INITIAL_RESOURCE_STATUS);
+    setActivityStatus(INITIAL_RESOURCE_STATUS);
+    setApprovalsStatus(INITIAL_RESOURCE_STATUS);
     setOnboardingCompletePending(false);
     setTourOpen(false);
     setReceiveModalOpen(false);
@@ -600,7 +725,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       setAutoLockMinutesState(snap.autoLockMinutes);
       setWasmVersion(snap.wasmVersion);
       if (snap.identity?.c_address) {
-        await refreshWalletData(snap.identity.c_address);
+        await refreshWalletData(snap.identity.c_address, { source: "initial" });
       }
       return snap;
     },
@@ -674,7 +799,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       if (willTriggerActiveEffect) {
         await refreshHealth();
       } else {
-        await Promise.all([refreshHealth(), refreshWalletData(updatedIdentity.c_address)]);
+        await Promise.all([
+          refreshHealth(),
+          refreshWalletData(updatedIdentity.c_address, { source: "initial" }),
+        ]);
       }
       if (!params.holdReadyStep) {
         announceNotice(
@@ -754,7 +882,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     if (willTriggerActiveEffect) {
       await refreshHealth();
     } else {
-      await Promise.all([refreshHealth(), refreshWalletData(updatedIdentity.c_address)]);
+      await Promise.all([
+        refreshHealth(),
+        refreshWalletData(updatedIdentity.c_address, { source: "background" }),
+      ]);
     }
     return deployed;
   }, [cryptoWorker, refreshHealth, refreshWalletData, stroops, surface, turqApi]);
@@ -794,7 +925,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    await refreshWalletData(targetAddress);
+    await refreshWalletData(targetAddress, { source: "background" });
     announceNotice(
       "success",
       `Added ${stroops.formatFriendlyAmount(res.amount_stroops)} Testnet XLM to your wallet.`,
@@ -851,7 +982,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       if (!cur || cur.mode !== "user") return;
       const currentCAddress = identityRef.current?.c_address;
       if (currentCAddress) {
-        await refreshWalletData(currentCAddress);
+        await refreshWalletData(currentCAddress, { source: "background" });
       }
       modalRef.current = null;
       cur.resolve(receipt);
@@ -913,8 +1044,19 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       approvals,
       pendingCount,
       activity,
+      accountStatus,
+      activityStatus,
+      approvalsStatus,
     }),
-    [accountInfo, activity, approvals, pendingCount],
+    [
+      accountInfo,
+      accountStatus,
+      activity,
+      activityStatus,
+      approvals,
+      approvalsStatus,
+      pendingCount,
+    ],
   );
 
   const uiValue = useMemo<WalletUiContextValue>(
