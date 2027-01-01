@@ -13,7 +13,7 @@ import {
   type AgentPolicyField,
 } from "../../lib/agent-policy";
 import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
-import type { PairingSessionPublic, TokenScope } from "../../types";
+import type { PairingSessionPublic, PairingStatus, TokenScope } from "../../types";
 import { AgentPolicyFields } from "../agent-policy-fields";
 import { AssistantPolicySummary } from "../assistant-policy-summary";
 import { fluidButtonClassName } from "../fluid-button";
@@ -23,6 +23,50 @@ import { ReviewErrorBox, ReviewTwoButtonFooter, ReviewWarningBox } from "../revi
 import { StatusBanner } from "../status-banner";
 import { StatusMessage } from "../status-message";
 import { TechDetails } from "../tech-details";
+
+export interface AgentPairHeaderCopy {
+  title: string;
+  subtitle: string;
+  policyHeading: string;
+}
+
+export function getAgentPairHeaderCopy(
+  status: PairingStatus,
+  clientName: string,
+): AgentPairHeaderCopy {
+  switch (status) {
+    case "PENDING":
+      return {
+        title: `${clientName} wants to connect to your wallet`,
+        subtitle: "Choose permissions and spending limits below before authorizing access.",
+        policyHeading: "Permissions requested",
+      };
+    case "APPROVED":
+      return {
+        title: "AI assistant connected",
+        subtitle: `${clientName} is authorized and picking up its scoped connection key.`,
+        policyHeading: "Permissions granted",
+      };
+    case "CLAIMED":
+      return {
+        title: "Connection complete",
+        subtitle: `${clientName} has retrieved its scoped connection key and can use your wallet within these limits.`,
+        policyHeading: "Active permissions",
+      };
+    case "REJECTED":
+      return {
+        title: "Connection declined",
+        subtitle: `You declined ${clientName}'s request. Nothing was authorized.`,
+        policyHeading: "Requested permissions (not granted)",
+      };
+    case "EXPIRED":
+      return {
+        title: "Connection link expired",
+        subtitle: `This pairing link for ${clientName} expired before it was authorized.`,
+        policyHeading: "Expired request permissions (not granted)",
+      };
+  }
+}
 
 export function AgentPairView() {
   const navigation = usePlatformNavigation();
@@ -182,6 +226,7 @@ export function AgentPairView() {
       Boolean(urlCode) && urlCode.toUpperCase() !== session.user_code.toUpperCase();
     const isPending = session.status === "PENDING";
     const isApproved = session.status === "APPROVED" || session.status === "CLAIMED";
+    const headerCopy = getAgentPairHeaderCopy(session.status, session.client_name);
 
     const handleToggleScope = (scope: TokenScope) => {
       clearError("scopes");
@@ -261,8 +306,8 @@ export function AgentPairView() {
     view = (
       <FullReviewScaffold
         headerLabel="Sign in with Turq"
-        title={`${session.client_name} wants to connect to your wallet`}
-        subtitle="Choose permissions and spending limits below before authorizing access."
+        title={headerCopy.title}
+        subtitle={headerCopy.subtitle}
         accountAddress={identity.c_address}
         onBack={() => navigation.push("/agents")}
         backLabel="Back to AI Assistants"
@@ -292,6 +337,43 @@ export function AgentPairView() {
           )
         }
       >
+        {isApproved && (
+          <StatusBanner
+            tone="status"
+            live={false}
+            data-testid="pair-approved-banner"
+            className="flex items-start gap-2 rounded-2xl border border-success/35 bg-secondary-container p-3.5 text-xs text-on-secondary-container @sm/wallet:gap-2.5 @sm/wallet:p-4"
+          >
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <div className="min-w-0 space-y-0.5 @sm/wallet:space-y-1">
+              <p className="font-semibold">Connected! You can return to {session.client_name}.</p>
+              <p className="text-caption opacity-90">
+                {session.status === "CLAIMED"
+                  ? "Your assistant has retrieved its scoped connection key."
+                  : "Your assistant is picking up its scoped connection key now."}
+              </p>
+            </div>
+          </StatusBanner>
+        )}
+
+        {session.status === "REJECTED" && (
+          <StatusBanner
+            tone="status"
+            live={false}
+            data-testid="pair-rejected-banner"
+            className="flex items-start gap-2.5 rounded-2xl border border-caution/35 bg-well p-3.5 text-xs text-caution @sm/wallet:p-4"
+          >
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Connection declined. Nothing was authorized.</span>
+          </StatusBanner>
+        )}
+
+        {session.status === "EXPIRED" && (
+          <ReviewErrorBox title="Connection link expired" live={false} testId="pair-expired-banner">
+            Ask {session.client_name} to start a fresh Turq pairing session.
+          </ReviewErrorBox>
+        )}
+
         <div className="flex items-center justify-between gap-3 rounded-2xl border border-hairline bg-well px-3.5 py-2.5 text-xs @sm/wallet:px-4 @sm/wallet:py-3">
           <span className="text-muted">Confirmation code</span>
           <span
@@ -318,7 +400,7 @@ export function AgentPairView() {
         )}
 
         <AssistantPolicySummary
-          heading="Permissions requested"
+          heading={headerCopy.policyHeading}
           scopes={scopes}
           dailyLimit={`${dailyXlm || "0"} XLM`}
           perTxLimit={`${perTxXlm || "0"} XLM`}
@@ -426,43 +508,6 @@ export function AgentPairView() {
             </div>
           </dl>
         </TechDetails>
-
-        {isApproved && (
-          <StatusBanner
-            tone="status"
-            live={false}
-            data-testid="pair-approved-banner"
-            className="flex items-start gap-2 rounded-2xl border border-success/35 bg-secondary-container p-3.5 text-xs text-on-secondary-container @sm/wallet:gap-2.5 @sm/wallet:p-4"
-          >
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <div className="min-w-0 space-y-0.5 @sm/wallet:space-y-1">
-              <p className="font-semibold">Connected! You can return to {session.client_name}.</p>
-              <p className="text-caption opacity-90">
-                {session.status === "CLAIMED"
-                  ? "Your assistant has retrieved its scoped connection key."
-                  : "Your assistant is picking up its scoped connection key now."}
-              </p>
-            </div>
-          </StatusBanner>
-        )}
-
-        {session.status === "REJECTED" && (
-          <StatusBanner
-            tone="status"
-            live={false}
-            data-testid="pair-rejected-banner"
-            className="flex items-start gap-2.5 rounded-2xl border border-caution/35 bg-well p-3.5 text-xs text-caution @sm/wallet:p-4"
-          >
-            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Connection declined. Nothing was authorized.</span>
-          </StatusBanner>
-        )}
-
-        {session.status === "EXPIRED" && (
-          <ReviewErrorBox title="Connection link expired" live={false}>
-            Ask {session.client_name} to start a fresh Turq pairing session.
-          </ReviewErrorBox>
-        )}
       </FullReviewScaffold>
     );
   }

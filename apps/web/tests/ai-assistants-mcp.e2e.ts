@@ -81,6 +81,7 @@ describe("ai assistants and mcp approvals", { tags: ["mcp", "approvals"] }, () =
     });
     const pollData = extractMcpToolJson<{ status: string; tx_hash: string }>(pollRes.data);
 
+    await expect(screen.getByRole("heading", /Approved & Signed/i)).toBeVisible();
     await expect(screen.getByTestId("approval-settled-banner")).toBeVisible();
     expect(pollData.status).toBe("APPROVED_SETTLED");
     expect(pollData.tx_hash).toMatch(/^[0-9a-f]{64}$/);
