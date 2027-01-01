@@ -8,6 +8,8 @@ import {
   FocusRecoveryBoundary,
   PlatformAdapterProvider,
   PortfolioView,
+  SendSignView,
+  TokenDetailSheet,
   type DappEntry,
   type PairingSessionPublic,
   type PlatformAdapter,
@@ -658,6 +660,175 @@ describe("ActionRetryBanner and six view focus-recovery transitions (WCAG 2.2 SC
     );
     expect(goToAgentsLink).not.toBeNull();
     expect(dom.doc.activeElement).toBe(goToAgentsLink);
+    expect(dom.doc.activeElement?.isConnected).toBe(true);
+    expect(dom.doc.activeElement).not.toBe(dom.doc.body);
+  });
+
+  it("7. TokenDetailSheet restores focus from token-detail-activity-retry-btn to Recent activity heading when activityStatus.error clears", async () => {
+    const dom = createFocusDomHarness();
+    const adapter = makeAdapter();
+    const token = {
+      asset: "XLM",
+      sac_address: XLM_SAC,
+      amount_stroops: "1000000000",
+      display: "100.0000000",
+    };
+
+    function Harness() {
+      const [activityError, setActivityError] = useState<string | null>(
+        "Activity service temporarily unavailable.",
+      );
+      const wallet = createWalletTestSlices({
+        accountInfo: makeAccountInfo({ c_address: TEST_WALLET_C, balances: [token] }),
+        activity: [],
+        activityStatus: { loading: false, error: activityError, lastUpdatedAt: null },
+        refreshWalletState: async () => {
+          setActivityError(null);
+        },
+      });
+      return (
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={wallet}>
+            <TokenDetailSheet token={token} onClose={vi.fn()} />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>
+      );
+    }
+
+    root = createRoot(dom.container as unknown as Element);
+    await act(async () => {
+      root?.render(
+        <StrictMode>
+          <Harness />
+        </StrictMode>,
+      );
+    });
+
+    const retryBtn = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "token-detail-activity-retry-btn",
+    );
+    expect(retryBtn).not.toBeNull();
+    retryBtn?.focus();
+    expect(dom.doc.activeElement).toBe(retryBtn);
+
+    await act(async () => {
+      retryBtn?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+    });
+
+    const activityHeading = findElement(
+      dom.container,
+      (el) => el.tagName === "H2" && el.textContent.includes("Recent XLM activity"),
+    );
+    expect(activityHeading).not.toBeNull();
+    expect(dom.doc.activeElement).toBe(activityHeading);
+    expect(dom.doc.activeElement?.isConnected).toBe(true);
+    expect(dom.doc.activeElement).not.toBe(dom.doc.body);
+  });
+
+  it("8a. SendSignView (Step 1) restores focus from send-account-retry-btn to send-token-search when accountStatus.error clears", async () => {
+    const dom = createFocusDomHarness();
+    const adapter = makeAdapter();
+
+    function Harness() {
+      const [accountError, setAccountError] = useState<string | null>(
+        "Unable to load balances right now.",
+      );
+      const wallet = createWalletTestSlices({
+        accountInfo: null,
+        accountStatus: { loading: false, error: accountError, lastUpdatedAt: null },
+        refreshWalletState: async () => {
+          setAccountError(null);
+        },
+      });
+      return (
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={wallet}>
+            <SendSignView />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>
+      );
+    }
+
+    root = createRoot(dom.container as unknown as Element);
+    await act(async () => {
+      root?.render(
+        <StrictMode>
+          <Harness />
+        </StrictMode>,
+      );
+    });
+
+    const retryBtn = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "send-account-retry-btn",
+    );
+    expect(retryBtn).not.toBeNull();
+    retryBtn?.focus();
+    expect(dom.doc.activeElement).toBe(retryBtn);
+
+    await act(async () => {
+      retryBtn?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+    });
+
+    const searchInput = findElement(dom.container, (el) => el.id === "send-token-search");
+    expect(searchInput).not.toBeNull();
+    expect(dom.doc.activeElement).toBe(searchInput);
+    expect(dom.doc.activeElement?.isConnected).toBe(true);
+    expect(dom.doc.activeElement).not.toBe(dom.doc.body);
+  });
+
+  it("8b. SendSignView (Step 2) restores focus from send-account-retry-btn to transfer-recipient when accountStatus.error clears", async () => {
+    const dom = createFocusDomHarness();
+    const adapter = makeAdapter({
+      searchParams: new URLSearchParams(`asset=${XLM_SAC}`),
+    });
+
+    function Harness() {
+      const [accountError, setAccountError] = useState<string | null>("Account fetch timed out.");
+      const wallet = createWalletTestSlices({
+        accountInfo: null,
+        accountStatus: { loading: false, error: accountError, lastUpdatedAt: null },
+        refreshWalletState: async () => {
+          setAccountError(null);
+        },
+      });
+      return (
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={wallet}>
+            <SendSignView />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>
+      );
+    }
+
+    root = createRoot(dom.container as unknown as Element);
+    await act(async () => {
+      root?.render(
+        <StrictMode>
+          <Harness />
+        </StrictMode>,
+      );
+    });
+
+    const retryBtn = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "send-account-retry-btn",
+    );
+    expect(retryBtn).not.toBeNull();
+    retryBtn?.focus();
+    expect(dom.doc.activeElement).toBe(retryBtn);
+
+    await act(async () => {
+      retryBtn?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+    });
+
+    const recipientInput = findElement(dom.container, (el) => el.id === "transfer-recipient");
+    expect(recipientInput).not.toBeNull();
+    expect(dom.doc.activeElement).toBe(recipientInput);
     expect(dom.doc.activeElement?.isConnected).toBe(true);
     expect(dom.doc.activeElement).not.toBe(dom.doc.body);
   });

@@ -13,10 +13,10 @@ import {
 import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import { useFocusTransition } from "../../lib/use-focus-transition";
 import type { BalanceEntry, RiskFlag } from "../../types";
+import { ActionRetryBanner } from "../action-retry-banner";
 import { CompactIconButton } from "../compact-target";
 import { fluidButtonClassName } from "../fluid-button";
 import { FormField, focusFirstInvalidField, useFormErrors, type FieldErrors } from "../form-field";
-import { StatusBanner } from "../status-banner";
 import { StatusMessage } from "../status-message";
 import { TechDetails } from "../tech-details";
 
@@ -402,28 +402,14 @@ export function SendSignView() {
             )}
           </search>
 
-          {accountStatus.error && (
-            <StatusBanner
-              tone="alert"
-              live={false}
-              data-testid="send-account-error"
-              className="flex flex-col gap-2.5 rounded-2xl border border-danger/35 bg-well p-3.5 text-xs text-danger @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between @sm/wallet:p-4"
-            >
-              <p className="min-w-0 leading-relaxed">{accountStatus.error}</p>
-              <button
-                type="button"
-                data-testid="send-account-retry-btn"
-                onClick={() => void handleRefresh()}
-                disabled={refreshBusy}
-                className={fluidButtonClassName(
-                  "md-to-lg-wallet",
-                  "shrink-0 rounded-full bg-surface px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50",
-                )}
-              >
-                Retry
-              </button>
-            </StatusBanner>
-          )}
+          <ActionRetryBanner
+            message={accountStatus.error}
+            onRetry={() => void handleRefresh()}
+            retryDisabled={refreshBusy}
+            restoreFocusTo={tokenSearchRef}
+            data-testid="send-account-error"
+            retryTestId="send-account-retry-btn"
+          />
 
           {filteredTokens.length > 0 ? (
             <ul role="list" className="m-0 list-none divide-y divide-hairline p-0">
@@ -553,28 +539,20 @@ export function SendSignView() {
             </button>
           </div>
 
-          {accountStatus.error && (
-            <StatusBanner
-              tone="alert"
-              live={false}
-              data-testid="send-account-error"
-              className="mb-4 flex flex-col gap-2.5 rounded-2xl border border-danger/35 bg-well p-3.5 text-xs text-danger @sm/wallet:mb-5 @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between @sm/wallet:p-4"
-            >
-              <p className="min-w-0 leading-relaxed">{accountStatus.error}</p>
-              <button
-                type="button"
-                data-testid="send-account-retry-btn"
-                onClick={() => void handleRefresh()}
-                disabled={refreshBusy}
-                className={fluidButtonClassName(
-                  "md-to-lg-wallet",
-                  "shrink-0 rounded-full bg-surface px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50",
-                )}
-              >
-                Retry
-              </button>
-            </StatusBanner>
-          )}
+          <ActionRetryBanner
+            message={accountStatus.error}
+            onRetry={() => void handleRefresh()}
+            retryDisabled={refreshBusy}
+            restoreFocusTo={() => {
+              if (activeChoice === "custom" && !effectiveCustomSac.trim()) {
+                return customSacRef.current;
+              }
+              return recipient.trim() ? amountRef.current : recipientRef.current;
+            }}
+            data-testid="send-account-error"
+            retryTestId="send-account-retry-btn"
+            className="mb-4 @sm/wallet:mb-5"
+          />
 
           <StatusMessage
             politeness="polite"

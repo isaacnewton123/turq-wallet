@@ -9,6 +9,9 @@ import { isEmptyStatusContent, type StatusMessageFocusTarget } from "./status-me
 export const ACTION_RETRY_BANNER_BASE_CLASS =
   "flex flex-col gap-2.5 rounded-2xl border border-danger/35 bg-well p-3.5 text-xs text-danger @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between @sm/wallet:p-4";
 
+export const ACTION_RETRY_BANNER_DIALOG_CLASS =
+  "flex flex-col gap-2.5 rounded-2xl border border-danger/35 bg-well p-3.5 text-xs text-danger @sm/dialog:flex-row @sm/dialog:items-center @sm/dialog:justify-between @sm/dialog:p-4";
+
 export interface ActionRetryBannerProps extends Omit<HTMLAttributes<HTMLDivElement>, "children"> {
   /**
    * Error or status message to display. Passing `null`, `undefined`, or a blank
@@ -32,6 +35,11 @@ export interface ActionRetryBannerProps extends Omit<HTMLAttributes<HTMLDivEleme
   /** Banner semantic tone (default `"alert"`). */
   tone?: StatusBannerTone;
   /**
+   * Container-query namespace for responsive layout and button sizing
+   * (default `"wallet"` for main wallet views; use `"dialog"` inside modal dialogs).
+   */
+  responsiveMode?: "wallet" | "dialog";
+  /**
    * Whether the banner itself exposes an ARIA live region (default `false` so
    * views paired with `announceNotice` or `announceLive` do not double-announce).
    */
@@ -47,12 +55,16 @@ export function ActionRetryBanner({
   retryDisabled = false,
   retryTestId,
   tone = "alert",
+  responsiveMode = "wallet",
   live = false,
   className,
   "data-testid": testId,
   ...rest
 }: ActionRetryBannerProps) {
   const hasMessage = !isEmptyStatusContent(message);
+  const baseClassName =
+    responsiveMode === "dialog" ? ACTION_RETRY_BANNER_DIALOG_CLASS : ACTION_RETRY_BANNER_BASE_CLASS;
+  const buttonSize = responsiveMode === "dialog" ? "md" : "md-to-lg-wallet";
 
   useFocusTransition({
     transitionKey: hasMessage,
@@ -67,11 +79,7 @@ export function ActionRetryBanner({
       tone={tone}
       live={live}
       data-testid={testId}
-      className={
-        className
-          ? `${ACTION_RETRY_BANNER_BASE_CLASS} ${className}`
-          : ACTION_RETRY_BANNER_BASE_CLASS
-      }
+      className={className ? `${baseClassName} ${className}` : baseClassName}
       {...rest}
     >
       {hasMessage ? (
@@ -83,7 +91,7 @@ export function ActionRetryBanner({
             onClick={onRetry}
             disabled={retryDisabled}
             className={fluidButtonClassName(
-              "md-to-lg-wallet",
+              buttonSize,
               "shrink-0 rounded-full bg-surface px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50",
             )}
           >
