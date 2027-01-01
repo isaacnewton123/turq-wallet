@@ -612,13 +612,32 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
     )[0]!;
     expect(switchToDepositBtn).toBeTruthy();
 
+    switchToDepositBtn.focus();
+    expect(document.activeElement).toBe(switchToDepositBtn);
+
     await act(async () => {
       getReactProps<{ onClick: () => void }>(switchToDepositBtn).onClick();
     });
     const depositToggle = dom.container.findAll(
       (el) => el.getAttribute("data-testid") === "pulse-action-deposit",
     )[0]!;
+    const amountInput = dom.container.findAll(
+      (el) => el.getAttribute("id") === "pulse-vault-amount",
+    )[0]!;
     expect(depositToggle.getAttribute("aria-pressed")).toBe("true");
+    expect(document.activeElement).toBe(amountInput);
+
+    // Direct clicks on the Deposit toggle remain unarmed and keep focus on the clicked button.
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(withdrawBtn).onClick();
+    });
+    depositToggle.focus();
+    expect(document.activeElement).toBe(depositToggle);
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(depositToggle).onClick();
+    });
+    expect(depositToggle.getAttribute("aria-pressed")).toBe("true");
+    expect(document.activeElement).toBe(depositToggle);
   });
 
   it("shows Connecting... on the active connect option and closes the popover with focus restored on connect failure", async () => {
