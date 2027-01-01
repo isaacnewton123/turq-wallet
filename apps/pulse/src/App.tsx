@@ -159,7 +159,6 @@ export default function App() {
   const bottomConnectBtnRef = useRef<HTMLButtonElement>(null);
   const connectPopoverRef = useRef<HTMLDivElement>(null);
   const connectDialogPrimaryOptionRef = useRef<HTMLButtonElement>(null);
-  const connectInvokerRef = useRef<HTMLElement | null>(null);
   const restoreFocusAfterConnectRef = useRef<HTMLElement | null>(null);
   const restoreFocusAfterConnectErrorRef = useRef<HTMLElement | null>(null);
   const [connectDialogOpen, setConnectDialogOpen] = useState(false);
@@ -213,11 +212,8 @@ export default function App() {
       trigger,
       onOpenChange: (open) => {
         dispatch({ type: "CONNECT_MENU_OPEN_SET", open });
-        if (!open) {
-          connectInvokerRef.current = null;
-        }
       },
-      getRestoreFocusTarget: () => connectInvokerRef.current,
+      getRestoreFocusTarget: () => connectTriggerRef.current,
     });
   }, [dispatch, isDisconnected]);
 
@@ -242,11 +238,10 @@ export default function App() {
   }, []);
 
   const closeConnectMenu = useCallback((options?: { restoreFocus?: boolean }) => {
-    const restoreTarget = options?.restoreFocus
-      ? (connectInvokerRef.current ?? connectTriggerRef.current)
-      : null;
-    connectInvokerRef.current = null;
-    hideNativePopover(connectPopoverRef.current, restoreTarget);
+    hideNativePopover(
+      connectPopoverRef.current,
+      options?.restoreFocus ? connectTriggerRef.current : null,
+    );
   }, []);
 
   const openConnectDialog = useCallback(() => {
@@ -414,8 +409,7 @@ export default function App() {
         restoreFocusAfterConnectRef.current = amountInputRef.current;
         setConnectDialogOpen(false);
       } else {
-        restoreFocusAfterConnectRef.current =
-          connectInvokerRef.current ?? connectTriggerRef.current;
+        restoreFocusAfterConnectRef.current = connectTriggerRef.current;
         closeConnectMenu({ restoreFocus: true });
       }
       dispatch({ type: "CONNECT_SUCCESS", account: connected, mode });
@@ -426,8 +420,7 @@ export default function App() {
       if (wasDialogOpen) {
         setConnectDialogOpen(false);
       } else {
-        restoreFocusAfterConnectErrorRef.current =
-          connectInvokerRef.current ?? connectTriggerRef.current;
+        restoreFocusAfterConnectErrorRef.current = connectTriggerRef.current;
         closeConnectMenu({ restoreFocus: false });
       }
       dispatch({
