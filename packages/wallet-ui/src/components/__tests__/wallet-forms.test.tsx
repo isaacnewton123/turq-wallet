@@ -30,6 +30,7 @@ import {
   validateAgentPolicy,
   type PairingSessionPublic,
   type PlatformAdapter,
+  type PlatformStellarXdr,
 } from "../../index";
 import { AgentSetupCard } from "../agent-setup-card";
 import { NON_PROSE_INPUT_PROPS as PRIMITIVES_NON_PROSE_INPUT_PROPS } from "../../primitives";
@@ -568,6 +569,13 @@ describe("Wallet form hardening", () => {
 
     // Spending limit form
     const maxPerTxInput = findElement(container, (el) => el.id === "max-pertx-input");
+    const maxPerTxLabel = findElement(
+      container,
+      (el) => el.tagName === "LABEL" && el.getAttribute("for") === "max-pertx-input",
+    );
+    expect(maxPerTxLabel).not.toBeNull();
+    expect(maxPerTxLabel?.className).not.toContain("sr-only");
+    expect(maxPerTxLabel?.textContent.trim()).toBe("Spending limit in XLM");
     let spendingForm: FakeNode | null = maxPerTxInput;
     while (
       spendingForm &&
@@ -587,7 +595,11 @@ describe("Wallet form hardening", () => {
     expect(setLimitBtn?.getAttribute("type")).toBe("submit");
     expect(removeLimitBtn).toBeNull();
     expect(maxPerTxInput?.value).toBe("");
-    expect(maxPerTxInput?.getAttribute("placeholder")).toBeTruthy();
+    const maxPerTxPlaceholder = maxPerTxInput?.getAttribute("placeholder") ?? "";
+    expect(maxPerTxPlaceholder).toBe("250");
+    expect(adapter.services.stroops.parseUserAmountToStroops(maxPerTxPlaceholder)).toBe(
+      2_500_000_000n,
+    );
 
     // Reveal recovery phrase password input
     const revealInput = findElement(container, (el) => el.id === "reveal-passphrase");
@@ -643,6 +655,213 @@ describe("Wallet form hardening", () => {
     expect(rotatePkHex?.getAttribute("autocapitalize")).toBe("none");
     expect(rotatePkHex?.getAttribute("spellcheck")).toBe("false");
     expect(rotatePkHex?.getAttribute("autocorrect")).toBe("off");
+  });
+
+  it("SettingsView validates spending limit before loading XDR, disables buttons while busy, reports async errors, and uses Pure black dark copy", async () => {
+    let resolveApproval: (() => void) | null = null;
+    const encodeTypedScVal = vi.fn((type: string, val: string) => ({ type, val }));
+    const loadStellarXdr = vi.fn(
+      async () =>
+        ({
+          encodeTypedScVal,
+        }) as unknown as PlatformStellarXdr,
+    );
+    const requestTxApproval = vi.fn(
+      () =>
+        new Promise<null>((resolve) => {
+          resolveApproval = () => resolve(null);
+        }),
+    );
+    const announceNotice = vi.fn();
+    const adapter = createMockPlatformAdapter({
+      services: { loadStellarXdr },
+    });
+    const wallet = createWalletTestSlices({
+      requestTxApproval,
+      announceNotice,
+      accountInfo: {
+        c_address: WALLET_C,
+        network: "testnet",
+        deployed: true,
+        is_frozen: false,
+        ml_dsa_public_key_hex: "aa".repeat(1952),
+        max_per_tx_stroops: "2500000000",
+        balances: [],
+      },
+    });
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: wallet },
+          React.createElement(SettingsView),
+        ),
+      ),
+    );
+
+    const maxPerTxInput = findElement(container, (el) => el.id === "max-pertx-input")!;
+    const spendingForm = findParentForm(maxPerTxInput)!;
+    const getSetLimitBtn = () =>
+      findElement(
+        spendingForm,
+        (el) => el.tagName === "BUTTON" && el.textContent.includes("Set limit"),
+      )!;
+    const getRemoveLimitBtn = () =>
+      findElement(
+        spendingForm,
+        (el) => el.tagName === "BUTTON" && el.textContent.includes("Remove limit"),
+      )!;
+
+    // Invalid input fails validation before loading Stellar XDR
+    act(() => {
+      setInputValue(maxPerTxInput, "250 XLM");
+    });
+    await act(async () => {
+      spendingForm.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+    expect(loadStellarXdr).not.toHaveBeenCalled();
+    expect(maxPerTxInput.getAttribute("aria-invalid")).toBe("true");
+    expect(findElement(container, (el) => el.id === "max-pertx-input-error")).not.toBeNull();
+    expect(getSetLimitBtn().hasAttribute("disabled")).toBe(false);
+    expect(getRemoveLimitBtn().hasAttribute("disabled")).toBe(false);
+
+    // Remove limit succeeds even while input draft is invalid, and disables both buttons while pending
+    await act(async () => {
+      getRemoveLimitBtn().dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+    });
+    expect(loadStellarXdr).toHaveBeenCalledTimes(1);
+    expect(requestTxApproval).toHaveBeenCalledTimes(1);
+    expect(encodeTypedScVal).toHaveBeenCalledWith("option_i128", "none");
+    expect(getSetLimitBtn().hasAttribute("disabled")).toBe(true);
+    expect(getRemoveLimitBtn().hasAttribute("disabled")).toBe(true);
+
+    // Duplicate submit while busy is ignored
+    await act(async () => {
+      spendingForm.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+    expect(requestTxApproval).toHaveBeenCalledTimes(1);
+
+    // Completing approval re-enables both buttons
+    await act(async () => {
+      resolveApproval?.();
+      await Promise.resolve();
+    });
+    expect(getSetLimitBtn().hasAttribute("disabled")).toBe(false);
+    expect(getRemoveLimitBtn().hasAttribute("disabled")).toBe(false);
+
+    // Async failure from requestTxApproval sets inline error, announces notice, and resets busy state
+    act(() => {
+      setInputValue(maxPerTxInput, "100");
+    });
+    requestTxApproval.mockRejectedValueOnce(new Error("Relayer unavailable."));
+    await act(async () => {
+      spendingForm.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(maxPerTxInput.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      findElement(container, (el) => el.id === "max-pertx-input-error")?.textContent,
+    ).toContain("Relayer unavailable.");
+    expect(announceNotice).toHaveBeenCalledWith("error", "Relayer unavailable.");
+    expect(getSetLimitBtn().hasAttribute("disabled")).toBe(false);
+    expect(getRemoveLimitBtn().hasAttribute("disabled")).toBe(false);
+
+    // Async failure from loadStellarXdr sets inline error, announces notice, and resets busy state
+    loadStellarXdr.mockRejectedValueOnce(new Error("XDR module failed."));
+    await act(async () => {
+      spendingForm.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(
+      findElement(container, (el) => el.id === "max-pertx-input-error")?.textContent,
+    ).toContain("XDR module failed.");
+    expect(announceNotice).toHaveBeenCalledWith("error", "XDR module failed.");
+    expect(getSetLimitBtn().hasAttribute("disabled")).toBe(false);
+    expect(getRemoveLimitBtn().hasAttribute("disabled")).toBe(false);
+  });
+
+  it("SettingsView describes dark theme preference as Pure black dark", () => {
+    const metaListeners = new Map<string, Set<() => void>>();
+    let colorSchemeContent = "light dark";
+    const metaEl = {
+      getAttribute: (name: string) => (name === "content" ? colorSchemeContent : null),
+      setAttribute: (name: string, value: string) => {
+        if (name === "content") colorSchemeContent = value;
+      },
+      remove: vi.fn(),
+    };
+    const origQuerySelectorAll = document.querySelectorAll.bind(document);
+    vi.spyOn(document, "querySelectorAll").mockImplementation((selector: string) => {
+      if (selector === 'meta[name="color-scheme"]') {
+        return [metaEl] as unknown as NodeListOf<Element>;
+      }
+      return origQuerySelectorAll(selector);
+    });
+    const win = window as unknown as {
+      addEventListener: (type: string, cb: () => void) => void;
+      removeEventListener: (type: string, cb: () => void) => void;
+      dispatchEvent: (event: Event) => boolean;
+    };
+    const prevAdd = win.addEventListener;
+    const prevRemove = win.removeEventListener;
+    const prevDispatch = win.dispatchEvent;
+    win.addEventListener = (type, cb) => {
+      let set = metaListeners.get(type);
+      if (!set) {
+        set = new Set();
+        metaListeners.set(type, set);
+      }
+      set.add(cb);
+    };
+    win.removeEventListener = (type, cb) => {
+      metaListeners.get(type)?.delete(cb);
+    };
+    win.dispatchEvent = (event) => {
+      for (const cb of metaListeners.get(event.type) ?? []) cb();
+      return true;
+    };
+    try {
+      const adapter = createMockPlatformAdapter();
+      const wallet = createWalletTestSlices();
+      mount(
+        React.createElement(
+          PlatformAdapterProvider,
+          { adapter },
+          React.createElement(
+            WalletTestProvider,
+            { value: wallet },
+            React.createElement(SettingsView),
+          ),
+        ),
+      );
+      const darkThemeOption = findElement(
+        container,
+        (el) => el.getAttribute("data-testid") === "theme-option-dark",
+      );
+      expect(darkThemeOption).not.toBeNull();
+      const darkRadio =
+        darkThemeOption!.tagName === "INPUT"
+          ? darkThemeOption!
+          : findElement(darkThemeOption!, (el) => el.tagName === "INPUT");
+      expect(darkRadio).not.toBeNull();
+      act(() => {
+        setCheckboxChecked(darkRadio!, true);
+      });
+      expect(container.textContent).toContain("Pure black dark");
+      expect(container.textContent).not.toContain("Deep slate dark");
+    } finally {
+      win.addEventListener = prevAdd;
+      win.removeEventListener = prevRemove;
+      win.dispatchEvent = prevDispatch;
+    }
   });
 
   const blurInput = (input: FakeElement) => {

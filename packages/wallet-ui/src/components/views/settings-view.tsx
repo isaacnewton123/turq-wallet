@@ -99,6 +99,7 @@ export function SettingsView() {
     value: string;
   } | null>(null);
   const [maxPerTxDirty, setMaxPerTxDirty] = useState(false);
+  const [limitBusy, setLimitBusy] = useState(false);
   const maxPerTxInput =
     maxPerTxDraft && maxPerTxDraft.source === formattedLiveLimit
       ? maxPerTxDraft.value
@@ -270,19 +271,14 @@ export function SettingsView() {
   };
 
   const handleSetMaxPerTx = async (clear: boolean) => {
-    const stellarXdr = await services.loadStellarXdr();
-    let scArg;
-    let summary: string;
+    if (limitBusy) return;
+    let parsedStroops: bigint | null = null;
     if (clear) {
       clearError("maxPerTx");
-      scArg = stellarXdr.encodeTypedScVal("option_i128", "none");
-      summary = "Remove per-transaction spending limit";
     } else {
       try {
-        const stroops = services.stroops.parseUserAmountToStroops(maxPerTxInput);
+        parsedStroops = services.stroops.parseUserAmountToStroops(maxPerTxInput);
         clearError("maxPerTx");
-        scArg = stellarXdr.encodeTypedScVal("option_i128", stroops.toString());
-        summary = `Set per-transaction spending limit to ${services.stroops.formatFriendlyAmount(stroops)} XLM`;
       } catch (err) {
         const msg = services.formatActionableError(err);
         setError("maxPerTx", msg);
@@ -291,14 +287,33 @@ export function SettingsView() {
       }
     }
 
-    await requestTxApproval({
-      originLabel: "Spending limit",
-      contractId: identity.c_address,
-      method: "set_max_per_tx",
-      args: [scArg],
-      summary,
-      balanceDeltaLabel: "Wallet safety rule",
-    });
+    setLimitBusy(true);
+    try {
+      const stellarXdr = await services.loadStellarXdr();
+      const scArg =
+        parsedStroops === null
+          ? stellarXdr.encodeTypedScVal("option_i128", "none")
+          : stellarXdr.encodeTypedScVal("option_i128", parsedStroops.toString());
+      const summary =
+        parsedStroops === null
+          ? "Remove per-transaction spending limit"
+          : `Set per-transaction spending limit to ${services.stroops.formatFriendlyAmount(parsedStroops)} XLM`;
+
+      await requestTxApproval({
+        originLabel: "Spending limit",
+        contractId: identity.c_address,
+        method: "set_max_per_tx",
+        args: [scArg],
+        summary,
+        balanceDeltaLabel: "Wallet safety rule",
+      });
+    } catch (err) {
+      const msg = services.formatActionableError(err);
+      setError("maxPerTx", msg);
+      announceNotice("error", msg);
+    } finally {
+      setLimitBusy(false);
+    }
   };
 
   const handleDisconnectSite = async (origin: string, triggerEl: HTMLButtonElement | null) => {
@@ -418,7 +433,7 @@ export function SettingsView() {
               {preference === "system"
                 ? `System (Currently ${systemTheme})`
                 : preference === "dark"
-                  ? "Deep slate dark"
+                  ? "Pure black dark"
                   : "Porcelain light"}
             </p>
           </div>
@@ -628,62 +643,64 @@ export function SettingsView() {
             e.preventDefault();
             void handleSetMaxPerTx(false);
           }}
-          className="flex flex-col gap-2 @sm/wallet:flex-row @sm/wallet:flex-wrap @sm/wallet:items-start @sm/wallet:gap-2.5"
         >
           <FormField
             id="max-pertx-input"
             label="Spending limit in XLM"
-            srOnlyLabel
             error={errors.maxPerTx}
             required
-            className="min-w-0 w-full @sm/wallet:flex-1"
+            className="min-w-0 w-full"
           >
             {(props) => (
-              <input
-                {...props}
-                {...NON_PROSE_INPUT_PROPS}
-                ref={maxPerTxRef}
-                name="maxPerTx"
-                type="text"
-                inputMode="decimal"
-                enterKeyHint="done"
-                placeholder="e.g. 250 XLM"
-                value={maxPerTxInput}
-                onChange={(e) => {
-                  setMaxPerTxDraft({ source: formattedLiveLimit, value: e.target.value });
-                  setMaxPerTxDirty(true);
-                  clearError("maxPerTx");
-                }}
-                onBlur={() => {
-                  if (!maxPerTxDirty) return;
-                  try {
-                    services.stroops.parseUserAmountToStroops(maxPerTxInput);
+              <div className="mt-1.5 flex flex-col gap-2 @sm/wallet:flex-row @sm/wallet:flex-wrap @sm/wallet:items-center @sm/wallet:gap-2.5">
+                <input
+                  {...props}
+                  {...NON_PROSE_INPUT_PROPS}
+                  ref={maxPerTxRef}
+                  name="maxPerTx"
+                  type="text"
+                  inputMode="decimal"
+                  enterKeyHint="done"
+                  placeholder="250"
+                  value={maxPerTxInput}
+                  onChange={(e) => {
+                    setMaxPerTxDraft({ source: formattedLiveLimit, value: e.target.value });
+                    setMaxPerTxDirty(true);
                     clearError("maxPerTx");
-                  } catch (err) {
-                    setError("maxPerTx", services.formatActionableError(err));
-                  }
-                }}
-                className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2 font-mono text-xs tabular-nums text-ink placeholder:text-muted @sm/wallet:px-4 @sm/wallet:py-2.5 ${
-                  errors.maxPerTx ? "border-danger" : "border-input-border"
-                }`}
-              />
+                  }}
+                  onBlur={() => {
+                    if (!maxPerTxDirty) return;
+                    try {
+                      services.stroops.parseUserAmountToStroops(maxPerTxInput);
+                      clearError("maxPerTx");
+                    } catch (err) {
+                      setError("maxPerTx", services.formatActionableError(err));
+                    }
+                  }}
+                  className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2 font-mono text-xs tabular-nums text-ink placeholder:text-muted @sm/wallet:flex-1 @sm/wallet:px-4 @sm/wallet:py-2.5 ${
+                    errors.maxPerTx ? "border-danger" : "border-input-border"
+                  }`}
+                />
+                <button
+                  type="submit"
+                  disabled={limitBusy}
+                  className="shrink-0 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 @sm/wallet:px-5 @sm/wallet:py-2.5"
+                >
+                  Set limit
+                </button>
+                {hasActiveSpendingLimit && (
+                  <button
+                    type="button"
+                    disabled={limitBusy}
+                    onClick={() => void handleSetMaxPerTx(true)}
+                    className="shrink-0 rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50 @sm/wallet:py-2.5"
+                  >
+                    Remove limit
+                  </button>
+                )}
+              </div>
             )}
           </FormField>
-          <button
-            type="submit"
-            className="rounded-full bg-primary px-4 py-2 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 @sm/wallet:px-5"
-          >
-            Set limit
-          </button>
-          {hasActiveSpendingLimit && (
-            <button
-              type="button"
-              onClick={() => void handleSetMaxPerTx(true)}
-              className="rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
-            >
-              Remove limit
-            </button>
-          )}
         </form>
       </section>
 

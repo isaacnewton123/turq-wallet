@@ -80,6 +80,7 @@ pre-commit:
         - ".env.example"
         - "mintlify/openapi.yaml"
         - "mintlify/api-reference.mdx"
+        - "mintlify/post-quantum-security.mdx"
         - "docs/architecture.md"
         - "docs/security-and-testing.md"
         - "README.md"

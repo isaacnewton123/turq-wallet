@@ -13,11 +13,18 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
-import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
+import {
+  INITIAL_RESOURCE_STATUS,
+  useWalletActions,
+  useWalletAuth,
+  useWalletData,
+} from "../../context/wallet-context";
 import { useRovingTablist } from "../../lib/a11y-controls";
 import type { ActivitySource, ApprovalStatus, BalanceEntry } from "../../types";
 import { fluidButtonClassName } from "../fluid-button";
 import { SegmentedControl } from "../segmented-control";
+import { StatusBanner } from "../status-banner";
+import { StatusMessage } from "../status-message";
 import { TestnetBadge } from "../testnet-badge";
 import { TokenDetailSheet } from "../token-detail-sheet";
 
@@ -78,7 +85,12 @@ export function PortfolioView() {
   const navigation = usePlatformNavigation();
   const { services } = usePlatformServices();
   const { identity, factoryContractId } = useWalletAuth();
-  const { accountInfo, activity } = useWalletData();
+  const {
+    accountInfo,
+    activity,
+    accountStatus = INITIAL_RESOURCE_STATUS,
+    activityStatus = INITIAL_RESOURCE_STATUS,
+  } = useWalletData();
   const {
     fundFromFaucet,
     deployCurrentAccount,
@@ -103,8 +115,8 @@ export function PortfolioView() {
   });
 
   const balances = useMemo<BalanceEntry[]>(
-    () => services.stroops.orderedWalletBalances(accountInfo?.balances ?? []),
-    [accountInfo?.balances, services.stroops],
+    () => (accountInfo ? services.stroops.orderedWalletBalances(accountInfo.balances) : []),
+    [accountInfo, services.stroops],
   );
 
   const selectedToken = useMemo(
@@ -255,18 +267,57 @@ export function PortfolioView() {
         </div>
 
         <div className="space-y-1 text-center @sm/wallet:space-y-1.5">
-          <h1
-            data-testid="portfolio-xlm-balance"
-            className="text-3xl font-semibold tracking-tight tabular-nums text-ink @sm/wallet:text-4xl @md/wallet:text-display-lg"
-          >
-            {services.stroops.formatFriendlyAmount(primaryXlmStroops)}{" "}
-            <span className="text-lg font-medium text-muted @sm/wallet:text-2xl">XLM</span>
-          </h1>
+          {accountInfo ? (
+            <>
+              <h1
+                data-testid="portfolio-xlm-balance"
+                className="text-3xl font-semibold tracking-tight tabular-nums text-ink @sm/wallet:text-4xl @md/wallet:text-display-lg"
+              >
+                {services.stroops.formatFriendlyAmount(primaryXlmStroops)}{" "}
+                <span className="text-lg font-medium text-muted @sm/wallet:text-2xl">XLM</span>
+              </h1>
 
-          {primaryXlmStroops === "0" && (
-            <p className="text-xs text-muted">Tap Free XLM to add free test funds.</p>
+              {primaryXlmStroops === "0" && (
+                <p className="text-xs text-muted">Tap Free XLM to add free test funds.</p>
+              )}
+            </>
+          ) : (
+            <h1
+              data-testid="portfolio-xlm-balance"
+              className="text-3xl font-semibold tracking-tight tabular-nums text-ink @sm/wallet:text-4xl @md/wallet:text-display-lg"
+            >
+              <span className="text-muted">—</span>{" "}
+              <span className="text-lg font-medium text-muted @sm/wallet:text-2xl">XLM</span>
+            </h1>
           )}
+
+          <StatusMessage className="text-xs text-muted">
+            {!accountInfo && accountStatus.loading ? "Loading balances…" : null}
+          </StatusMessage>
         </div>
+
+        {accountStatus.error && (
+          <StatusBanner
+            tone="alert"
+            live={false}
+            data-testid="portfolio-account-error"
+            className="flex flex-col gap-2.5 rounded-2xl border border-danger/35 bg-well p-3.5 text-xs text-danger @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between @sm/wallet:p-4"
+          >
+            <p className="min-w-0 leading-relaxed">{accountStatus.error}</p>
+            <button
+              type="button"
+              data-testid="portfolio-account-retry-btn"
+              onClick={() => void handleRefresh()}
+              disabled={refreshBusy}
+              className={fluidButtonClassName(
+                "md-to-lg-wallet",
+                "shrink-0 rounded-full bg-surface px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50",
+              )}
+            >
+              Retry
+            </button>
+          </StatusBanner>
+        )}
 
         <div className="grid grid-cols-2 gap-2 @xl/wallet:grid-cols-4 @xl/wallet:gap-2.5">
           <Link
@@ -358,56 +409,68 @@ export function PortfolioView() {
               hasFocusableContent: balances.length > 0,
             })}
           >
-            <ul role="list" className="m-0 list-none divide-y divide-hairline p-0">
-              {balances.map((entry, idx) => {
-                const meta = services.stroops.friendlyAssetMeta(entry.sac_address, entry.asset);
-                return (
-                  <li
-                    key={entry.sac_address}
-                    className={idx >= EAGER_BALANCE_ROW_COUNT ? "turq-deferred-row" : undefined}
-                  >
-                    <button
-                      type="button"
-                      data-testid={`balance-card-${entry.sac_address}`}
-                      onClick={() => setSelectedTokenSac(entry.sac_address)}
-                      className="flex w-full items-center justify-between gap-3 rounded-2xl px-1.5 py-3 text-left transition-colors duration-150 hover:bg-well @sm/wallet:px-2 @sm/wallet:py-3.5"
+            <StatusMessage className="py-4 text-center text-xs text-muted @sm/wallet:py-5">
+              {balances.length === 0
+                ? accountStatus.loading
+                  ? "Loading balances…"
+                  : accountStatus.error
+                    ? "Balances unavailable."
+                    : null
+                : null}
+            </StatusMessage>
+            {balances.length > 0 && (
+              <ul role="list" className="m-0 list-none divide-y divide-hairline p-0">
+                {balances.map((entry, idx) => {
+                  const meta = services.stroops.friendlyAssetMeta(entry.sac_address, entry.asset);
+                  return (
+                    <li
+                      key={entry.sac_address}
+                      className={idx >= EAGER_BALANCE_ROW_COUNT ? "turq-deferred-row" : undefined}
                     >
-                      <div className="flex min-w-0 flex-1 items-center gap-3 @sm/wallet:gap-3.5">
-                        <div
-                          aria-hidden="true"
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary-container text-caption font-semibold text-on-secondary-container @sm/wallet:h-10 @sm/wallet:w-10 @sm/wallet:text-xs"
-                        >
-                          {meta.symbol.slice(0, 4)}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-ink">{meta.name}</p>
-                        </div>
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-2 @sm/wallet:gap-2.5">
-                        <div className="text-right">
-                          <p
-                            data-testid={`balance-value-${entry.sac_address}`}
-                            className="text-sm font-semibold tabular-nums text-ink @sm/wallet:text-base"
+                      <button
+                        type="button"
+                        data-testid={`balance-card-${entry.sac_address}`}
+                        onClick={() => setSelectedTokenSac(entry.sac_address)}
+                        className="flex w-full items-center justify-between gap-3 rounded-2xl px-1.5 py-3 text-left transition-colors duration-150 hover:bg-well @sm/wallet:px-2 @sm/wallet:py-3.5"
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-3 @sm/wallet:gap-3.5">
+                          <div
+                            aria-hidden="true"
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary-container text-caption font-semibold text-on-secondary-container @sm/wallet:h-10 @sm/wallet:w-10 @sm/wallet:text-xs"
                           >
-                            {services.stroops.formatFriendlyAmount(entry.amount_stroops)}
-                          </p>
-                          <p className="text-caption text-muted @sm/wallet:text-xs">
-                            {meta.symbol}
-                          </p>
+                            {meta.symbol.slice(0, 4)}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-ink">{meta.name}</p>
+                          </div>
                         </div>
-                        <ChevronRight className="h-4 w-4 text-muted" aria-hidden="true" />
-                      </div>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+
+                        <div className="flex shrink-0 items-center gap-2 @sm/wallet:gap-2.5">
+                          <div className="text-right">
+                            <p
+                              data-testid={`balance-value-${entry.sac_address}`}
+                              className="text-sm font-semibold tabular-nums text-ink @sm/wallet:text-base"
+                            >
+                              {services.stroops.formatFriendlyAmount(entry.amount_stroops)}
+                            </p>
+                            <p className="text-caption text-muted @sm/wallet:text-xs">
+                              {meta.symbol}
+                            </p>
+                          </div>
+                          <ChevronRight className="h-4 w-4 text-muted" aria-hidden="true" />
+                        </div>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
 
           <div
             {...walletTabs.getTabPanelProps("activity", {
               hasFocusableContent:
+                Boolean(activityStatus.error) ||
                 hasMoreActivity ||
                 activityRows.some(
                   (row) =>
@@ -416,13 +479,42 @@ export function PortfolioView() {
                 ),
             })}
           >
+            {activityStatus.error && (
+              <StatusBanner
+                tone="alert"
+                live={false}
+                data-testid="portfolio-activity-error"
+                className="mb-3 flex flex-col gap-2.5 rounded-2xl border border-danger/35 bg-well p-3.5 text-xs text-danger @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between @sm/wallet:p-4"
+              >
+                <p className="min-w-0 leading-relaxed">{activityStatus.error}</p>
+                <button
+                  type="button"
+                  data-testid="portfolio-activity-retry-btn"
+                  onClick={() => void handleRefresh()}
+                  disabled={refreshBusy}
+                  className={fluidButtonClassName(
+                    "md-to-lg-wallet",
+                    "shrink-0 rounded-full bg-surface px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50",
+                  )}
+                >
+                  Retry
+                </button>
+              </StatusBanner>
+            )}
+            <StatusMessage className="py-4 text-center text-xs text-muted @sm/wallet:py-5">
+              {activityRows.length === 0 && activityStatus.loading && !activityStatus.error
+                ? "Loading activity…"
+                : null}
+            </StatusMessage>
             {activityRows.length === 0 ? (
-              <div className="space-y-1 rounded-2xl bg-well p-5 text-center @sm/wallet:space-y-1.5 @sm/wallet:p-6">
-                <p className="text-xs font-semibold text-ink">No activity yet</p>
-                <p className="text-xs text-muted">
-                  Your transfers, test funds, and AI approvals appear here.
-                </p>
-              </div>
+              !activityStatus.loading && !activityStatus.error ? (
+                <div className="space-y-1 rounded-2xl bg-well p-5 text-center @sm/wallet:space-y-1.5 @sm/wallet:p-6">
+                  <p className="text-xs font-semibold text-ink">No activity yet</p>
+                  <p className="text-xs text-muted">
+                    Your transfers, test funds, and AI approvals appear here.
+                  </p>
+                </div>
+              ) : null
             ) : (
               <ul role="list" className="list-none m-0 p-0 divide-y divide-hairline">
                 {activityRows.map((row, idx) => {

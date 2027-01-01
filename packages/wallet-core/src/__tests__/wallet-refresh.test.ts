@@ -592,6 +592,7 @@ describe("SSE refresh debouncing, visibility gating, and race guards", () => {
   it("ignores AbortError rejections cleanly without throwing", async () => {
     const abortError = new DOMException("Aborted", "AbortError");
     const onAccount = vi.fn();
+    const onSettled = vi.fn();
     const refresher = createWalletDataRefresher({
       getAccount: () => Promise.reject(abortError),
       listApprovals: () => Promise.reject(abortError),
@@ -599,10 +600,107 @@ describe("SSE refresh debouncing, visibility gating, and race guards", () => {
       onAccount,
       onApprovals: vi.fn(),
       onActivity: vi.fn(),
+      onSettled,
     });
 
-    await expect(refresher.refresh(TEST_C_ADDRESS)).resolves.toBeUndefined();
+    const result = await refresher.refresh(TEST_C_ADDRESS, { source: "manual" });
+    expect(result).toEqual({
+      source: "manual",
+      stale: false,
+      account: { status: "aborted" },
+      approvals: { status: "aborted" },
+      activity: { status: "aborted" },
+    });
     expect(onAccount).not.toHaveBeenCalled();
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    expect(onSettled).toHaveBeenCalledWith(result);
+  });
+
+  it("returns structured per-resource settlements, propagates source, and filters AbortError from real errors", async () => {
+    const account = makeAccount("420000000");
+    const activityErr = new Error("Activity endpoint unavailable");
+    const abortErr = new DOMException("Aborted", "AbortError");
+    const onAccount = vi.fn();
+    const onApprovals = vi.fn();
+    const onActivity = vi.fn();
+    const onStart = vi.fn();
+    const onSettled = vi.fn();
+
+    const refresher = createWalletDataRefresher({
+      getAccount: async () => account,
+      listApprovals: async () => {
+        throw abortErr;
+      },
+      listAccountActivity: async () => {
+        throw activityErr;
+      },
+      onAccount,
+      onApprovals,
+      onActivity,
+      onStart,
+      onSettled,
+    });
+
+    for (const source of ["initial", "manual", "background"] as const) {
+      const result = await refresher.refresh(TEST_C_ADDRESS, { source });
+      expect(result).toEqual({
+        source,
+        stale: false,
+        account: { status: "fulfilled", value: account },
+        approvals: { status: "aborted" },
+        activity: { status: "rejected", reason: activityErr },
+      });
+    }
+
+    expect(onStart).toHaveBeenNthCalledWith(1, "initial");
+    expect(onStart).toHaveBeenNthCalledWith(2, "manual");
+    expect(onStart).toHaveBeenNthCalledWith(3, "background");
+    expect(onAccount).toHaveBeenCalledTimes(3);
+    expect(onApprovals).not.toHaveBeenCalled();
+    expect(onActivity).not.toHaveBeenCalled();
+    expect(onSettled).toHaveBeenCalledTimes(3);
+  });
+
+  it("suppresses onSettled and marks superseded refresh results as stale", async () => {
+    const firstAccount = createDeferred<AccountInfoResponse>();
+    const secondAccount = createDeferred<AccountInfoResponse>();
+    let call = 0;
+
+    const onSettled = vi.fn();
+    const onAccount = vi.fn();
+    const refresher = createWalletDataRefresher({
+      getAccount: () => (call++ === 0 ? firstAccount.promise : secondAccount.promise),
+      listApprovals: async () => [],
+      listAccountActivity: async () => [],
+      onAccount,
+      onApprovals: vi.fn(),
+      onActivity: vi.fn(),
+      onSettled,
+    });
+
+    const firstPromise = refresher.refresh(TEST_C_ADDRESS, { source: "initial" });
+    const secondPromise = refresher.refresh(TEST_C_ADDRESS, { source: "manual" });
+
+    const newerAccount = makeAccount("900000000");
+    secondAccount.resolve(newerAccount);
+    const secondResult = await secondPromise;
+    expect(secondResult.stale).toBe(false);
+    expect(secondResult.source).toBe("manual");
+
+    firstAccount.reject(new Error("Stale failure"));
+    const firstResult = await firstPromise;
+    expect(firstResult).toEqual({
+      source: "initial",
+      stale: true,
+      account: { status: "aborted" },
+      approvals: { status: "aborted" },
+      activity: { status: "aborted" },
+    });
+
+    expect(onAccount).toHaveBeenCalledTimes(1);
+    expect(onAccount).toHaveBeenCalledWith(newerAccount);
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    expect(onSettled).toHaveBeenCalledWith(secondResult);
   });
 
   it("triggers one coalesced catch-up refresh on SSE reconnect and cleans up listeners/timers", async () => {
