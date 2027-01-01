@@ -215,7 +215,7 @@ describe("accessible dialog focus lifecycle", { tags: ["a11y", "dialogs"] }, () 
     expect(restoredTestId).toBe(tokenCardTestId);
   });
 
-  test("WalletTour opens as non-modal popover dialog, refocuses on step changes, and restores focus on Escape", async ({
+  test("WalletTour opens as native modal dialog, contains Tab focus, refocuses on step changes, and restores focus on Escape and backdrop click", async ({
     app,
     browser,
     screen,
@@ -227,33 +227,73 @@ describe("accessible dialog focus lifecycle", { tags: ["a11y", "dialogs"] }, () 
 
     const initialTourState = await browser.evaluate(() => {
       const dialog = document.querySelector<HTMLDialogElement>('[data-testid="wallet-tour-card"]');
-      const anyInert = Array.from(document.body.children).some((el) => (el as HTMLElement).inert);
+      const anyManualInert = Array.from(document.body.children).some(
+        (el) => (el as HTMLElement).inert || el.getAttribute("aria-hidden") === "true",
+      );
       return {
         tagName: dialog?.tagName ?? null,
         popover: dialog?.getAttribute("popover") ?? null,
-        isPopoverOpen: Boolean(dialog?.matches(":popover-open")),
         isModal: Boolean(dialog?.matches(":modal")),
+        closedBy: dialog?.getAttribute("closedby") ?? null,
         role: dialog?.getAttribute("role") ?? null,
         ariaModal: dialog?.getAttribute("aria-modal") ?? null,
         ariaLabelledBy: dialog?.getAttribute("aria-labelledby") ?? null,
         ariaDescribedBy: dialog?.getAttribute("aria-describedby") ?? null,
-        activeIsDialog: document.activeElement === dialog,
-        anyInert,
+        dialogContainsActive: Boolean(dialog?.contains(document.activeElement)),
+        activeLabel: document.activeElement?.getAttribute("aria-label") ?? "",
+        anyManualInert,
       };
     });
 
     expect(initialTourState).toEqual({
       tagName: "DIALOG",
-      popover: "manual",
-      isPopoverOpen: true,
-      isModal: false,
+      popover: null,
+      isModal: true,
+      closedBy: "any",
       role: null,
       ariaModal: null,
       ariaLabelledBy: "wallet-tour-title",
       ariaDescribedBy: "wallet-tour-description",
-      activeIsDialog: true,
-      anyInert: false,
+      dialogContainsActive: true,
+      activeLabel: "Close wallet tour",
+      anyManualInert: false,
     });
+
+    // Repeated Tab and Shift+Tab presses never escape the modal tour into obscured background controls
+    // (native <dialog:modal> wraps through browser chrome where document.activeElement is document.body)
+    for (let i = 0; i < 6; i += 1) {
+      await browser.keyboard.press("Tab");
+      const escapedToBackgroundControl = await browser.evaluate(() => {
+        const dialog = document.querySelector<HTMLDialogElement>(
+          '[data-testid="wallet-tour-card"]',
+        );
+        const active = document.activeElement;
+        return Boolean(
+          active &&
+          active !== document.body &&
+          active !== document.documentElement &&
+          !dialog?.contains(active),
+        );
+      });
+      expect(escapedToBackgroundControl).toBe(false);
+    }
+
+    for (let i = 0; i < 6; i += 1) {
+      await browser.keyboard.press("Shift+Tab");
+      const escapedToBackgroundControl = await browser.evaluate(() => {
+        const dialog = document.querySelector<HTMLDialogElement>(
+          '[data-testid="wallet-tour-card"]',
+        );
+        const active = document.activeElement;
+        return Boolean(
+          active &&
+          active !== document.body &&
+          active !== document.documentElement &&
+          !dialog?.contains(active),
+        );
+      });
+      expect(escapedToBackgroundControl).toBe(false);
+    }
 
     // Advancing with Next moves focus back to the tour card dialog container
     await tourCard.getByRole("button", "Next").tap();
@@ -283,6 +323,23 @@ describe("accessible dialog focus lifecycle", { tags: ["a11y", "dialogs"] }, () 
       tag: "H1",
       testId: "portfolio-xlm-balance",
     });
+
+    // Re-open via AccountMenu and dismiss via transparent backdrop click -> restores focus to trigger
+    await openAccountMenu(screen);
+    await screen
+      .getByTestId("account-menu-dropdown")
+      .getByRole("button", /guided tour|wallet tour|replay tour/i)
+      .tap();
+    await tourCard.filter({ hasText: "Step 1 of 5" }).waitFor();
+    await browser.mouse.move(8, 8);
+    await browser.mouse.down();
+    await browser.mouse.up();
+    await expect(tourCard).not.toBeVisible();
+
+    const restoredAfterBackdrop = await browser.evaluate(
+      () => document.activeElement?.getAttribute("data-testid") ?? "",
+    );
+    expect(restoredAfterBackdrop).toBe("account-menu-trigger");
   });
 
   test("FullPauseApprovalView hands off focus across Settings, AccountMenu, unmounted status banner, and 380x600 viewport", async ({

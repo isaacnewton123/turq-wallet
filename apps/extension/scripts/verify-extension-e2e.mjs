@@ -432,7 +432,7 @@ async function main() {
           tokenCardId,
         );
 
-        // 3. WalletTour: non-modal popover="manual" dialog, refocuses on Next/Back, Escape restores focus
+        // 3. WalletTour: native modal dialog, refocuses on Next/Back, Escape restores focus
         await p.getByTestId("account-menu-trigger").click();
         await p
           .getByTestId("account-menu-dropdown")
@@ -444,22 +444,24 @@ async function main() {
           return {
             tagName: dialog?.tagName ?? null,
             popover: dialog?.getAttribute("popover") ?? null,
-            isPopoverOpen: Boolean(dialog?.matches(":popover-open")),
             isModal: Boolean(dialog?.matches(":modal")),
+            closedBy: dialog?.getAttribute("closedby") ?? null,
             ariaModal: dialog?.getAttribute("aria-modal") ?? null,
             ariaLabelledBy: dialog?.getAttribute("aria-labelledby") ?? null,
-            activeIsDialog: document.activeElement === dialog,
+            activeInside: Boolean(dialog?.contains(document.activeElement)),
+            activeLabel: document.activeElement?.getAttribute("aria-label") ?? "",
             rootInert: Boolean(document.getElementById("root")?.inert),
           };
         });
         assert.deepEqual(tourState, {
           tagName: "DIALOG",
-          popover: "manual",
-          isPopoverOpen: true,
-          isModal: false,
+          popover: null,
+          isModal: true,
+          closedBy: "any",
           ariaModal: null,
           ariaLabelledBy: "wallet-tour-title",
-          activeIsDialog: true,
+          activeInside: true,
+          activeLabel: "Close wallet tour",
           rootInert: false,
         });
         await p.getByTestId("wallet-tour-card").getByRole("button", { name: "Next" }).click();

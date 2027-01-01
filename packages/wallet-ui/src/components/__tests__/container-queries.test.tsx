@@ -460,14 +460,15 @@ describe("Named @container/wallet queries and 100dvw overlays", () => {
     expect(mainBodyMatch?.[1]).not.toMatch(/(?:^|[\s"'`])(?:sm|md):/);
   });
 
-  it("wraps WalletTourOverlay in @container/tour and uses @xs/tour: without adding @container/dialog to the non-modal popover", () => {
+  it("wraps WalletTourOverlay in @container/tour and uses @xs/tour: inside the native modal dialog", () => {
     const tourHtml = renderInSurface(createElement(WalletTour), "web", false, {
       tourOpen: true,
       closeTour: vi.fn(),
     });
     const tourDialogTag = tourHtml.match(/<dialog\b[^>]*>/)?.[0] ?? "";
-    expect(tourDialogTag).toContain('popover="manual"');
-    expect(tourDialogTag).not.toContain("@container/dialog");
+    expect(tourDialogTag).toContain('closedby="any"');
+    expect(tourDialogTag).not.toContain('popover="manual"');
+    expect(tourDialogTag).toContain("@container/dialog");
     expect(tourDialogTag).not.toContain("@xs/tour:");
     expect(tourHtml).toContain('class="@container/tour"');
     expect(tourHtml).toContain("@xs/tour:p-1.5");
