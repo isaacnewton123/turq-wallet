@@ -33,6 +33,12 @@
  *     all six public RPC-proxying OpenAPI operations, and preflight/cache/test parity across
  *     `.env.example`, `mintlify/openapi.yaml`, `mintlify/api-reference.mdx`,
  *     `docs/architecture.md`, `docs/security-and-testing.md`, and `README.md`.
+ * 16. `TURQ_ADMIN_AUTH_IP_HOURLY_LIMIT` and `TURQ_ADMIN_AUTH_GLOBAL_HOURLY_LIMIT` env defaults
+ *     (`crates/turq-server/src/config.rs`), `"429"` (`#/components/responses/TooManyRequests`) and
+ *     `check_admin_auth` rate-limit parity on all 12 admin and sponsor OpenAPI operations, and
+ *     doc/test parity across `.env.example`, `mintlify/openapi.yaml`, `mintlify/api-reference.mdx`,
+ *     `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`, and
+ *     `mintlify/post-quantum-security.mdx`.
  *
  * Usage:
  *   node scripts/verify-api-docs-parity.mjs [--openapi <path>] [--api-reference <path>]
@@ -46,6 +52,7 @@ const REPO_ROOT = path.resolve(__dirname, "..");
 
 const DEFAULT_OPENAPI_REL = "mintlify/openapi.yaml";
 const DEFAULT_API_REF_REL = "mintlify/api-reference.mdx";
+const POST_QUANTUM_SECURITY_DOC_REL = "mintlify/post-quantum-security.mdx";
 const ARCHITECTURE_DOC_REL = "docs/architecture.md";
 const SECURITY_TESTING_DOC_REL = "docs/security-and-testing.md";
 const README_DOC_REL = "README.md";
@@ -76,10 +83,25 @@ const PUBLIC_RPC_OPERATIONS = [
   },
   { path: "/api/v1/audit/{g_address}", method: "get", operationId: "auditAccount" },
 ];
+const ADMIN_AUTH_OPERATIONS = [
+  { path: "/api/v1/tx/sponsor", method: "post", operationId: "sponsorTx" },
+  { path: "/api/v1/pairing/{pairing_id}/approve", method: "post", operationId: "approvePairing" },
+  { path: "/api/v1/pairing/{pairing_id}/reject", method: "post", operationId: "rejectPairing" },
+  { path: "/api/v1/tokens", method: "post", operationId: "createToken" },
+  { path: "/api/v1/tokens/{target}", method: "get", operationId: "listTokens" },
+  { path: "/api/v1/tokens/{target}", method: "delete", operationId: "revokeToken" },
+  { path: "/api/v1/approvals/{target}", method: "get", operationId: "listApprovals" },
+  { path: "/api/v1/approvals/{target}/stream", method: "get", operationId: "streamApprovals" },
+  { path: "/api/v1/approvals/item/{approval_id}", method: "get", operationId: "getApprovalItem" },
+  { path: "/api/v1/approvals/{target}/submit", method: "post", operationId: "submitApproval" },
+  { path: "/api/v1/approvals/{target}/reject", method: "post", operationId: "rejectApproval" },
+  { path: "/api/v1/wallets/{c_address}/freeze", method: "post", operationId: "freezeWallet" },
+];
 export const API_DOCS_PARITY_PATHS = Object.freeze([
   ENV_EXAMPLE_REL,
   DEFAULT_OPENAPI_REL,
   DEFAULT_API_REF_REL,
+  POST_QUANTUM_SECURITY_DOC_REL,
   ARCHITECTURE_DOC_REL,
   SECURITY_TESTING_DOC_REL,
   README_DOC_REL,
@@ -1437,6 +1459,191 @@ function verifyPublicRpcLimitsParity(configRs, openapiYaml, apiRefMdx, errors) {
   };
 }
 
+function extractAdminAuthConfigDefaults(configRs, errors) {
+  const defaultImplMatch = configRs.match(
+    /impl\s+Default\s+for\s+ServerConfig\s*\{[\s\S]*?Self\s*\{([\s\S]*?)\n\s{8}\}/m,
+  );
+  if (!defaultImplMatch) {
+    errors.push(
+      "[config.rs] Could not locate impl Default for ServerConfig in crates/turq-server/src/config.rs.",
+    );
+    return null;
+  }
+  const defaultBody = defaultImplMatch[1];
+
+  const envBindings = [];
+  const envParseRe =
+    /(\w+)\s*:\s*env_parse\(\s*"(TURQ_ADMIN_AUTH_[A-Z0-9_]+)"\s*,\s*defaults\.(\w+)\s*,?\s*\)/g;
+  for (const match of configRs.matchAll(envParseRe)) {
+    const [, fieldName, envName, defaultField] = match;
+    const defaultValMatch = defaultBody.match(
+      new RegExp(`\\b${defaultField}\\s*:\\s*([0-9_]+)\\s*,`),
+    );
+    if (!defaultValMatch) {
+      errors.push(
+        `[config.rs] Could not extract default value for ${defaultField} (${envName}) in ServerConfig::default().`,
+      );
+      continue;
+    }
+    const defaultValue = parseRustIntExpr(defaultValMatch[1]);
+    if (defaultValue === null || Number.isNaN(defaultValue)) {
+      errors.push(
+        `[config.rs] Could not parse integer default "${defaultValMatch[1]}" for ${envName}.`,
+      );
+      continue;
+    }
+    envBindings.push({ fieldName, envName, defaultValue });
+  }
+
+  const expectedFields = ["admin_auth_ip_hourly_limit", "admin_auth_global_hourly_limit"];
+  const byField = new Map(envBindings.map((item) => [item.fieldName, item]));
+  for (const field of expectedFields) {
+    if (!byField.has(field)) {
+      errors.push(
+        `[config.rs] Missing TURQ_ADMIN_AUTH_* env_parse binding for ${field} in crates/turq-server/src/config.rs.`,
+      );
+    }
+  }
+  if (byField.size < expectedFields.length) {
+    return null;
+  }
+
+  return {
+    envBindings,
+    byField,
+  };
+}
+
+function verifyAdminAuthLimitsParity(configRs, openapiYaml, apiRefMdx, errors) {
+  const configDefaults = extractAdminAuthConfigDefaults(configRs, errors);
+  if (!configDefaults) {
+    return { envVarsChecked: 0, operationsChecked: 0 };
+  }
+
+  const envMap = parseEnvFile(readRepoFile(ENV_EXAMPLE_REL));
+  for (const { envName, defaultValue } of configDefaults.envBindings) {
+    const actual = envMap.get(envName);
+    const expected = String(defaultValue);
+    if (actual === undefined) {
+      errors.push(`[${ENV_EXAMPLE_REL}] Missing ${envName}=${expected} from config.rs.`);
+    } else if (actual !== expected) {
+      errors.push(
+        `[${ENV_EXAMPLE_REL}] ${envName} is "${actual}", expected "${expected}" to match crates/turq-server/src/config.rs.`,
+      );
+    }
+  }
+
+  const ipHourly = configDefaults.byField.get("admin_auth_ip_hourly_limit").defaultValue;
+  const globalHourly = configDefaults.byField.get("admin_auth_global_hourly_limit").defaultValue;
+
+  let operationsChecked = 0;
+  for (const op of ADMIN_AUTH_OPERATIONS) {
+    const pathBlock = extractYamlBlock(openapiYaml, 2, op.path);
+    if (!pathBlock) {
+      errors.push(`[openapi.yaml] Missing admin/sponsor path ${op.path}.`);
+      continue;
+    }
+    const methodBlock = extractYamlBlock(pathBlock, 4, op.method);
+    if (!methodBlock) {
+      errors.push(`[openapi.yaml] Missing ${op.method.toUpperCase()} operation on ${op.path}.`);
+      continue;
+    }
+    const responsesBlock = extractYamlBlock(methodBlock, 6, "responses");
+    if (!responsesBlock) {
+      errors.push(
+        `[openapi.yaml] Missing responses block on ${op.method.toUpperCase()} ${op.path}.`,
+      );
+      continue;
+    }
+    const tooManyBlock = extractYamlBlock(responsesBlock, 8, '"429"');
+    if (!tooManyBlock || !tooManyBlock.includes('$ref: "#/components/responses/TooManyRequests"')) {
+      errors.push(
+        `[openapi.yaml] ${op.operationId} (${op.method.toUpperCase()} ${op.path}) must declare "429": $ref: "#/components/responses/TooManyRequests".`,
+      );
+    }
+    if (!methodBlock.includes("check_admin_auth")) {
+      errors.push(
+        `[openapi.yaml] ${op.operationId} (${op.method.toUpperCase()} ${op.path}) must document pre-auth guard "check_admin_auth".`,
+      );
+    }
+    if (!hasRatePerHourToken(methodBlock, ipHourly)) {
+      errors.push(
+        `[openapi.yaml] ${op.operationId} (${op.method.toUpperCase()} ${op.path}) must document per-IP admin auth rate limit "${ipHourly}/h".`,
+      );
+    }
+    if (!hasRatePerHourToken(methodBlock, globalHourly)) {
+      errors.push(
+        `[openapi.yaml] ${op.operationId} (${op.method.toUpperCase()} ${op.path}) must document global admin auth rate limit "${globalHourly}/h".`,
+      );
+    }
+    operationsChecked += 1;
+  }
+
+  const architectureMd = readRepoFile(ARCHITECTURE_DOC_REL);
+  const securityTestingMd = readRepoFile(SECURITY_TESTING_DOC_REL);
+  const readmeMd = readRepoFile(README_DOC_REL);
+  const postQuantumSecurityMdx = readRepoFile(POST_QUANTUM_SECURITY_DOC_REL);
+
+  for (const { relPath, content } of [
+    { relPath: DEFAULT_API_REF_REL, content: apiRefMdx },
+    { relPath: ARCHITECTURE_DOC_REL, content: architectureMd },
+    { relPath: POST_QUANTUM_SECURITY_DOC_REL, content: postQuantumSecurityMdx },
+  ]) {
+    if (!content.includes("check_admin_auth")) {
+      errors.push(`[${relPath}] Missing pre-auth admin rate-limit guard token "check_admin_auth".`);
+    }
+    if (!hasRatePerHourToken(content, ipHourly)) {
+      errors.push(
+        `[${relPath}] Missing per-IP admin auth hourly rate limit "${ipHourly}/h" (TURQ_ADMIN_AUTH_IP_HOURLY_LIMIT).`,
+      );
+    }
+    if (!hasRatePerHourToken(content, globalHourly)) {
+      errors.push(
+        `[${relPath}] Missing global admin auth hourly rate limit "${globalHourly}/h" (TURQ_ADMIN_AUTH_GLOBAL_HOURLY_LIMIT).`,
+      );
+    }
+  }
+
+  for (const { relPath, content } of [
+    { relPath: ARCHITECTURE_DOC_REL, content: architectureMd },
+    { relPath: POST_QUANTUM_SECURITY_DOC_REL, content: postQuantumSecurityMdx },
+  ]) {
+    if (!content.includes("resolve_active_wallet_pk")) {
+      errors.push(
+        `[${relPath}] Missing live OwnerPk RPC lookup reference "resolve_active_wallet_pk".`,
+      );
+    }
+  }
+
+  const envAssignmentTokens = [
+    `TURQ_ADMIN_AUTH_IP_HOURLY_LIMIT=${ipHourly}`,
+    `TURQ_ADMIN_AUTH_GLOBAL_HOURLY_LIMIT=${globalHourly}`,
+  ];
+
+  for (const token of [
+    ...envAssignmentTokens,
+    "check_admin_auth",
+    "crates/turq-server/tests/admin_auth_rate_limiting.rs",
+  ]) {
+    if (!securityTestingMd.includes(token)) {
+      errors.push(
+        `[${SECURITY_TESTING_DOC_REL}] Missing admin auth rate-limit security/test token "${token}".`,
+      );
+    }
+  }
+
+  for (const token of envAssignmentTokens) {
+    if (!readmeMd.includes(token)) {
+      errors.push(`[${README_DOC_REL}] Missing admin auth rate-limit env default "${token}".`);
+    }
+  }
+
+  return {
+    envVarsChecked: configDefaults.envBindings.length,
+    operationsChecked,
+  };
+}
+
 function verify() {
   const { openapiFile, apiRefFile } = parseArgs(process.argv.slice(2));
   const openapiYaml = fs.readFileSync(openapiFile, "utf8");
@@ -1470,6 +1677,8 @@ function verify() {
     verifyMcpHardeningParity(configRs, mcpRs, apiRefMdx, errors);
   const { envVarsChecked: publicRpcEnvVarsChecked, operationsChecked: publicRpcOperationsChecked } =
     verifyPublicRpcLimitsParity(configRs, openapiYaml, apiRefMdx, errors);
+  const { envVarsChecked: adminAuthEnvVarsChecked, operationsChecked: adminAuthOperationsChecked } =
+    verifyAdminAuthLimitsParity(configRs, openapiYaml, apiRefMdx, errors);
 
   if (errors.length > 0) {
     console.error("API docs / OpenAPI parity check FAILED:");
@@ -1480,7 +1689,7 @@ function verify() {
   }
 
   console.log(
-    `API docs / OpenAPI parity check passed (${errorCodesChecked} live AppError codes, signing constants, response/request schemas, ${sep41Methods.length} SEP-41 amount methods [${sep41Methods.join(", ")}], ${sep41RecipientMethods.length} SEP-41 recipient methods [${sep41RecipientMethods.join(", ")}], ${mcpEnvVarsChecked} TURQ_MCP_* env defaults, ${mcpBodyLimitKiB} KiB /mcp body limit, ${publicRpcEnvVarsChecked} public RPC/health env defaults across ${publicRpcOperationsChecked} public OpenAPI operations, and skill version ${skillVersion} verified).`,
+    `API docs / OpenAPI parity check passed (${errorCodesChecked} live AppError codes, signing constants, response/request schemas, ${sep41Methods.length} SEP-41 amount methods [${sep41Methods.join(", ")}], ${sep41RecipientMethods.length} SEP-41 recipient methods [${sep41RecipientMethods.join(", ")}], ${mcpEnvVarsChecked} TURQ_MCP_* env defaults, ${mcpBodyLimitKiB} KiB /mcp body limit, ${publicRpcEnvVarsChecked} public RPC/health env defaults across ${publicRpcOperationsChecked} public OpenAPI operations, ${adminAuthEnvVarsChecked} admin auth env defaults across ${adminAuthOperationsChecked} admin/sponsor OpenAPI operations, and skill version ${skillVersion} verified).`,
   );
 }
 

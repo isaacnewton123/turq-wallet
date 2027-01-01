@@ -24,7 +24,7 @@ describe("apps/pulse reduced-motion and forced-colors styling", () => {
       /@media\s*\(\s*forced-colors:\s*active\s*\)\s*\{[^}]*\.surface-sheet\s*\{[^}]*background-color:\s*Canvas;[^}]*border:\s*1px solid ButtonBorder;/s,
     );
     expect(appTsx).not.toContain("pulse-sheet");
-    expect(appTsx.match(/\bsurface-sheet\b/g) ?? []).toHaveLength(5);
+    expect(appTsx.match(/\bsurface-sheet\b/g) ?? []).toHaveLength(6);
   });
 
   it("inherits shared forced-colors button boundary, hover/active, and disabled rules from a11y.css", () => {
@@ -45,7 +45,7 @@ describe("apps/pulse reduced-motion and forced-colors styling", () => {
 
   it("gates all animate-spin icons in App.tsx with motion-safe:animate-spin", () => {
     const motionSafeSpinMatches = appTsx.match(/motion-safe:animate-spin/g) ?? [];
-    expect(motionSafeSpinMatches).toHaveLength(2);
+    expect(motionSafeSpinMatches).toHaveLength(5);
     expect(appTsx).not.toMatch(/(?<!motion-safe:)animate-spin/);
   });
 

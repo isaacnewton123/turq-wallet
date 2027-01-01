@@ -182,7 +182,9 @@ describe("TurqPulse accessibility semantics", () => {
     expect(receiptsSection).toContain("</ul>");
 
     // Link keeps visible "View on StellarExpert" text first and appends sr-only row label context
-    const anchorMatch = receiptsSection.match(/<a\b([\s\S]*?)>([\s\S]*?)<\/a>/);
+    const anchorMatch = receiptsSection.match(
+      /<CompactTextLink\b([\s\S]*?)>([\s\S]*?)<\/CompactTextLink>/,
+    );
     expect(anchorMatch).not.toBeNull();
     const anchorAttrs = anchorMatch?.[1] ?? "";
     const anchorBody = anchorMatch?.[2] ?? "";

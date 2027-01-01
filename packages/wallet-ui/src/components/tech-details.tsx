@@ -40,7 +40,7 @@ export function TechDetails({
           aria-hidden="true"
         />
       </summary>
-      <div className="mt-2.5 min-w-0 max-w-full overflow-x-auto rounded-2xl border border-hairline bg-well p-4 text-xs text-muted">
+      <div className="mt-2.5 min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-2xl border border-hairline bg-well p-4 text-xs text-muted">
         {children}
       </div>
     </details>

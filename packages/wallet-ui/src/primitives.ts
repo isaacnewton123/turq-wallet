@@ -1,5 +1,6 @@
 "use client";
 
+export { AccessibleDialog, type AccessibleDialogProps } from "./components/accessible-dialog";
 export {
   BrandLogoPicture,
   resolveBrandLogoPictureSources,

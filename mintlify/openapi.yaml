@@ -1202,7 +1202,7 @@ paths:
       tags: [Transactions]
       summary: Sponsor & Submit Signed Soroban XDR
       description: |
-        Decodes the client-supplied `TransactionV1Envelope` under bounded XDR limits (`CLIENT_XDR_LIMITS`: max recursion depth `64`, max decoded length `256 KiB`; oversized or overly nested payloads fail with HTTP `400` `INVALID_INPUT`), validates single-operation Soroban XDR bounds (`InvokeHostFunction` `InvokeContract`, `ExtendFootprintTtl`, or `RestoreFootprint`), confirms zero auth spoofing against the fee-payer `G...`, runs Enforcing mode simulation, and submits on Stellar Testnet.
+        Enforces pre-authentication `check_admin_auth` rate limits (`300/h` per IP, `3000/h` global; returns `429` with `Retry-After`) before any outbound Soroban RPC lookup, alongside post-auth per-IP (`60/h`), per-wallet (`30/h`), and global (`300/h`) hourly sponsorship caps. Decodes the client-supplied `TransactionV1Envelope` under bounded XDR limits (`CLIENT_XDR_LIMITS`: max recursion depth `64`, max decoded length `256 KiB`; oversized or overly nested payloads fail with HTTP `400` `INVALID_INPUT`), validates single-operation Soroban XDR bounds (`InvokeHostFunction` `InvokeContract`, `ExtendFootprintTtl`, or `RestoreFootprint`), confirms zero auth spoofing against the fee-payer `G...`, runs Enforcing mode simulation, and submits on Stellar Testnet.
 
         - **`InvokeContract`:** Authenticated by an in-transaction ML-DSA-65 `SorobanAuthorizationEntry` (`ctx = b"turq:soroban-auth:v1"`) from a registered Turq Smart Account (frozen wallets only allow self-targeted `set_frozen` or `rotate_signer` calls).
         - **`ExtendFootprintTtl` / `RestoreFootprint`:** Footprint-only operations carry no Soroban authorization entry, must touch exclusively `LedgerKey::ContractData` belonging to a single registered Smart Account, require the four single-use replay-protected HTTP ML-DSA-65 admin proof headers (`X-Turq-Address`, `X-Turq-Timestamp`, `X-Turq-Nonce`, `X-Turq-Signature` under `ctx = b"turq:admin-proof:v1"`) bound to the target `C...` Smart Account, and are rejected with HTTP `403` (`WALLET_FROZEN`) if Emergency Freeze is active.
@@ -1319,7 +1319,7 @@ paths:
       operationId: approvePairing
       tags: [Agent Pairing]
       summary: Approve Pairing Session
-      description: Issues a scoped `turq_tok_...` token bound to the owner's chosen policy limits after verifying ML-DSA-65 admin proof headers.
+      description: Issues a scoped `turq_tok_...` token bound to the owner's chosen policy limits after verifying ML-DSA-65 admin proof headers. Enforces pre-authentication `check_admin_auth` rate limits (`300/h` per IP, `3000/h` global) before Soroban RPC `OwnerPk` lookup (returns `429` with `Retry-After`).
       security:
         - TurqAddress: []
           TurqTimestamp: []
@@ -1360,6 +1360,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/InternalServerError"
         "502":
@@ -1369,7 +1371,7 @@ paths:
       operationId: rejectPairing
       tags: [Agent Pairing]
       summary: Reject Pairing Session
-      description: Rejects an active pairing session using an owner ML-DSA-65 admin proof.
+      description: Rejects an active pairing session using an owner ML-DSA-65 admin proof. Enforces pre-authentication `check_admin_auth` rate limits (`300/h` per IP, `3000/h` global) before Soroban RPC `OwnerPk` lookup (returns `429` with `Retry-After`).
       security:
         - TurqAddress: []
           TurqTimestamp: []
@@ -1407,6 +1409,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/InternalServerError"
         "502":
@@ -1449,7 +1453,7 @@ paths:
       operationId: createToken
       tags: [Scoped Tokens]
       summary: Create Scoped Agent Token
-      description: Manually issues a scoped `turq_tok_...` bearer token authenticated by replay-protected ML-DSA-65 admin headers.
+      description: Manually issues a scoped `turq_tok_...` bearer token authenticated by replay-protected ML-DSA-65 admin headers. Enforces pre-authentication `check_admin_auth` rate limits (`300/h` per IP, `3000/h` global) before Soroban RPC `OwnerPk` lookup (returns `429` with `Retry-After`).
       security:
         - TurqAddress: []
           TurqTimestamp: []
@@ -1474,6 +1478,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/InternalServerError"
         "502":
@@ -1483,7 +1489,7 @@ paths:
       operationId: listTokens
       tags: [Scoped Tokens]
       summary: List Wallet Agent Tokens
-      description: Lists active and revoked scoped tokens for `target` (`c_address`), authenticated by ML-DSA-65 admin proof.
+      description: Lists active and revoked scoped tokens for `target` (`c_address`), authenticated by ML-DSA-65 admin proof. Enforces pre-authentication `check_admin_auth` rate limits (`300/h` per IP, `3000/h` global) before Soroban RPC `OwnerPk` lookup (returns `429` with `Retry-After`).
       security:
         - TurqAddress: []
           TurqTimestamp: []
@@ -1515,6 +1521,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/InternalServerError"
         "502":
@@ -1523,7 +1531,7 @@ paths:
       operationId: revokeToken
       tags: [Scoped Tokens]
       summary: Revoke Scoped Agent Token
-      description: Immediately revokes `target` (`tok_...`) and cancels all unsigned approvals tied to that token.
+      description: Immediately revokes `target` (`tok_...`) and cancels all unsigned approvals tied to that token. Enforces pre-authentication `check_admin_auth` rate limits (`300/h` per IP, `3000/h` global) before Soroban RPC `OwnerPk` lookup (returns `429` with `Retry-After`).
       security:
         - TurqAddress: []
           TurqTimestamp: []
@@ -1557,6 +1565,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/InternalServerError"
         "502":
@@ -1566,7 +1576,7 @@ paths:
       operationId: listApprovals
       tags: [Approvals]
       summary: List Approval Queue Requests
-      description: Lists pending and historical approval summaries (omitting `unsigned_xdr` and `args_json`) for Smart Account `target` (`c_address`), authenticated by ML-DSA-65 admin proof.
+      description: Lists pending and historical approval summaries (omitting `unsigned_xdr` and `args_json`) for Smart Account `target` (`c_address`), authenticated by ML-DSA-65 admin proof. Enforces pre-authentication `check_admin_auth` rate limits (`300/h` per IP, `3000/h` global) before Soroban RPC `OwnerPk` lookup (returns `429` with `Retry-After`).
       security:
         - TurqAddress: []
           TurqTimestamp: []
@@ -1611,6 +1621,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/InternalServerError"
         "502":
@@ -1620,7 +1632,7 @@ paths:
       operationId: streamApprovals
       tags: [Approvals]
       summary: Stream Approval Queue Events (SSE)
-      description: Real-time Server-Sent Events stream pushing `connected` and `approval` lifecycle events for Smart Account `target` (`c_address`), authenticated by ML-DSA-65 admin proof.
+      description: Real-time Server-Sent Events stream pushing `connected` and `approval` lifecycle events for Smart Account `target` (`c_address`), authenticated by ML-DSA-65 admin proof. Enforces pre-authentication `check_admin_auth` rate limits (`300/h` per IP, `3000/h` global) before Soroban RPC `OwnerPk` lookup (returns `429` with `Retry-After`).
       security:
         - TurqAddress: []
           TurqTimestamp: []
@@ -1646,6 +1658,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/InternalServerError"
         "502":
@@ -1655,7 +1669,7 @@ paths:
       operationId: getApprovalItem
       tags: [Approvals]
       summary: Get Single Approval Item
-      description: Fetches an individual approval request (`apr_...`) along with `ml_dsa_pk_hex`, `network_passphrase`, `unsigned_xdr`, and `risk_flags` for `/approve/[id]`, authenticated by ML-DSA-65 admin proof and verified against the owning wallet.
+      description: Fetches an individual approval request (`apr_...`) along with `ml_dsa_pk_hex`, `network_passphrase`, `unsigned_xdr`, and `risk_flags` for `/approve/[id]`, authenticated by ML-DSA-65 admin proof and verified against the owning wallet. Enforces pre-authentication `check_admin_auth` rate limits (`300/h` per IP, `3000/h` global) before Soroban RPC `OwnerPk` lookup (returns `429` with `Retry-After`).
       security:
         - TurqAddress: []
           TurqTimestamp: []
@@ -1680,6 +1694,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/InternalServerError"
         "502":
@@ -1690,7 +1706,7 @@ paths:
       tags: [Approvals]
       summary: Submit Signed Approval Transaction
       description: |
-        Claims an approval item (`target` = `apr_...`), decodes the client-supplied `TransactionV1Envelope` under bounded XDR limits (`CLIENT_XDR_LIMITS`: max recursion depth `64`, max decoded length `256 KiB`; oversized or overly nested payloads fail with HTTP `400` `INVALID_INPUT`), verifies single-operation relayer XDR rules (`UNSUPPORTED_ENVELOPE_TYPE`, `RELAYER_SINGLE_OP_REQUIRED`, `RELAYER_OP_SOURCE_FORBIDDEN`, `RELAYER_HOST_FN_FORBIDDEN`, `RELAYER_OPERATION_FORBIDDEN`, `RELAYER_AUTH_FORBIDDEN`), proposal match (`APPROVAL_XDR_MISMATCH`), on-chain wallet deployment and ML-DSA-65 auth payload (`WALLET_NOT_DEPLOYED`, `MISSING_WALLET_SIGNATURE`, `INVALID_ML_DSA_SIGNATURE`), and approval state transitions (`APPROVAL_SUBMISSION_IN_PROGRESS`, `APPROVAL_NOT_PENDING`, `INVALID_APPROVAL_STATE`, `APPROVAL_ALREADY_FINALIZED`), then Enforcing-simulates and broadcasts on Stellar Testnet.
+        Enforces pre-authentication `check_admin_auth` rate limits (`300/h` per IP, `3000/h` global; returns `429` with `Retry-After`) before any outbound Soroban RPC lookup, alongside post-auth per-IP (`60/h`), per-wallet (`30/h`), and global (`300/h`) hourly sponsorship caps. Claims an approval item (`target` = `apr_...`), decodes the client-supplied `TransactionV1Envelope` under bounded XDR limits (`CLIENT_XDR_LIMITS`: max recursion depth `64`, max decoded length `256 KiB`; oversized or overly nested payloads fail with HTTP `400` `INVALID_INPUT`), verifies single-operation relayer XDR rules (`UNSUPPORTED_ENVELOPE_TYPE`, `RELAYER_SINGLE_OP_REQUIRED`, `RELAYER_OP_SOURCE_FORBIDDEN`, `RELAYER_HOST_FN_FORBIDDEN`, `RELAYER_OPERATION_FORBIDDEN`, `RELAYER_AUTH_FORBIDDEN`), proposal match (`APPROVAL_XDR_MISMATCH`), on-chain wallet deployment and ML-DSA-65 auth payload (`WALLET_NOT_DEPLOYED`, `MISSING_WALLET_SIGNATURE`, `INVALID_ML_DSA_SIGNATURE`), and approval state transitions (`APPROVAL_SUBMISSION_IN_PROGRESS`, `APPROVAL_NOT_PENDING`, `INVALID_APPROVAL_STATE`, `APPROVAL_ALREADY_FINALIZED`), then Enforcing-simulates and broadcasts on Stellar Testnet.
       parameters:
         - name: target
           in: path
@@ -1741,7 +1757,7 @@ paths:
       operationId: rejectApproval
       tags: [Approvals]
       summary: Reject Queued Approval
-      description: Marks approval `target` (`apr_...`) as `REJECTED` after verifying owner ML-DSA-65 admin proof headers.
+      description: Marks approval `target` (`apr_...`) as `REJECTED` after verifying owner ML-DSA-65 admin proof headers. Enforces pre-authentication `check_admin_auth` rate limits (`300/h` per IP, `3000/h` global) before Soroban RPC `OwnerPk` lookup (returns `429` with `Retry-After`).
       security:
         - TurqAddress: []
           TurqTimestamp: []
@@ -1780,6 +1796,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/InternalServerError"
         "502":
@@ -1789,7 +1807,7 @@ paths:
       operationId: freezeWallet
       tags: [Approvals]
       summary: Toggle Emergency Pause
-      description: Activates or lifts off-chain Emergency pause lock (`is_frozen`) and cancels all unsigned agent requests when paused.
+      description: Activates or lifts off-chain Emergency pause lock (`is_frozen`) and cancels all unsigned agent requests when paused. Enforces pre-authentication `check_admin_auth` rate limits (`300/h` per IP, `3000/h` global) before Soroban RPC `OwnerPk` lookup (returns `429` with `Retry-After`).
       security:
         - TurqAddress: []
           TurqTimestamp: []
@@ -1837,6 +1855,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/InternalServerError"
         "502":

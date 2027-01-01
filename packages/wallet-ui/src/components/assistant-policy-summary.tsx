@@ -24,21 +24,39 @@ function parseIsoTimestamp(value: string): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-function formatExpiryDate(date: Date): string {
-  return date.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+let cachedExpiryDateFormatter: Intl.DateTimeFormat | null = null;
+
+function getExpiryDateFormatter(): Intl.DateTimeFormat {
+  if (!cachedExpiryDateFormatter) {
+    cachedExpiryDateFormatter = new Intl.DateTimeFormat(undefined, {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  }
+  return cachedExpiryDateFormatter;
 }
 
-function formatList(items: readonly string[]): string {
-  if (items.length === 0) return "";
-  if (items.length === 1) return items[0] ?? "";
-  if (items.length === 2) return `${items[0]} and ${items[1]}`;
-  return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
+export function formatExpiryDate(date: Date): string {
+  return getExpiryDateFormatter().format(date);
+}
+
+let cachedListFormatter: Intl.ListFormat | null = null;
+
+function getListFormatter(): Intl.ListFormat {
+  if (!cachedListFormatter) {
+    cachedListFormatter = new Intl.ListFormat("en", {
+      style: "long",
+      type: "conjunction",
+    });
+  }
+  return cachedListFormatter;
+}
+
+export function formatList(items: readonly string[]): string {
+  return getListFormatter().format(items);
 }
 
 export function AssistantPolicySummary({
