@@ -1,4 +1,4 @@
-import { createBaseConfig, globals } from "@turq/eslint-config";
+import { createBarrelImportGuardrail, createBaseConfig, globals } from "@turq/eslint-config";
 
 export default createBaseConfig({
   reactHooks: true,
@@ -11,6 +11,15 @@ export default createBaseConfig({
         },
       },
     },
+    createBarrelImportGuardrail({
+      files: ["src/**/*.{ts,tsx}"],
+      ignores: [
+        "src/**/__tests__/**",
+        "src/**/*.test.{ts,tsx}",
+        "src/testing/**",
+        "src/test-utils/**",
+      ],
+    }),
     {
       files: [
         "src/**/*.mjs",
