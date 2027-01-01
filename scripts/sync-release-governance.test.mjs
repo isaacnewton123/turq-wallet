@@ -106,6 +106,8 @@ function createMockGitHubServer(initialState = {}) {
         }
         state.environments[envName] = {
           name: envName,
+          can_admins_bypass:
+            typeof body.can_admins_bypass === "boolean" ? body.can_admins_bypass : true,
           protection_rules: protectionRules,
           deployment_branch_policy: body.deployment_branch_policy ?? null,
         };
@@ -219,6 +221,7 @@ describe("release governance policy and CLI parsing", () => {
     assert.equal(policy.repository, "isaacnewton123/turq-wallet");
     assert.equal(policy.environment.name, "release");
     assert.equal(policy.environment.preventSelfReview, false);
+    assert.equal(policy.environment.canAdminsBypass, false);
     assert.deepEqual(policy.environment.deploymentBranchPolicy.tagPatterns, ["v*"]);
     assert.deepEqual(policy.tagRuleset.include, ["refs/tags/v*"]);
     assert.deepEqual(policy.tagRuleset.rules, ["deletion", "non_fast_forward"]);
@@ -276,6 +279,26 @@ describe("release governance policy and CLI parsing", () => {
     const withExplicitId = structuredClone(policy);
     withExplicitId.environment.reviewers = [{ type: "User", handle: "isaacnewton123", id: 1001 }];
     assert.doesNotThrow(() => validatePolicy(withExplicitId));
+  });
+
+  it("rejects missing or non-boolean environment.canAdminsBypass in policy validation", () => {
+    const base = loadPolicy(POLICY_PATH);
+
+    const missing = structuredClone(base);
+    delete missing.environment.canAdminsBypass;
+    assert.throws(
+      () => validatePolicy(missing),
+      /Policy field "environment\.canAdminsBypass" must be a boolean\./,
+    );
+
+    for (const invalidValue of ["false", null, 0, {}]) {
+      const invalid = structuredClone(base);
+      invalid.environment.canAdminsBypass = invalidValue;
+      assert.throws(
+        () => validatePolicy(invalid),
+        /Policy field "environment\.canAdminsBypass" must be a boolean\./,
+      );
+    }
   });
 
   it("rejects conflicting or missing mode flags", () => {
@@ -640,6 +663,92 @@ describe("sync-release-governance against mock GitHub API", () => {
         mock.state.requests.some((req) => req.pathname.startsWith("/users/")),
         false,
       );
+    } finally {
+      await mock.close();
+    }
+  });
+
+  it("detects can_admins_bypass drift (true or omitted) and reconciles idempotently to false", async () => {
+    const policy = loadPolicy(POLICY_PATH);
+    const mock = createMockGitHubServer();
+    const apiBaseUrl = await mock.listen();
+
+    try {
+      const client = createGitHubClient({ apiBaseUrl, token: "test-token" });
+
+      // Seed a fully compliant baseline via apply, then drift only can_admins_bypass
+      const baseline = await applyReleaseGovernance({
+        client,
+        repo: policy.repository,
+        policy,
+      });
+      assert.equal(baseline.ok, true);
+      assert.equal(mock.state.environments.release.can_admins_bypass, false);
+      assert.ok(baseline.actions.some((action) => action.includes("can_admins_bypass=false")));
+
+      // 1. Explicit drift: can_admins_bypass set to true
+      mock.state.environments.release.can_admins_bypass = true;
+      const explicitDrift = await checkReleaseGovernance({
+        client,
+        repo: policy.repository,
+        policy,
+      });
+      assert.equal(explicitDrift.ok, false);
+      assert.deepEqual(explicitDrift.findings, [
+        'Environment "release" can_admins_bypass is true (expected false).',
+      ]);
+
+      // 2. Omitted field: GitHub defaults can_admins_bypass to true when absent
+      delete mock.state.environments.release.can_admins_bypass;
+      const omittedDrift = await checkReleaseGovernance({
+        client,
+        repo: policy.repository,
+        policy,
+      });
+      assert.equal(omittedDrift.ok, false);
+      assert.deepEqual(omittedDrift.findings, [
+        'Environment "release" can_admins_bypass is true (expected false).',
+      ]);
+
+      // 3. Mock PUT without can_admins_bypass defaults to true
+      await client.request("PUT", `/repos/${policy.repository}/environments/release`, {
+        body: {
+          wait_timer: 0,
+          prevent_self_review: false,
+          reviewers: [{ type: "User", id: 1001 }],
+          deployment_branch_policy: {
+            protected_branches: false,
+            custom_branch_policies: true,
+          },
+        },
+      });
+      assert.equal(mock.state.environments.release.can_admins_bypass, true);
+
+      // 4. Reconcile back to false and verify idempotency
+      const reconciled = await applyReleaseGovernance({
+        client,
+        repo: policy.repository,
+        policy,
+      });
+      assert.equal(reconciled.ok, true);
+      assert.deepEqual(reconciled.findings, []);
+      assert.equal(mock.state.environments.release.can_admins_bypass, false);
+
+      const envPutRequests = mock.state.requests.filter(
+        (req) =>
+          req.method === "PUT" &&
+          req.pathname === `/repos/${policy.repository}/environments/release`,
+      );
+      assert.equal(envPutRequests.at(-1).body.can_admins_bypass, false);
+
+      const reapplied = await applyReleaseGovernance({
+        client,
+        repo: policy.repository,
+        policy,
+      });
+      assert.equal(reapplied.ok, true);
+      assert.deepEqual(reapplied.findings, []);
+      assert.equal(mock.state.environments.release.can_admins_bypass, false);
     } finally {
       await mock.close();
     }

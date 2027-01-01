@@ -274,6 +274,9 @@ export function validatePolicy(policy) {
   if (typeof env.preventSelfReview !== "boolean") {
     throw new Error(`Policy field "environment.preventSelfReview" must be a boolean.`);
   }
+  if (typeof env.canAdminsBypass !== "boolean") {
+    throw new Error(`Policy field "environment.canAdminsBypass" must be a boolean.`);
+  }
   if (!Array.isArray(env.reviewers) || env.reviewers.length === 0) {
     throw new Error(`Policy field "environment.reviewers" must be a non-empty array.`);
   }
@@ -680,6 +683,14 @@ export async function checkReleaseGovernance({ client, repo, policy }) {
       );
     }
 
+    const actualCanAdminsBypass =
+      typeof envData.can_admins_bypass === "boolean" ? envData.can_admins_bypass : true;
+    if (actualCanAdminsBypass !== policy.environment.canAdminsBypass) {
+      findings.push(
+        `Environment "${envName}" can_admins_bypass is ${actualCanAdminsBypass} (expected ${policy.environment.canAdminsBypass}).`,
+      );
+    }
+
     const { reviewerRule, reviewers: actualReviewers } = extractEnvironmentReviewers(envData);
     if (!reviewerRule || actualReviewers.length === 0) {
       findings.push(`Environment "${envName}" has no required reviewers configured.`);
@@ -867,6 +878,7 @@ export async function applyReleaseGovernance({ client, repo, policy }) {
     body: {
       wait_timer: policy.environment.waitTimer ?? 0,
       prevent_self_review: policy.environment.preventSelfReview,
+      can_admins_bypass: policy.environment.canAdminsBypass,
       reviewers: resolvedReviewers.map(({ type, id }) => ({ type, id })),
       deployment_branch_policy: {
         protected_branches: policy.environment.deploymentBranchPolicy.protectedBranches,
@@ -875,7 +887,7 @@ export async function applyReleaseGovernance({ client, repo, policy }) {
     },
   });
   actions.push(
-    `Configured environment "${envName}" with reviewers [${resolvedReviewers.map(formatReviewerLabel).join(", ")}] and prevent_self_review=${policy.environment.preventSelfReview}.`,
+    `Configured environment "${envName}" with reviewers [${resolvedReviewers.map(formatReviewerLabel).join(", ")}], prevent_self_review=${policy.environment.preventSelfReview}, and can_admins_bypass=${policy.environment.canAdminsBypass}.`,
   );
 
   // 2. Reconcile custom deployment tag policies
