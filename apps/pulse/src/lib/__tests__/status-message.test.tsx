@@ -49,9 +49,12 @@ vi.mock("../pulse-chain", () => ({
   submitSponsoredTx: () => mockSubmitSponsoredTx(),
 }));
 
+const mockIsExtensionInstalled = vi.fn(() => false);
+const mockWaitForExtensionProvider = vi.fn(async () => false);
+
 vi.mock("../turq-wallet-client", () => ({
-  isExtensionInstalled: () => false,
-  waitForExtensionProvider: vi.fn(async () => false),
+  isExtensionInstalled: () => mockIsExtensionInstalled(),
+  waitForExtensionProvider: () => mockWaitForExtensionProvider(),
   connectWallet: () => mockConnectWallet(),
   signPulseTransaction: () => mockSignPulseTransaction(),
 }));
@@ -83,6 +86,10 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
       cAddress: WALLET_C,
       publicKeyHex: "aa".repeat(32),
     });
+    mockIsExtensionInstalled.mockReset();
+    mockIsExtensionInstalled.mockReturnValue(false);
+    mockWaitForExtensionProvider.mockReset();
+    mockWaitForExtensionProvider.mockResolvedValue(false);
     mockFetchAllBalances.mockReset();
     mockFetchAllBalances.mockResolvedValue({
       walletXlmStroops: 50_000_000n,
@@ -958,5 +965,215 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
     });
     expect(balanceErrorBanner.className).toBe("sr-only");
     expect(env!.doc.activeElement).toBe(xlmAssetBtn);
+  });
+
+  it("opens modal AccessibleDialog from bottom CTA with available wallet first, disables CTAs while busy, and restores focus on close or error", async () => {
+    const connectDeferred = createDeferred<{ cAddress: string; publicKeyHex: string }>();
+    mockConnectWallet.mockImplementationOnce(() => connectDeferred.promise);
+
+    await act(async () => {
+      root!.render(<App />);
+    });
+
+    const bottomConnectBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-bottom-connect-btn",
+    )[0]!;
+    const headerConnectBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-connect-btn",
+    )[0]!;
+    expect(bottomConnectBtn).toBeTruthy();
+    expect(
+      dom.container.findAll((el) => el.getAttribute("data-testid") === "pulse-connect-dialog"),
+    ).toHaveLength(0);
+
+    // Focus and activate bottom Connect Turq Wallet CTA.
+    bottomConnectBtn.focus();
+    expect(dom.doc.activeElement).toBe(bottomConnectBtn);
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(bottomConnectBtn).onClick();
+    });
+
+    const dialog = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-connect-dialog",
+    )[0]!;
+    expect(dialog).toBeTruthy();
+    expect(dialog.tagName).toBe("DIALOG");
+    expect(dialog.getAttribute("closedby")).toBe("any");
+
+    // Turq Web Wallet is listed before Browser Extension when extensionReady is false and receives initial focus.
+    const optionButtons = dialog.findAll(
+      (el) =>
+        el.getAttribute("data-testid") === "pulse-connect-dialog-web-btn" ||
+        el.getAttribute("data-testid") === "pulse-connect-dialog-extension-btn",
+    );
+    expect(optionButtons.map((b) => b.getAttribute("data-testid"))).toEqual([
+      "pulse-connect-dialog-web-btn",
+      "pulse-connect-dialog-extension-btn",
+    ]);
+    expect(dom.doc.activeElement).toBe(optionButtons[0]);
+
+    // Closing the modal via the close button restores focus to the bottom CTA.
+    const closeBtn = dialog.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-connect-dialog-close",
+    )[0]!;
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(closeBtn).onClick();
+    });
+    expect(
+      dom.container.findAll((el) => el.getAttribute("data-testid") === "pulse-connect-dialog"),
+    ).toHaveLength(0);
+    expect(dom.doc.activeElement).toBe(bottomConnectBtn);
+
+    // Reopen and initiate web wallet connect -> dialog becomes non-dismissible and both CTAs show Connecting…
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(bottomConnectBtn).onClick();
+    });
+    const reopenedDialog = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-connect-dialog",
+    )[0]!;
+    const dialogWebBtn = reopenedDialog.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-connect-dialog-web-btn",
+    )[0]!;
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(dialogWebBtn).onClick();
+    });
+
+    expect(reopenedDialog.getAttribute("closedby")).toBe("none");
+    expect(headerConnectBtn.disabled).toBe(true);
+    expect(headerConnectBtn.textContent).toContain("Connecting…");
+    expect(bottomConnectBtn.disabled).toBe(true);
+    expect(bottomConnectBtn.textContent).toContain("Connecting…");
+    expect(dialogWebBtn.disabled).toBe(true);
+    expect(dialogWebBtn.textContent).toContain("Connecting…");
+
+    // Rejecting connect closes the dialog, re-enables CTAs, restores focus to bottom CTA, and shows error in vault card.
+    await act(async () => {
+      connectDeferred.reject(new Error("Request declined in Turq Wallet."));
+      try {
+        await connectDeferred.promise;
+      } catch {
+        // Expected rejection
+      }
+    });
+
+    expect(
+      dom.container.findAll((el) => el.getAttribute("data-testid") === "pulse-connect-dialog"),
+    ).toHaveLength(0);
+    expect(headerConnectBtn.disabled).toBe(false);
+    expect(headerConnectBtn.textContent).toContain("Connect Wallet");
+    expect(bottomConnectBtn.disabled).toBe(false);
+    expect(bottomConnectBtn.textContent).toContain("Connect Turq Wallet");
+    expect(dom.doc.activeElement).toBe(bottomConnectBtn);
+
+    const vaultCard = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-vault-card",
+    )[0]!;
+    const cardActionError = vaultCard.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-action-error",
+    )[0]!;
+    expect(cardActionError.textContent).toContain("Request declined in Turq Wallet.");
+  });
+
+  it("lists Browser Extension first when extensionReady is true and renders tx spinner + in-card status region during submission", async () => {
+    mockIsExtensionInstalled.mockReturnValue(true);
+    mockWaitForExtensionProvider.mockResolvedValue(true);
+
+    const buildDeferred = createDeferred<string>();
+    mockBuildSimulatedCallXdr.mockImplementationOnce(() => buildDeferred.promise);
+
+    await act(async () => {
+      root!.render(<App />);
+    });
+
+    // Header popover lists Browser Extension before Turq Web Wallet when extensionReady is true.
+    const popover = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-connect-dropdown",
+    )[0]!;
+    const popoverOptionIds = popover
+      .findAll(
+        (el) =>
+          el.getAttribute("data-testid") === "pulse-connect-extension-btn" ||
+          el.getAttribute("data-testid") === "pulse-connect-web-btn",
+      )
+      .map((el) => el.getAttribute("data-testid"));
+    expect(popoverOptionIds).toEqual(["pulse-connect-extension-btn", "pulse-connect-web-btn"]);
+
+    // Modal dialog also lists Browser Extension first when extensionReady is true.
+    const bottomConnectBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-bottom-connect-btn",
+    )[0]!;
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(bottomConnectBtn).onClick();
+    });
+    const dialog = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-connect-dialog",
+    )[0]!;
+    const dialogOptionIds = dialog
+      .findAll(
+        (el) =>
+          el.getAttribute("data-testid") === "pulse-connect-dialog-extension-btn" ||
+          el.getAttribute("data-testid") === "pulse-connect-dialog-web-btn",
+      )
+      .map((el) => el.getAttribute("data-testid"));
+    expect(dialogOptionIds).toEqual([
+      "pulse-connect-dialog-extension-btn",
+      "pulse-connect-dialog-web-btn",
+    ]);
+
+    // Connect via dialog extension button.
+    const extBtn = dialog.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-connect-dialog-extension-btn",
+    )[0]!;
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(extBtn).onClick();
+    });
+
+    // Verify vault card contains pulse-tx-step-status and pulse-action-error, while pulse-health-error is outside vault card.
+    const vaultCard = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-vault-card",
+    )[0]!;
+    expect(
+      vaultCard.findAll((el) => el.getAttribute("data-testid") === "pulse-tx-step-status"),
+    ).toHaveLength(1);
+    expect(
+      vaultCard.findAll((el) => el.getAttribute("data-testid") === "pulse-action-error"),
+    ).toHaveLength(1);
+    expect(
+      vaultCard.findAll((el) => el.getAttribute("data-testid") === "pulse-health-error"),
+    ).toHaveLength(0);
+
+    // Submit a deposit and verify pulse-submit-btn shows inline spinner and txStep label.
+    const amountInput = dom.container.findAll(
+      (el) => el.getAttribute("id") === "pulse-vault-amount",
+    )[0]!;
+    await act(async () => {
+      getReactProps<{ onChange: (e: { target: { value: string } }) => void }>(amountInput).onChange(
+        { target: { value: "1" } },
+      );
+    });
+    const form = dom.container.findAll((el) => el.tagName === "FORM")[0]!;
+    await act(async () => {
+      getReactProps<{ onSubmit: (e: { preventDefault: () => void }) => void }>(form).onSubmit({
+        preventDefault: () => {},
+      });
+    });
+
+    const submitBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-submit-btn",
+    )[0]!;
+    expect(submitBtn.disabled).toBe(true);
+    expect(submitBtn.textContent).toContain("Preparing transaction on Stellar Testnet…");
+    const submitSpinner = submitBtn.findAll((el) => el.tagName === "SVG")[0];
+    expect(submitSpinner?.getAttribute("aria-hidden")).toBe("true");
+
+    // Clean up pending promise.
+    await act(async () => {
+      buildDeferred.reject(new Error("Cancelled"));
+      try {
+        await buildDeferred.promise;
+      } catch {
+        // Expected rejection
+      }
+    });
   });
 });
