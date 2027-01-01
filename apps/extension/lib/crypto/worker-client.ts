@@ -4,6 +4,7 @@ import type {
   VaultStatusSnapshot,
   VaultStatusWithSeed,
 } from "@turq/wallet-core/crypto/worker-protocol";
+import { createTrustedWorkerFromFactory } from "@turq/wallet-core/crypto/trusted-worker";
 import { CryptoWorkerClient } from "@turq/wallet-core/crypto/worker-client";
 import { mirrorPublicIdentity } from "@/lib/crypto/identity-mirror";
 import {
@@ -19,9 +20,12 @@ export class ExtensionCryptoWorkerClient extends CryptoWorkerClient {
   constructor() {
     super({
       createWorker: () =>
-        new Worker(new URL("./crypto.worker.ts", import.meta.url), {
-          type: "module",
-        }),
+        createTrustedWorkerFromFactory(
+          () =>
+            new Worker(new URL("./crypto.worker.ts", import.meta.url), {
+              type: "module",
+            }),
+        ),
       onAutoLockEvent: () => {
         void clearBackgroundSession();
       },
