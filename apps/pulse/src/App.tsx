@@ -229,17 +229,25 @@ export default function App() {
 
   const pulseContractId = health?.pulseContractId || DEFAULT_PULSE_CONTRACT_ID;
 
-  const loadHealth = useCallback(async () => {
-    dispatch({ type: "HEALTH_LOAD_START" });
-    try {
-      const info = await fetchPulseHealth();
-      dispatch({ type: "HEALTH_LOAD_SUCCESS", health: info });
-      return info;
-    } catch (err) {
-      dispatch({ type: "HEALTH_LOAD_ERROR", error: formatHealthError(err) });
-      return null;
-    }
-  }, [dispatch]);
+  const loadHealth = useCallback(
+    async (options?: { signal?: AbortSignal }) => {
+      if (options?.signal?.aborted) return null;
+      dispatch({ type: "HEALTH_LOAD_START" });
+      try {
+        const info = await fetchPulseHealth(
+          options?.signal ? { signal: options.signal } : undefined,
+        );
+        if (options?.signal?.aborted) return null;
+        dispatch({ type: "HEALTH_LOAD_SUCCESS", health: info });
+        return info;
+      } catch (err) {
+        if (options?.signal?.aborted || isAbortError(err)) return null;
+        dispatch({ type: "HEALTH_LOAD_ERROR", error: formatHealthError(err) });
+        return null;
+      }
+    },
+    [dispatch],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -306,7 +314,7 @@ export default function App() {
       if (!targetAddr) return;
       const req = balanceController.start();
       try {
-        const activeHealth = infoOverride ?? health ?? (await loadHealth());
+        const activeHealth = infoOverride ?? health ?? (await loadHealth({ signal: req.signal }));
         if (!activeHealth || !req.isCurrent()) return;
         dispatch({ type: "BALANCE_LOAD_START" });
         const { fetchAllBalances } = await loadPulseChain();
