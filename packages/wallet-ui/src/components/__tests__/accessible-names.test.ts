@@ -200,7 +200,7 @@ describe("WCAG 2.5.3 Label in Name for AddressPill and AccountMenu", () => {
     expect(button.visibleLabel).toBe(expectedVisible);
     expect(button.accessibleName).toBe(`${expectedVisible} Copy Address`);
     expect(button.accessibleName).toContain(button.visibleLabel);
-    expect(markup).toContain('aria-label="Show full Address"');
+    expect(markup).toContain('aria-label="Full Address"');
   });
 
   it("toggles an inline full-address disclosure panel with aria-expanded and aria-controls on AddressPill", async () => {
@@ -235,7 +235,7 @@ describe("WCAG 2.5.3 Label in Name for AddressPill and AccountMenu", () => {
       expect(disclosureButton.getAttribute("type")).toBe("button");
       expect(disclosureButton.getAttribute("aria-expanded")).toBe("false");
       expect(disclosureButton.getAttribute("aria-controls")).toBeNull();
-      expect(disclosureButton.getAttribute("aria-label")).toBe("Show full Wallet address");
+      expect(disclosureButton.getAttribute("aria-label")).toBe("Full Wallet address");
       expect(dom.container.textContent).not.toContain(TEST_C_ADDRESS);
 
       await act(async () => {
@@ -244,7 +244,7 @@ describe("WCAG 2.5.3 Label in Name for AddressPill and AccountMenu", () => {
 
       const panelId = disclosureButton.getAttribute("aria-controls");
       expect(disclosureButton.getAttribute("aria-expanded")).toBe("true");
-      expect(disclosureButton.getAttribute("aria-label")).toBe("Hide full Wallet address");
+      expect(disclosureButton.getAttribute("aria-label")).toBe("Full Wallet address");
       expect(panelId).not.toBeNull();
 
       const panel = findElement(dom.container, (el) => el.id === panelId);
@@ -267,7 +267,7 @@ describe("WCAG 2.5.3 Label in Name for AddressPill and AccountMenu", () => {
 
       expect(disclosureButton.getAttribute("aria-expanded")).toBe("false");
       expect(disclosureButton.getAttribute("aria-controls")).toBeNull();
-      expect(disclosureButton.getAttribute("aria-label")).toBe("Show full Wallet address");
+      expect(disclosureButton.getAttribute("aria-label")).toBe("Full Wallet address");
       expect(dom.container.textContent).not.toContain(TEST_C_ADDRESS);
     } finally {
       if (root) {
@@ -311,7 +311,7 @@ describe("WCAG 2.5.3 Label in Name for AddressPill and AccountMenu", () => {
       expect(panelId).not.toBeNull();
       expect(disclosureButton.getAttribute("popovertarget")).toBe(panelId);
       expect(disclosureButton.getAttribute("aria-expanded")).toBe("false");
-      expect(disclosureButton.getAttribute("aria-label")).toBe("Show full Wallet address");
+      expect(disclosureButton.getAttribute("aria-label")).toBe("Full Wallet address");
 
       const popover = findElement(dom.container, (el) => el.id === panelId);
       expect(popover).not.toBeNull();
@@ -329,7 +329,7 @@ describe("WCAG 2.5.3 Label in Name for AddressPill and AccountMenu", () => {
       });
 
       expect(disclosureButton.getAttribute("aria-expanded")).toBe("true");
-      expect(disclosureButton.getAttribute("aria-label")).toBe("Hide full Wallet address");
+      expect(disclosureButton.getAttribute("aria-label")).toBe("Full Wallet address");
 
       await act(async () => {
         popover?.dispatchEvent({
@@ -339,7 +339,7 @@ describe("WCAG 2.5.3 Label in Name for AddressPill and AccountMenu", () => {
       });
 
       expect(disclosureButton.getAttribute("aria-expanded")).toBe("false");
-      expect(disclosureButton.getAttribute("aria-label")).toBe("Show full Wallet address");
+      expect(disclosureButton.getAttribute("aria-label")).toBe("Full Wallet address");
       expect(focusSpy).toHaveBeenCalledTimes(1);
     } finally {
       if (root) {

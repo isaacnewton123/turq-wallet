@@ -333,7 +333,7 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
 
     await browser.setViewport({ width: 390, height: 844 });
 
-    const mobileNav = screen.getByRole("navigation", "Mobile wallet navigation");
+    const mobileNav = screen.getByRole("navigation", "Mobile wallet");
     await expect(mobileNav).toBeVisible();
     await expect(mobileNav.getByRole("link", "Apps")).toBeVisible();
     await expect(mobileNav.getByRole("link", "Assistants")).toBeVisible();
@@ -344,7 +344,7 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
       .toBe(true);
 
     await browser.setViewport({ width: 768, height: 900 });
-    await expect(screen.getByRole("navigation", "Primary wallet navigation")).toBeVisible();
+    await expect(screen.getByRole("navigation", "Primary wallet")).toBeVisible();
     await expect(mobileNav).toBeHidden();
   });
 

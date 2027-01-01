@@ -999,6 +999,13 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
     expect(dialog).toBeTruthy();
     expect(dialog.tagName).toBe("DIALOG");
     expect(dialog.getAttribute("closedby")).toBe("any");
+    expect(dialog.className).toContain("turq-scroll");
+    const labelledBy = dialog.getAttribute("aria-labelledby");
+    expect(labelledBy).toBeTruthy();
+    const dialogTitle = dialog.findAll((el) => el.id === labelledBy)[0];
+    expect(dialogTitle?.tagName).toBe("H1");
+    expect(dialogTitle?.textContent.trim()).toBe("Connect Turq Wallet");
+    expect(dialog.findAll((el) => el.tagName === "H2")).toHaveLength(0);
 
     // Turq Web Wallet is listed before Browser Extension when extensionReady is false and receives initial focus.
     const optionButtons = dialog.findAll(

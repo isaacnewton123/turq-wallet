@@ -1217,7 +1217,7 @@ describe("Semantic HTML and control regression checks", () => {
     assertModalH1("Research Assistant", "assistant-inspector-dialog");
   });
 
-  it("keeps <h2> for non-modal WalletTour dialog title", async () => {
+  it("renders <h1> for modal WalletTour dialog title", async () => {
     const adapter = createMockPlatformAdapter();
     const wallet = createWalletTestSlices({
       ...DEFAULT_WALLET_OVERRIDES,
@@ -1243,7 +1243,7 @@ describe("Semantic HTML and control regression checks", () => {
     expect(tourDialog?.getAttribute("aria-labelledby")).toBe("wallet-tour-title");
     const tourTitle = findElement(tourDialog!, (el) => el.id === "wallet-tour-title");
     expect(tourTitle).not.toBeNull();
-    expect(tourTitle?.tagName).toBe("H2");
-    expect(findElement(tourDialog!, (el) => el.tagName === "H1")).toBeNull();
+    expect(tourTitle?.tagName).toBe("H1");
+    expect(findElement(tourDialog!, (el) => el.tagName === "H2")).toBeNull();
   });
 });
