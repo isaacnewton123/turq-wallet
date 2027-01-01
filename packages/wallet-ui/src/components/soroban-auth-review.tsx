@@ -18,7 +18,6 @@ import {
 } from "@turq/wallet-core/stroops-format";
 import { useLiveAnnouncer } from "../context/live-announcer";
 import { InspectableAddress } from "./inspectable-address";
-export { InspectableAddress, type InspectableAddressProps } from "./inspectable-address";
 import { ReviewErrorBox, ReviewRow, ReviewSummaryWell, ReviewWarningBox } from "./review-card";
 import { ScrollableRegion } from "./scrollable-region";
 

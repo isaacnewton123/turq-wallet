@@ -4,7 +4,7 @@ import { friendlyKnownContractLabel } from "@turq/wallet-core/stroops-format";
 import { Eye, Lock, ShieldAlert, Sparkles } from "lucide-react";
 import { ALL_SCOPES } from "../lib/agent-policy";
 import type { TokenScope } from "../types";
-import { InspectableAddress } from "./soroban-auth-review";
+import { InspectableAddress } from "./inspectable-address";
 
 export interface AssistantPolicySummaryProps {
   scopes: readonly TokenScope[];
