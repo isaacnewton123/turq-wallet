@@ -4,16 +4,12 @@
 mod common;
 
 use std::{
-    sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc,
-    },
+    sync::Arc,
     time::{Duration, Instant},
 };
 
 use axum::{extract::State, response::IntoResponse, routing::post, Json, Router};
 use serde_json::{json, Value};
-use stellar_xdr::{LedgerKey, Limits, ReadXdr};
 use tokio::sync::RwLock;
 use turq_types::STELLAR_TESTNET_CAIP2;
 
@@ -48,25 +44,15 @@ impl Default for MockRpcBehavior {
 
 struct MockRpcState {
     behavior: RwLock<MockRpcBehavior>,
-    total_calls: AtomicUsize,
-    in_flight: Arc<AtomicUsize>,
-    max_in_flight: AtomicUsize,
+    metrics: common::RpcCallMetrics,
 }
 
 impl MockRpcState {
     fn new(behavior: MockRpcBehavior) -> Self {
         Self {
             behavior: RwLock::new(behavior),
-            total_calls: AtomicUsize::new(0),
-            in_flight: Arc::new(AtomicUsize::new(0)),
-            max_in_flight: AtomicUsize::new(0),
+            metrics: common::RpcCallMetrics::new(),
         }
-    }
-
-    fn reset_metrics(&self) {
-        self.total_calls.store(0, Ordering::SeqCst);
-        self.in_flight.store(0, Ordering::SeqCst);
-        self.max_in_flight.store(0, Ordering::SeqCst);
     }
 }
 
@@ -74,9 +60,7 @@ async fn delayed_mock_rpc_handler(
     State(rpc_state): State<Arc<MockRpcState>>,
     Json(req): Json<common::RpcReq>,
 ) -> impl IntoResponse {
-    rpc_state.total_calls.fetch_add(1, Ordering::SeqCst);
-    let _guard =
-        common::InFlightGuard::enter(rpc_state.in_flight.clone(), &rpc_state.max_in_flight);
+    let _guard = rpc_state.metrics.enter_call();
     let cfg = rpc_state.behavior.read().await.clone();
 
     if !cfg.base_delay.is_zero() {
@@ -110,37 +94,11 @@ async fn delayed_mock_rpc_handler(
             if cfg.fail_get_ledger_entries {
                 Err((-32000, "injected getLedgerEntries RPC failure".to_owned()))
             } else {
-                let keys = req
-                    .params
-                    .get("keys")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
-                let mut entries = Vec::new();
-                for key_val in keys {
-                    let Some(key_b64) = key_val.as_str() else {
-                        continue;
-                    };
-                    if let Ok(LedgerKey::Account(acct_key)) =
-                        LedgerKey::from_xdr_base64(key_b64, Limits::none())
-                    {
-                        let xdr = common::encode_account_entry_xdr(
-                            acct_key.account_id,
-                            cfg.relayer_balance_stroops,
-                            42,
-                        )
-                        .expect("entry xdr");
-                        entries.push(json!({
-                            "key": key_b64,
-                            "xdr": xdr,
-                            "lastModifiedLedgerSeq": cfg.latest_ledger_sequence
-                        }));
-                    }
-                }
-                Ok(json!({
-                    "entries": entries,
-                    "latestLedger": cfg.latest_ledger_sequence
-                }))
+                Ok(common::get_ledger_account_entries_response(
+                    &req.params,
+                    cfg.latest_ledger_sequence,
+                    |_| Some((cfg.relayer_balance_stroops, 42)),
+                ))
             }
         }
         other => Err((-32601, format!("unknown RPC method {other}"))),
@@ -192,7 +150,7 @@ async fn health_endpoint_runs_rpc_calls_concurrently_within_one_rtt() {
         .await
         .expect("set pulse_contract_id");
 
-    harness.rpc_state.reset_metrics();
+    harness.rpc_state.metrics.reset();
     let started = Instant::now();
     let http_resp = harness
         .http
@@ -205,8 +163,8 @@ async fn health_endpoint_runs_rpc_calls_concurrently_within_one_rtt() {
     assert_eq!(http_resp.status(), reqwest::StatusCode::OK);
     let body: Value = http_resp.json().await.expect("health json");
 
-    let total_calls = harness.rpc_state.total_calls.load(Ordering::SeqCst);
-    let max_in_flight = harness.rpc_state.max_in_flight.load(Ordering::SeqCst);
+    let total_calls = harness.rpc_state.metrics.total_calls();
+    let max_in_flight = harness.rpc_state.metrics.max_in_flight();
     eprintln!(
         "health_endpoint_runs_rpc_calls_concurrently_within_one_rtt: total_calls={total_calls}, max_in_flight={max_in_flight}, elapsed_ms={:.2}",
         elapsed.as_secs_f64() * 1000.0
@@ -246,7 +204,7 @@ async fn health_endpoint_falls_back_to_rpc_health_latest_ledger_when_get_latest_
     })
     .await;
 
-    harness.rpc_state.reset_metrics();
+    harness.rpc_state.metrics.reset();
     let http_resp = harness
         .http
         .get(format!("{}/api/v1/health", harness.base_url()))
@@ -257,7 +215,7 @@ async fn health_endpoint_falls_back_to_rpc_health_latest_ledger_when_get_latest_
     assert_eq!(http_resp.status(), reqwest::StatusCode::OK);
     let body: Value = http_resp.json().await.expect("health json");
 
-    assert_eq!(harness.rpc_state.total_calls.load(Ordering::SeqCst), 3);
+    assert_eq!(harness.rpc_state.metrics.total_calls(), 3);
     assert_eq!(body["status"], "ok");
     assert_eq!(body["rpc_healthy"], true);
     assert!(body["protocol_version"].is_null());
@@ -278,7 +236,7 @@ async fn health_endpoint_sets_rpc_healthy_false_when_get_health_fails() {
     })
     .await;
 
-    harness.rpc_state.reset_metrics();
+    harness.rpc_state.metrics.reset();
     let http_resp = harness
         .http
         .get(format!("{}/api/v1/health", harness.base_url()))
@@ -289,7 +247,7 @@ async fn health_endpoint_sets_rpc_healthy_false_when_get_health_fails() {
     assert_eq!(http_resp.status(), reqwest::StatusCode::OK);
     let body: Value = http_resp.json().await.expect("health json");
 
-    assert_eq!(harness.rpc_state.total_calls.load(Ordering::SeqCst), 3);
+    assert_eq!(harness.rpc_state.metrics.total_calls(), 3);
     assert_eq!(body["status"], "ok");
     assert_eq!(body["rpc_healthy"], false);
     assert_eq!(body["protocol_version"], 30);
@@ -309,7 +267,7 @@ async fn health_endpoint_preserves_partial_fields_when_relayer_status_fails() {
     })
     .await;
 
-    harness.rpc_state.reset_metrics();
+    harness.rpc_state.metrics.reset();
     let http_resp = harness
         .http
         .get(format!("{}/api/v1/health", harness.base_url()))
@@ -320,7 +278,7 @@ async fn health_endpoint_preserves_partial_fields_when_relayer_status_fails() {
     assert_eq!(http_resp.status(), reqwest::StatusCode::OK);
     let body: Value = http_resp.json().await.expect("health json");
 
-    assert_eq!(harness.rpc_state.total_calls.load(Ordering::SeqCst), 3);
+    assert_eq!(harness.rpc_state.metrics.total_calls(), 3);
     assert_eq!(body["status"], "ok");
     assert_eq!(body["rpc_healthy"], true);
     assert_eq!(body["protocol_version"], 30);

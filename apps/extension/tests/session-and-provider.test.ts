@@ -4,6 +4,8 @@ import { CONNECTED_SITES_KEY, SESSION_TOUCH_MIN_INTERVAL_MS } from "@/lib/extens
 import {
   createIndexedDbSessionKeyStore,
   isAllowedDappOrigin,
+  ML_DSA_65_SEED_LEN,
+  parseSigningSeed,
   SEALED_SESSION_ENVELOPE_VERSION,
   sealSessionPassphrase,
   type SealedSessionEnvelope,
@@ -578,6 +580,74 @@ describe("extension session seal and origin checks", () => {
     expect(isAllowedDappOrigin("file:///tmp/index.html")).toBeNull();
     expect(isAllowedDappOrigin("javascript:alert(1)")).toBeNull();
     expect(isAllowedDappOrigin(undefined)).toBeNull();
+  });
+
+  it("parses valid Uint8Array and integer array signing seeds and zeroizes inputs", () => {
+    const expected = new Uint8Array(ML_DSA_65_SEED_LEN).map((_, i) =>
+      i === 0 ? 0 : i === ML_DSA_65_SEED_LEN - 1 ? 255 : (i * 11 + 5) & 0xff,
+    );
+
+    const uint8Input = new Uint8Array(expected);
+    const parsedFromUint8 = parseSigningSeed(uint8Input);
+    expect(parsedFromUint8).toBeInstanceOf(Uint8Array);
+    expect(parsedFromUint8).not.toBe(uint8Input);
+    expect(parsedFromUint8).toEqual(expected);
+    expect(Array.from(uint8Input)).toEqual(new Array(ML_DSA_65_SEED_LEN).fill(0));
+    parsedFromUint8?.fill(0);
+
+    const arrayInput = Array.from(expected);
+    const parsedFromArray = parseSigningSeed(arrayInput);
+    expect(parsedFromArray).toBeInstanceOf(Uint8Array);
+    expect(parsedFromArray).toEqual(expected);
+    expect(arrayInput).toEqual(new Array(ML_DSA_65_SEED_LEN).fill(0));
+    parsedFromArray?.fill(0);
+  });
+
+  it("rejects wrong lengths, invalid byte values, and non-array inputs while zeroizing buffers", () => {
+    // Wrong lengths for Uint8Array and Array still zeroize the input buffer
+    for (const len of [0, ML_DSA_65_SEED_LEN - 1, ML_DSA_65_SEED_LEN + 1]) {
+      const badUint8 = new Uint8Array(len).fill(0x5a);
+      expect(parseSigningSeed(badUint8)).toBeNull();
+      expect(Array.from(badUint8)).toEqual(new Array(len).fill(0));
+
+      const badArray = new Array<number>(len).fill(0x5a);
+      expect(parseSigningSeed(badArray)).toBeNull();
+      expect(badArray).toEqual(new Array(len).fill(0));
+    }
+
+    // Invalid element values mid-array return null and still zeroize the entire input array
+    const invalidValues: unknown[] = [
+      -1,
+      256,
+      1.5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      "1",
+      null,
+      undefined,
+    ];
+    for (const badValue of invalidValues) {
+      const mixedArray: unknown[] = Array.from({ length: ML_DSA_65_SEED_LEN }, (_, i) => i + 1);
+      mixedArray[10] = badValue;
+      expect(parseSigningSeed(mixedArray)).toBeNull();
+      expect(mixedArray).toEqual(new Array(ML_DSA_65_SEED_LEN).fill(0));
+    }
+
+    // Non-array / non-Uint8Array inputs return null
+    for (const input of [
+      null,
+      undefined,
+      "",
+      "aa".repeat(ML_DSA_65_SEED_LEN),
+      42,
+      true,
+      {},
+      { length: ML_DSA_65_SEED_LEN },
+      new ArrayBuffer(ML_DSA_65_SEED_LEN),
+      new Uint16Array(ML_DSA_65_SEED_LEN),
+    ]) {
+      expect(parseSigningSeed(input)).toBeNull();
+    }
   });
 });
 

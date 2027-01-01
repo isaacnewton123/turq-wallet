@@ -46,6 +46,7 @@ pre-commit:
       glob:
         - ".github/release-governance.json"
         - "scripts/sync-release-governance.mjs"
+        - "scripts/verify-api-docs-parity.mjs"
         - "scripts/verify-bundle-guardrails.mjs"
         - "scripts/verify-ci-path-filters.mjs"
         - "scripts/verify-security-docs-parity.mjs"
@@ -74,6 +75,7 @@ pre-commit:
         - "apps/*/scripts/**/*.{js,mjs,cjs,ts,mts,cts}"
         - "apps/*/tests/*.{js,mjs,cjs,ts,mts,cts}"
         - "apps/*/tests/**/*.{js,mjs,cjs,ts,mts,cts}"
+        - "packages/*/src/**/__tests__/*.{ts,tsx}"
       run: node scripts/verify-ci-path-filters.mjs
     api-docs-parity:
       glob:

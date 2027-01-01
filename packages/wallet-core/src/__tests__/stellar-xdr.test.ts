@@ -23,6 +23,7 @@ import {
   inspectSorobanAuthPreimageXdr,
   inspectSorobanTransactionAuthXdr,
   inspectSorobanTransactionEnvelopeXdr,
+  resolveExpirationLedger,
   signAndEnforceEnvelope,
   simulateContractRead,
   simulateRawRpc,
@@ -1332,5 +1333,298 @@ describe("simulateContractRead", () => {
     expect(timeoutErr).toBeInstanceOf(FetchTimeoutError);
     expect(isTimeoutError(timeoutErr)).toBe(true);
     expect(isAbortError(timeoutErr)).toBe(false);
+  });
+});
+
+describe("Soroban transaction inspector shared envelope validation and network resolution parity", () => {
+  it("rejects empty, malformed base64, trailing bytes, non-V1 envelopes, multi-op, and non-invokeHostFunction XDR across both inspectors with caller-specific messages", () => {
+    const validTx = buildSampleSorobanTxXdr({});
+    const withTrailing = Buffer.concat([
+      Buffer.from(validTx, "base64"),
+      Buffer.from([1, 2, 3, 4]),
+    ]).toString("base64");
+
+    const account = new Account(RELAYER_G, "0");
+    const paymentOp = Operation.payment({
+      destination: RELAYER_G,
+      asset: Asset.native(),
+      amount: "1",
+    });
+    const nonSorobanTx = new TransactionBuilder(account, {
+      fee: "100",
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    })
+      .addOperation(paymentOp)
+      .setTimeout(0)
+      .build();
+    const nonSorobanTxXdr = nonSorobanTx.toXDR();
+
+    const feeBumpXdr = TransactionBuilder.buildFeeBumpTransaction(
+      RELAYER_G,
+      "200",
+      nonSorobanTx,
+      STELLAR_TESTNET_PASSPHRASE,
+    ).toXDR();
+
+    const multiOpTxXdr = new TransactionBuilder(account, {
+      fee: "100",
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    })
+      .addOperation(paymentOp)
+      .addOperation(paymentOp)
+      .setTimeout(0)
+      .build()
+      .toXDR();
+
+    const cases: Array<{
+      label: string;
+      input: string;
+      expectedAuthError: string;
+      expectedEnvelopeError: string;
+    }> = [
+      {
+        label: "empty input",
+        input: "",
+        expectedAuthError: "Invalid Soroban transaction XDR: Missing preimageXdr in request.",
+        expectedEnvelopeError: "Invalid Soroban transaction XDR: Missing unsignedXdr in request.",
+      },
+      {
+        label: "malformed base64",
+        input: "not!valid!base64",
+        expectedAuthError:
+          "Invalid Soroban transaction XDR: Malformed base64 encoding in preimageXdr.",
+        expectedEnvelopeError:
+          "Invalid Soroban transaction XDR: Malformed base64 encoding in unsignedXdr.",
+      },
+      {
+        label: "trailing bytes",
+        input: withTrailing,
+        expectedAuthError:
+          "Invalid Soroban transaction XDR: TransactionEnvelope: trailing 4 byte(s) after XDR value",
+        expectedEnvelopeError:
+          "Invalid Soroban transaction XDR: TransactionEnvelope: trailing 4 byte(s) after XDR value",
+      },
+      {
+        label: "non-V1 envelope",
+        input: feeBumpXdr,
+        expectedAuthError:
+          'Unsupported transaction envelope type "envelopeTypeTxFeeBump". Expected TransactionV1Envelope.',
+        expectedEnvelopeError:
+          'Unsupported TransactionEnvelope type "envelopeTypeTxFeeBump". Only TransactionV1Envelope is supported.',
+      },
+      {
+        label: "multi-operation transaction",
+        input: multiOpTxXdr,
+        expectedAuthError: "Expected a single-operation transaction, found 2 operations.",
+        expectedEnvelopeError:
+          "Unsupported transaction operation count (2). Expected exactly 1 invokeHostFunction operation.",
+      },
+      {
+        label: "non-invokeHostFunction operation",
+        input: nonSorobanTxXdr,
+        expectedAuthError: 'Unsupported operation type "payment". Expected InvokeHostFunction.',
+        expectedEnvelopeError:
+          'Unsupported operation type "payment". Only invokeHostFunction operations are supported.',
+      },
+    ];
+
+    for (const c of cases) {
+      const authRes = inspectSorobanTransactionAuthXdr(c.input);
+      const envRes = inspectSorobanTransactionEnvelopeXdr(c.input);
+      expect(authRes.ok, `auth inspector should reject ${c.label}`).toBe(false);
+      expect(envRes.ok, `envelope inspector should reject ${c.label}`).toBe(false);
+      if (!authRes.ok) {
+        expect(authRes.error).toBe(c.expectedAuthError);
+      }
+      if (!envRes.ok) {
+        expect(envRes.error).toBe(c.expectedEnvelopeError);
+      }
+    }
+  });
+
+  it("handles omitted, undefined, null, matching, and mismatched networkPassphrase identically across both inspectors", () => {
+    const txXdr = buildSampleSorobanTxXdr({
+      outerContractId: NATIVE_XLM_SAC_TESTNET,
+      outerMethod: "transfer",
+      outerArgs: [encodeTypedScVal("i128", "10000000")],
+    });
+
+    const defaultOptionVariants: Array<{
+      label: string;
+      authOptions?: {
+        walletCAddress?: string | null;
+        networkPassphrase?: string;
+        expectedNetworkPassphrase?: string;
+      };
+      envOptions?: {
+        walletCAddress?: string | null;
+        networkPassphrase?: string | null;
+        expectedNetworkPassphrase?: string;
+      };
+    }> = [
+      { label: "omitted options" },
+      {
+        label: "undefined networkPassphrase",
+        authOptions: { networkPassphrase: undefined },
+        envOptions: { networkPassphrase: undefined },
+      },
+      {
+        label: "null networkPassphrase",
+        authOptions: { networkPassphrase: null as unknown as string },
+        envOptions: { networkPassphrase: null },
+      },
+    ];
+
+    for (const variant of defaultOptionVariants) {
+      const authRes = inspectSorobanTransactionAuthXdr(txXdr, variant.authOptions);
+      const envRes = inspectSorobanTransactionEnvelopeXdr(txXdr, variant.envOptions);
+      expect(authRes.ok, `auth inspector (${variant.label})`).toBe(true);
+      expect(envRes.ok, `envelope inspector (${variant.label})`).toBe(true);
+      if (!authRes.ok || !envRes.ok) continue;
+
+      expect(authRes.data.networkIdHex).toBe(envRes.data.networkIdHex);
+      expect(authRes.data.networkName).toBe("Stellar Testnet");
+      expect(envRes.data.networkName).toBe("Stellar Testnet");
+      expect(authRes.data.expectedNetworkName).toBe("Stellar Testnet");
+      expect(envRes.data.expectedNetworkName).toBe("Stellar Testnet");
+      expect(authRes.data.networkMatchesExpected).toBe(true);
+      expect(envRes.data.networkMatchesExpected).toBe(true);
+      expect(envRes.data.networkPassphrase).toBe(STELLAR_TESTNET_PASSPHRASE);
+      expect(authRes.data.risks.hasNetworkWarning).toBe(false);
+      expect(envRes.data.risks.hasNetworkWarning).toBe(false);
+    }
+
+    for (const passphrase of [Networks.PUBLIC, "Custom Unrecognized Network ; 2026"]) {
+      const authRes = inspectSorobanTransactionAuthXdr(txXdr, {
+        walletCAddress: WALLET_C,
+        networkPassphrase: passphrase,
+      });
+      const envRes = inspectSorobanTransactionEnvelopeXdr(txXdr, {
+        walletCAddress: WALLET_C,
+        networkPassphrase: passphrase,
+      });
+      expect(authRes.ok).toBe(true);
+      expect(envRes.ok).toBe(true);
+      if (!authRes.ok || !envRes.ok) continue;
+
+      expect(authRes.data.networkIdHex).toBe(envRes.data.networkIdHex);
+      expect(authRes.data.networkName).toBe(envRes.data.networkName);
+      expect(authRes.data.expectedNetworkName).toBe(envRes.data.expectedNetworkName);
+      expect(authRes.data.networkMatchesExpected).toBe(false);
+      expect(envRes.data.networkMatchesExpected).toBe(false);
+      expect(authRes.data.risks.hasNetworkWarning).toBe(true);
+      expect(envRes.data.risks.hasNetworkWarning).toBe(true);
+    }
+  });
+});
+
+describe("resolveExpirationLedger", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("posts JSON-RPC getLatestLedger with an AbortSignal and returns sequence + 60", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            id: "ledger_hash",
+            protocolVersion: 30,
+            sequence: 123_456,
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    const controller = new AbortController();
+    const expiration = await resolveExpirationLedger("https://soroban-testnet.stellar.org", {
+      signal: controller.signal,
+    });
+
+    expect(expiration).toBe(123_516);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe("https://soroban-testnet.stellar.org");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "getLatestLedger",
+    });
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+    expect(init?.signal?.aborted).toBe(false);
+    controller.abort();
+    expect(init?.signal?.aborted).toBe(true);
+  });
+
+  it("falls back to 60_000 on timeout or RPC error responses", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementationOnce((_input, init) => {
+      return new Promise<Response>((_resolve, reject) => {
+        const onAbort = () => {
+          reject(init?.signal?.reason ?? new DOMException("Timed out", "TimeoutError"));
+        };
+        if (init?.signal?.aborted) {
+          onAbort();
+          return;
+        }
+        init?.signal?.addEventListener("abort", onAbort, { once: true });
+      });
+    });
+
+    const timedOut = await resolveExpirationLedger("https://soroban-testnet.stellar.org", {
+      timeoutMs: 15,
+    });
+    expect(timedOut).toBe(60_000);
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32000, message: "boom" } }),
+        {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        },
+      ),
+    );
+    const rpcErrFallback = await resolveExpirationLedger("https://soroban-testnet.stellar.org");
+    expect(rpcErrFallback).toBe(60_000);
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response("Service Unavailable", { status: 503 }),
+    );
+    const httpErrFallback = await resolveExpirationLedger("https://soroban-testnet.stellar.org");
+    expect(httpErrFallback).toBe(60_000);
+  });
+
+  it("re-throws AbortError when cancelled by caller signal", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementationOnce((_input, init) => {
+      return new Promise<Response>((_resolve, reject) => {
+        const onAbort = () => {
+          reject(init?.signal?.reason ?? new DOMException("Aborted", "AbortError"));
+        };
+        if (init?.signal?.aborted) {
+          onAbort();
+          return;
+        }
+        init?.signal?.addEventListener("abort", onAbort, { once: true });
+      });
+    });
+
+    const controller = new AbortController();
+    const pending = resolveExpirationLedger("https://soroban-testnet.stellar.org", {
+      signal: controller.signal,
+    });
+    controller.abort();
+
+    let caught: unknown;
+    try {
+      await pending;
+    } catch (err) {
+      caught = err;
+    }
+    expect(isAbortError(caught)).toBe(true);
+    expect(isTimeoutError(caught)).toBe(false);
   });
 });

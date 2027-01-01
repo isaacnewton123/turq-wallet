@@ -719,11 +719,17 @@ describe("WalletTourOverlay scroll/resize lifecycle guards", () => {
     expect(anchorBlock).toContain("anchor(right)");
     expect(anchorBlock).toContain("anchor(bottom)");
     expect(anchorBlock).toContain("anchor(left)");
+    expect(anchorBlock).toContain(
+      "dialog.turq-dialog.turq-tour-popover.turq-tour-popover-anchored",
+    );
     expect(anchorBlock).not.toContain(".turq-tour-popover-fallback-top");
 
     const fallbackBlock = css.slice(supportsNotStart);
     expect(fallbackBlock).toContain(".turq-tour-popover-fallback-top");
     expect(fallbackBlock).toContain(".turq-tour-popover-fallback-bottom");
+    expect(css).toContain("dialog.turq-dialog.turq-tour-popover::backdrop");
+    expect(css).toContain("dialog.turq-dialog.turq-tour-popover:modal::backdrop");
+    expect(css).toContain("background-color: transparent;");
   });
 
   it("re-measures and anchors the spotlight when pathname changes via PlatformAdapterProvider", async () => {

@@ -1,4 +1,4 @@
-import type { SessionSeedMetadata } from "@/lib/session-seal";
+import { parseSigningSeed, type SessionSeedMetadata } from "@/lib/session-seal";
 import type {
   ConnectedSiteRecord,
   OnboardingDraft,
@@ -22,37 +22,6 @@ export interface BackgroundSessionState {
   autoLockMinutes: number;
 }
 
-function decodeSeedResponse(raw: unknown): Uint8Array | null {
-  if (raw instanceof Uint8Array) {
-    try {
-      if (raw.byteLength !== 32) return null;
-      const out = new Uint8Array(32);
-      out.set(raw);
-      return out;
-    } finally {
-      raw.fill(0);
-    }
-  }
-  if (Array.isArray(raw)) {
-    try {
-      if (raw.length !== 32) return null;
-      const out = new Uint8Array(32);
-      for (let i = 0; i < 32; i++) {
-        const v = raw[i];
-        if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > 255) {
-          out.fill(0);
-          return null;
-        }
-        out[i] = v;
-      }
-      return out;
-    } finally {
-      raw.fill(0);
-    }
-  }
-  return null;
-}
-
 export async function getBackgroundSession(): Promise<BackgroundSessionState> {
   try {
     const res = (await browser.runtime.sendMessage({
@@ -66,7 +35,7 @@ export async function getBackgroundSession(): Promise<BackgroundSessionState> {
       autoLockMinutes?: number;
     };
     if (res?.ok) {
-      const signingSeed = decodeSeedResponse(res.signingSeed);
+      const signingSeed = parseSigningSeed(res.signingSeed);
       return {
         unlocked: Boolean(res.unlocked && (res.passphrase || signingSeed)),
         passphrase: res.passphrase ?? null,

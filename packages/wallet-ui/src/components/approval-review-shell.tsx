@@ -8,6 +8,7 @@ import {
 } from "@turq/wallet-core/stroops-format";
 import { CheckCircle2, ChevronDown, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useLiveAnnouncer } from "../context/live-announcer";
 import { useOptionalPlatformNavigation } from "../context/platform-adapter";
 import type { ApprovalKind, RiskFlag } from "../types";
 import { fluidButtonClassName } from "./fluid-button";
@@ -242,6 +243,12 @@ export interface ApprovalTerminalState {
   title?: string;
   subtitle?: string;
   message: string;
+  /**
+   * Whether `ApprovalReviewShell` should announce approved outcomes politely
+   * via `useLiveAnnouncer` (defaults to `true`). Set to `false` when the
+   * caller already announces approval via `announceNotice`.
+   */
+  announceApproval?: boolean;
   resultTestId?: string;
   signedOutput?: unknown;
   returnUrl?: string | null;
@@ -281,7 +288,13 @@ export interface ApprovalReviewShellProps {
   afterReview?: ReactNode;
 }
 
-function ApprovalTerminalFooter({ terminalState }: { terminalState: ApprovalTerminalState }) {
+function ApprovalTerminalFooter({
+  terminalState,
+  primaryActionRef,
+}: {
+  terminalState: ApprovalTerminalState;
+  primaryActionRef?: (el: HTMLElement | null) => void;
+}) {
   const navigation = useOptionalPlatformNavigation();
   const LinkComponent = navigation?.Link;
   const returnLabel = terminalState.returnLabel ?? "Return to app";
@@ -329,6 +342,7 @@ function ApprovalTerminalFooter({ terminalState }: { terminalState: ApprovalTerm
       >
         {renderBackLink(secondaryClass)}
         <a
+          ref={primaryActionRef}
           href={terminalState.returnUrl}
           data-testid="approval-terminal-return-link"
           className={primaryClass}
@@ -343,6 +357,7 @@ function ApprovalTerminalFooter({ terminalState }: { terminalState: ApprovalTerm
     return (
       <div data-testid="approval-terminal-footer">
         <a
+          ref={primaryActionRef}
           href={terminalState.returnUrl}
           data-testid="approval-terminal-return-link"
           className={primaryClass}
@@ -361,6 +376,7 @@ function ApprovalTerminalFooter({ terminalState }: { terminalState: ApprovalTerm
       >
         {renderBackLink(secondaryClass)}
         <button
+          ref={primaryActionRef}
           type="button"
           onClick={terminalState.onCloseWindow}
           data-testid="approval-terminal-close-btn"
@@ -376,6 +392,7 @@ function ApprovalTerminalFooter({ terminalState }: { terminalState: ApprovalTerm
     return (
       <div data-testid="approval-terminal-footer">
         <button
+          ref={primaryActionRef}
           type="button"
           onClick={terminalState.onCloseWindow}
           data-testid="approval-terminal-close-btn"
@@ -418,11 +435,34 @@ export function ApprovalReviewShell({
   afterReview,
 }: ApprovalReviewShellProps) {
   const [autoCloseCancelled, setAutoCloseCancelled] = useState(false);
+  const { announceLive } = useLiveAnnouncer();
   const onCloseWindowRef = useRef(terminalState?.onCloseWindow);
+  const primaryTerminalActionRef = useRef<HTMLElement | null>(null);
+  const setPrimaryTerminalAction = useCallback((el: HTMLElement | null) => {
+    primaryTerminalActionRef.current = el;
+  }, []);
+  const lastAnnouncedApprovalRef = useRef<string | null>(null);
 
   useEffect(() => {
     onCloseWindowRef.current = terminalState?.onCloseWindow;
   }, [terminalState?.onCloseWindow]);
+
+  const approvedAnnouncement =
+    terminalState?.outcome === "approved" && terminalState.announceApproval !== false
+      ? terminalState.message.trim() || null
+      : null;
+
+  useEffect(() => {
+    if (!approvedAnnouncement) {
+      lastAnnouncedApprovalRef.current = null;
+      return;
+    }
+    if (lastAnnouncedApprovalRef.current === approvedAnnouncement) {
+      return;
+    }
+    lastAnnouncedApprovalRef.current = approvedAnnouncement;
+    announceLive("polite", approvedAnnouncement);
+  }, [announceLive, approvedAnnouncement]);
 
   const autoCloseActive = Boolean(
     terminalState &&
@@ -468,7 +508,10 @@ export function ApprovalReviewShell({
   const shouldAutoOpenBundledActions = additionalActionsCount > 0 || hasBundledRiskWarning;
 
   const effectiveFooter = terminalState ? (
-    <ApprovalTerminalFooter terminalState={terminalState} />
+    <ApprovalTerminalFooter
+      terminalState={terminalState}
+      primaryActionRef={setPrimaryTerminalAction}
+    />
   ) : actions ? (
     <ReviewTwoButtonFooter
       cancelLabel={actions.cancelLabel}
@@ -818,22 +861,26 @@ export function ApprovalReviewShell({
         </div>
       )}
 
-      {terminalState && autoCloseActive && (
-        <div
-          data-testid="approval-autoclose-banner"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hairline bg-well px-3.5 py-2.5 text-xs text-muted"
-        >
-          <span>Closing window automatically…</span>
-          <button
-            type="button"
-            onClick={() => setAutoCloseCancelled(true)}
-            data-testid="approval-cancel-autoclose-btn"
-            className="rounded-full border border-hairline bg-card px-3 py-1 text-caption font-semibold text-ink transition-colors hover:bg-container-high"
-          >
-            Stay open
-          </button>
-        </div>
-      )}
+      <StatusMessage
+        politeness="polite"
+        data-testid="approval-autoclose-banner"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hairline bg-well px-3.5 py-2.5 text-xs text-muted"
+        restoreFocusTo={() => primaryTerminalActionRef.current}
+      >
+        {terminalState && autoCloseActive ? (
+          <>
+            <span>Closing window automatically…</span>
+            <button
+              type="button"
+              onClick={() => setAutoCloseCancelled(true)}
+              data-testid="approval-cancel-autoclose-btn"
+              className="rounded-full border border-hairline bg-card px-3 py-1 text-caption font-semibold text-ink transition-colors hover:bg-container-high"
+            >
+              Stay open
+            </button>
+          </>
+        ) : null}
+      </StatusMessage>
     </FullReviewScaffold>
   );
 }

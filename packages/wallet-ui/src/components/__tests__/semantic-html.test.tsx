@@ -11,13 +11,19 @@ import {
   AuditView,
   ExploreView,
   InspectableAddress,
+  KeyRotationModal,
   OnboardingStudio,
   PlatformAdapterProvider,
   PortfolioView,
+  ReceiveModal,
+  RecoveryPhraseModal,
+  ResetWalletModal,
   SendSignView,
   SettingsView,
   SorobanAuthReviewRows,
   SorobanTransactionReviewRows,
+  TokenDetailSheet,
+  WalletTour,
   type ApprovalRecord,
   type ClassicAuditReport,
   type ScopedTokenSummary,
@@ -109,7 +115,7 @@ describe("Semantic HTML and control regression checks", () => {
       allowed_recipients: [],
       allowed_contracts: [],
       created_at: "2026-01-01T00:00:00Z",
-      expires_at: "2027-01-01T00:00:00Z",
+      expires_at: "2099-01-01T00:00:00Z",
       revoked_at: null,
     };
 
@@ -324,7 +330,7 @@ describe("Semantic HTML and control regression checks", () => {
       allowed_recipients: [],
       allowed_contracts: [],
       created_at: "2026-01-01T00:00:00Z",
-      expires_at: "2027-01-01T00:00:00Z",
+      expires_at: "2099-01-01T00:00:00Z",
       revoked_at: null,
     }));
 
@@ -736,5 +742,167 @@ describe("Semantic HTML and control regression checks", () => {
       /translate="no"[\s\S]*?\{urlCode\}[\s\S]*?translate="no"[\s\S]*?\{session\.user_code\}/,
     );
     expect(typeof AgentPairView).toBe("function");
+  });
+
+  it("renders <h1> for all six modal dialog titles and sequential <h2> subheadings", async () => {
+    const token: ScopedTokenSummary = {
+      token_id: "tok-modal-1",
+      c_address: WALLET_C,
+      label: "Research Assistant",
+      scopes: ["read:balances"],
+      per_tx_limit_stroops: "50000000",
+      daily_limit_stroops: "200000000",
+      daily_spent_or_pending_stroops: "50000000",
+      allowed_recipients: [],
+      allowed_contracts: [],
+      created_at: "2026-01-01T00:00:00Z",
+      expires_at: "2027-01-01T00:00:00Z",
+      revoked_at: null,
+    };
+    const adapter = createMockPlatformAdapter({
+      services: {
+        cryptoWorker: {
+          generateMnemonic: vi.fn(
+            async () =>
+              "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+          ),
+        },
+        api: {
+          listTokens: vi.fn(async () => [token]),
+        },
+      },
+    });
+    const wallet = createWalletTestSlices({
+      ...DEFAULT_WALLET_OVERRIDES,
+      receiveModalOpen: true,
+    });
+    const xlmBalance = DEFAULT_WALLET_OVERRIDES.accountInfo!.balances[0]!;
+
+    function assertModalH1(expectedTitle: string, testId?: string): FakeElement {
+      const dialog = findElement(
+        dom.container,
+        (el) =>
+          el.tagName === "DIALOG" && (testId ? el.getAttribute("data-testid") === testId : true),
+      );
+      expect(dialog).not.toBeNull();
+      const labelledBy = dialog?.getAttribute("aria-labelledby");
+      expect(labelledBy).toBeTruthy();
+      const titleEl = findElement(dialog!, (el) => el.id === labelledBy);
+      expect(titleEl).not.toBeNull();
+      expect(titleEl?.tagName).toBe("H1");
+      expect(titleEl?.textContent.trim()).toBe(expectedTitle);
+      return dialog!;
+    }
+
+    // 1. ResetWalletModal
+    mount(<ResetWalletModal open={true} onClose={vi.fn()} onConfirm={vi.fn(async () => {})} />);
+    assertModalH1("Reset wallet on this device?", "reset-wallet-modal");
+
+    // 2. KeyRotationModal
+    mount(
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider value={wallet}>
+          <KeyRotationModal open={true} onClose={vi.fn()} />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    assertModalH1("Rotate signing key", "key-rotation-modal");
+
+    // 3. RecoveryPhraseModal
+    mount(
+      <RecoveryPhraseModal
+        mnemonic="abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art"
+        onClose={vi.fn()}
+        autoHideSeconds={0}
+      />,
+    );
+    assertModalH1("Your recovery phrase", "recovery-phrase-modal");
+
+    // 4. TokenDetailSheet (primary <h1> + sequential <h2> for recent activity)
+    mount(
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider value={wallet}>
+          <TokenDetailSheet token={xlmBalance} onClose={vi.fn()} />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+    const tokenDialog = assertModalH1("Stellar Lumens", "token-detail-sheet");
+    const activityHeading = findElement(
+      tokenDialog,
+      (el) => el.tagName === "H2" && el.textContent.trim() === "Recent XLM activity",
+    );
+    expect(activityHeading).not.toBeNull();
+    expect(findElement(tokenDialog, (el) => el.tagName === "H3")).toBeNull();
+
+    // 5. ReceiveModal
+    mount(
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider value={wallet}>
+          <ReceiveModal />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    assertModalH1("Receive tokens");
+
+    // 6. AgentsView assistant inspector modal
+    mount(
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider value={wallet}>
+          <AgentsView />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const manageBtn = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "manage-token-tok-modal-1",
+    );
+    expect(manageBtn).not.toBeNull();
+    await act(async () => {
+      manageBtn?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+    });
+    assertModalH1("Research Assistant", "assistant-inspector-dialog");
+  });
+
+  it("keeps <h2> for non-modal WalletTour dialog title", async () => {
+    const adapter = createMockPlatformAdapter();
+    const wallet = createWalletTestSlices({
+      ...DEFAULT_WALLET_OVERRIDES,
+      tourOpen: true,
+    });
+
+    mount(
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider value={wallet}>
+          <WalletTour />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const tourDialog = findElement(
+      dom.container,
+      (el) => el.tagName === "DIALOG" && el.getAttribute("data-testid") === "wallet-tour-card",
+    );
+    expect(tourDialog).not.toBeNull();
+    expect(tourDialog?.getAttribute("aria-labelledby")).toBe("wallet-tour-title");
+    const tourTitle = findElement(tourDialog!, (el) => el.id === "wallet-tour-title");
+    expect(tourTitle).not.toBeNull();
+    expect(tourTitle?.tagName).toBe("H2");
+    expect(findElement(tourDialog!, (el) => el.tagName === "H1")).toBeNull();
   });
 });

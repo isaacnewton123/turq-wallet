@@ -157,6 +157,8 @@ export interface DappEntry {
   methods: DappMethodSpec[];
 }
 
+export type TokenLifecycleStatus = "active" | "expired" | "revoked";
+
 export interface ScopedTokenSummary {
   token_id: string;
   c_address: string;
@@ -169,6 +171,7 @@ export interface ScopedTokenSummary {
   allowed_contracts: string[];
   expires_at: string;
   revoked_at: string | null;
+  status?: TokenLifecycleStatus;
   created_at: string;
 }
 

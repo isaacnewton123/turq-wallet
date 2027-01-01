@@ -145,24 +145,24 @@ describe("TurqConnectView turq:sign_transaction review & fail-closed checks", ()
 
     const postMessage = vi.fn();
     const closeSpy = vi.fn();
-    const { FakeEvent, setupFakeDom, serializeFakeNode } =
-      await import("@turq/wallet-ui/testing/dom-shim");
-    const dom = setupFakeDom();
-    const root = createRoot(dom.container as unknown as Element);
-
-    const prevOpener = (globalThis.window as { opener?: unknown }).opener;
-    const prevClose = (globalThis.window as { close?: unknown }).close;
-    Object.assign(globalThis.window, {
-      opener: { postMessage },
-      close: closeSpy,
-    });
+    const { FakeEvent, serializeFakeNode } = await import("@turq/wallet-ui/testing/dom-shim");
+    const { createFakeDomMount } = await import("@turq/wallet-ui/testing/mount-harness");
+    const env = createFakeDomMount(
+      { createRoot, act },
+      {
+        windowOverrides: {
+          opener: { postMessage },
+          close: closeSpy,
+        },
+      },
+    );
 
     try {
       await act(async () => {
-        root.render(<TurqConnectView defaultMode="connect" />);
+        env.root.render(<TurqConnectView defaultMode="connect" />);
       });
 
-      const rejectBtn = dom.container.findAll(
+      const rejectBtn = env.container.findAll(
         (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Reject",
       )[0];
       expect(rejectBtn).toBeTruthy();
@@ -181,16 +181,12 @@ describe("TurqConnectView turq:sign_transaction review & fail-closed checks", ()
       );
       expect(closeSpy).not.toHaveBeenCalled();
 
-      const html = dom.container.childNodes.map(serializeFakeNode).join("");
+      const html = env.container.childNodes.map(serializeFakeNode).join("");
       expect(html).toContain("turq-connect-rejected");
       expect(html).toContain("approval-terminal-close-btn");
       expect(html).toContain("approval-cancel-autoclose-btn");
     } finally {
-      await act(async () => {
-        root.unmount();
-      });
-      Object.assign(globalThis.window, { opener: prevOpener, close: prevClose });
-      dom.cleanup();
+      await env.cleanup();
     }
   });
 });

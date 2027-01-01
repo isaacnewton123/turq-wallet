@@ -28,10 +28,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use stellar_xdr::{
     AccountEntry, AccountEntryExt, AccountId, ContractDataDurability, ContractDataEntry,
-    ContractExecutable, ExtensionPoint, Hash, HostFunction, LedgerEntryData, LedgerKey, Limits,
-    OperationBody, PublicKey, ReadXdr, ScVal, SequenceNumber, SorobanAuthorizationEntry,
-    SorobanCredentials, SorobanTransactionData, String32, Thresholds, TransactionEnvelope, Uint256,
-    WriteXdr,
+    ContractExecutable, ExtensionPoint, Hash, HostFunction, InvokeContractArgs, LedgerEntryData,
+    LedgerKey, Limits, OperationBody, PublicKey, ReadXdr, ScVal, SequenceNumber,
+    SorobanAuthorizationEntry, SorobanCredentials, SorobanTransactionData, String32, Thresholds,
+    TransactionEnvelope, TransactionV1Envelope, Uint256, WriteXdr,
 };
 use tempfile::TempDir;
 use tokio::sync::{Barrier, Mutex, Notify};
@@ -186,6 +186,52 @@ impl InFlightGuard {
 impl Drop for InFlightGuard {
     fn drop(&mut self) {
         self.in_flight.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+#[derive(Debug)]
+pub struct RpcCallMetrics {
+    total_calls: AtomicUsize,
+    in_flight: Arc<AtomicUsize>,
+    max_in_flight: AtomicUsize,
+}
+
+impl Default for RpcCallMetrics {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl RpcCallMetrics {
+    pub fn new() -> Self {
+        Self {
+            total_calls: AtomicUsize::new(0),
+            in_flight: Arc::new(AtomicUsize::new(0)),
+            max_in_flight: AtomicUsize::new(0),
+        }
+    }
+
+    pub fn enter_call(&self) -> InFlightGuard {
+        self.total_calls.fetch_add(1, Ordering::SeqCst);
+        InFlightGuard::enter(Arc::clone(&self.in_flight), &self.max_in_flight)
+    }
+
+    pub fn total_calls(&self) -> usize {
+        self.total_calls.load(Ordering::SeqCst)
+    }
+
+    pub fn in_flight(&self) -> usize {
+        self.in_flight.load(Ordering::SeqCst)
+    }
+
+    pub fn max_in_flight(&self) -> usize {
+        self.max_in_flight.load(Ordering::SeqCst)
+    }
+
+    pub fn reset(&self) {
+        self.total_calls.store(0, Ordering::SeqCst);
+        self.in_flight.store(0, Ordering::SeqCst);
+        self.max_in_flight.store(0, Ordering::SeqCst);
     }
 }
 
@@ -770,9 +816,86 @@ pub fn encode_account_entry_xdr(
     entry.to_xdr_base64(Limits::none())
 }
 
+pub struct DecodedInvokeContract {
+    pub contract_address: String,
+    pub function_name: String,
+    pub invoke: InvokeContractArgs,
+}
+
+pub fn decode_v1_envelope_from_params(params: &Value) -> TransactionV1Envelope {
+    let tx_b64 = params
+        .get("transaction")
+        .and_then(Value::as_str)
+        .expect("transaction xdr");
+    let env =
+        TransactionEnvelope::from_xdr_base64(tx_b64, Limits::none()).expect("decode envelope");
+    let TransactionEnvelope::Tx(v1) = env else {
+        panic!("expected v1 envelope");
+    };
+    v1
+}
+
+pub fn decode_invoke_contract_from_params(params: &Value) -> DecodedInvokeContract {
+    let v1 = decode_v1_envelope_from_params(params);
+    let op = v1.tx.operations.first().expect("operation");
+    let OperationBody::InvokeHostFunction(ihf) = &op.body else {
+        panic!("expected InvokeHostFunction");
+    };
+    let HostFunction::InvokeContract(invoke) = &ihf.host_function else {
+        panic!("expected InvokeContract");
+    };
+    let contract_address =
+        sc_address_to_strkey(&invoke.contract_address).expect("contract address");
+    let function_name = String::from_utf8_lossy(invoke.function_name.0.as_slice()).into_owned();
+    DecodedInvokeContract {
+        contract_address,
+        function_name,
+        invoke: invoke.clone(),
+    }
+}
+
+pub fn get_ledger_account_entries_response<F>(
+    params: &Value,
+    latest_ledger: u32,
+    mut lookup_account: F,
+) -> Value
+where
+    F: FnMut(&str) -> Option<(i64, i64)>,
+{
+    let keys = params
+        .get("keys")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let mut entries = Vec::new();
+    for key_val in keys {
+        let Some(key_b64) = key_val.as_str() else {
+            continue;
+        };
+        if let Ok(LedgerKey::Account(acct_key)) =
+            LedgerKey::from_xdr_base64(key_b64, Limits::none())
+        {
+            let g_addr = account_id_to_g(&acct_key.account_id);
+            if let Some((balance, seq_num)) = lookup_account(&g_addr) {
+                let xdr = encode_account_entry_xdr(acct_key.account_id, balance, seq_num)
+                    .expect("entry xdr");
+                entries.push(json!({
+                    "key": key_b64,
+                    "xdr": xdr,
+                    "lastModifiedLedgerSeq": latest_ledger
+                }));
+            }
+        }
+    }
+    json!({
+        "entries": entries,
+        "latestLedger": latest_ledger
+    })
+}
+
 #[derive(Deserialize)]
-struct FriendbotQuery {
-    addr: String,
+pub struct FriendbotQuery {
+    pub addr: String,
 }
 
 async fn mock_friendbot_handler(

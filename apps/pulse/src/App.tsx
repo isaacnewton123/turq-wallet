@@ -32,7 +32,7 @@ import {
 import { isAbortError } from "@turq/wallet-core/fetch-with-timeout";
 import { createLatestRequestController } from "@turq/wallet-core/wallet-refresh";
 import { useTurqTheme } from "@turq/wallet-ui/theme-toggle";
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   DEFAULT_PULSE_CONTRACT_ID,
   DOCS_URL,
@@ -66,7 +66,6 @@ import {
 } from "./lib/turq-wallet-client";
 import { getBalanceDisplayMode, usePulseState } from "./lib/use-pulse-state";
 
-const EAGER_RECEIPT_ROW_COUNT = 8;
 const loadPulseChain = () => import("./lib/pulse-chain");
 
 export default function App() {
@@ -229,17 +228,25 @@ export default function App() {
 
   const pulseContractId = health?.pulseContractId || DEFAULT_PULSE_CONTRACT_ID;
 
-  const loadHealth = useCallback(async () => {
-    dispatch({ type: "HEALTH_LOAD_START" });
-    try {
-      const info = await fetchPulseHealth();
-      dispatch({ type: "HEALTH_LOAD_SUCCESS", health: info });
-      return info;
-    } catch (err) {
-      dispatch({ type: "HEALTH_LOAD_ERROR", error: formatHealthError(err) });
-      return null;
-    }
-  }, [dispatch]);
+  const loadHealth = useCallback(
+    async (options?: { signal?: AbortSignal }) => {
+      if (options?.signal?.aborted) return null;
+      dispatch({ type: "HEALTH_LOAD_START" });
+      try {
+        const info = await fetchPulseHealth(
+          options?.signal ? { signal: options.signal } : undefined,
+        );
+        if (options?.signal?.aborted) return null;
+        dispatch({ type: "HEALTH_LOAD_SUCCESS", health: info });
+        return info;
+      } catch (err) {
+        if (options?.signal?.aborted || isAbortError(err)) return null;
+        dispatch({ type: "HEALTH_LOAD_ERROR", error: formatHealthError(err) });
+        return null;
+      }
+    },
+    [dispatch],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -306,7 +313,7 @@ export default function App() {
       if (!targetAddr) return;
       const req = balanceController.start();
       try {
-        const activeHealth = infoOverride ?? health ?? (await loadHealth());
+        const activeHealth = infoOverride ?? health ?? (await loadHealth({ signal: req.signal }));
         if (!activeHealth || !req.isCurrent()) return;
         dispatch({ type: "BALANCE_LOAD_START" });
         const { fetchAllBalances } = await loadPulseChain();
@@ -1213,37 +1220,27 @@ export default function App() {
           <section className="surface-sheet space-y-3 p-5 sm:p-6">
             <h2 className="text-sm font-semibold text-ink">Confirmed transactions</h2>
             <ul className="list-none m-0 p-0 divide-y divide-hairline">
-              {receipts.map((item, idx) => {
-                const isDeferred = idx >= EAGER_RECEIPT_ROW_COUNT;
-                return (
-                  <li
-                    key={item.id}
-                    className={`flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs first:pt-0 last:pb-0${
-                      isDeferred ? " turq-deferred-row" : ""
-                    }`}
-                    style={
-                      isDeferred
-                        ? ({ "--turq-row-intrinsic-height": "44px" } as CSSProperties)
-                        : undefined
-                    }
+              {receipts.map((item) => (
+                <li
+                  key={item.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs first:pt-0 last:pb-0"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
+                    <span className="truncate font-medium text-ink">{item.label}</span>
+                  </div>
+                  <CompactTextLink
+                    href={item.explorerUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="shrink-0 gap-1 font-medium text-primary hover:underline"
                   >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
-                      <span className="truncate font-medium text-ink">{item.label}</span>
-                    </div>
-                    <CompactTextLink
-                      href={item.explorerUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="shrink-0 gap-1 font-medium text-primary hover:underline"
-                    >
-                      View on StellarExpert
-                      <span className="sr-only"> for {item.label}</span>{" "}
-                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                    </CompactTextLink>
-                  </li>
-                );
-              })}
+                    View on StellarExpert
+                    <span className="sr-only"> for {item.label}</span>{" "}
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </CompactTextLink>
+                </li>
+              ))}
             </ul>
           </section>
         )}
