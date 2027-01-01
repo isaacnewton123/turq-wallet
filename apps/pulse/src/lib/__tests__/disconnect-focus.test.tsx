@@ -1,13 +1,8 @@
 import { StrictMode, act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  FakeEvent,
-  findElement,
-  setupFakeDom,
-  type FakeDomEnv,
-} from "@turq/wallet-ui/testing/dom-shim";
+import { FakeEvent, findElement } from "@turq/wallet-ui/testing/dom-shim";
 import { DEFAULT_PULSE_CONTRACT_ID } from "../constants";
+import { createPulseDomMount, type PulseMountEnv } from "./pulse-mount-harness";
 
 const mockBuildSimulatedCallXdr = vi.fn(async () => "UNSIGNED_XDR");
 
@@ -26,18 +21,11 @@ vi.mock("../pulse-chain", () => ({
 import App from "../../App";
 
 describe("TurqPulse disconnect focus transition", () => {
-  let root: Root | null = null;
-  let dom: FakeDomEnv | null = null;
+  let env: PulseMountEnv | null = null;
 
   afterEach(async () => {
-    if (root) {
-      await act(async () => {
-        root?.unmount();
-      });
-      root = null;
-    }
-    dom?.cleanup();
-    dom = null;
+    await env?.cleanup();
+    env = null;
     vi.restoreAllMocks();
   });
 
@@ -63,21 +51,12 @@ describe("TurqPulse disconnect focus transition", () => {
       }),
     };
 
-    dom = setupFakeDom({
+    env = createPulseDomMount({
       windowOverrides: {
-        location: { origin: "https://pulse.turqwallet.xyz", hostname: "pulse.turqwallet.xyz" },
-        matchMedia: () => ({
-          matches: false,
-          addEventListener: vi.fn(),
-          removeEventListener: vi.fn(),
-        }),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        CSS: { supports: () => false },
         turq: mockTurqProvider,
       },
     });
-    const { container, doc } = dom;
+    const { container, doc } = env;
     const outsideBtn = doc.createElement("button");
     doc.body.appendChild(outsideBtn);
     outsideBtn.focus();
@@ -96,8 +75,7 @@ describe("TurqPulse disconnect focus transition", () => {
     );
 
     await act(async () => {
-      root = createRoot(container as unknown as HTMLElement);
-      root.render(
+      env!.root.render(
         <StrictMode>
           <App />
         </StrictMode>,
@@ -159,21 +137,12 @@ describe("TurqPulse disconnect focus transition", () => {
       }),
     };
 
-    dom = setupFakeDom({
+    env = createPulseDomMount({
       windowOverrides: {
-        location: { origin: "https://pulse.turqwallet.xyz", hostname: "pulse.turqwallet.xyz" },
-        matchMedia: () => ({
-          matches: false,
-          addEventListener: vi.fn(),
-          removeEventListener: vi.fn(),
-        }),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        CSS: { supports: () => false },
         turq: mockTurqProvider,
       },
     });
-    const { container, doc } = dom;
+    const { container, doc } = env;
 
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(
@@ -189,8 +158,7 @@ describe("TurqPulse disconnect focus transition", () => {
     );
 
     await act(async () => {
-      root = createRoot(container as unknown as HTMLElement);
-      root.render(
+      env!.root.render(
         <StrictMode>
           <App />
         </StrictMode>,
@@ -240,21 +208,12 @@ describe("TurqPulse disconnect focus transition", () => {
       off: vi.fn(),
     };
 
-    dom = setupFakeDom({
+    env = createPulseDomMount({
       windowOverrides: {
-        location: { origin: "https://pulse.turqwallet.xyz", hostname: "pulse.turqwallet.xyz" },
-        matchMedia: () => ({
-          matches: false,
-          addEventListener: vi.fn(),
-          removeEventListener: vi.fn(),
-        }),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        CSS: { supports: () => false },
         turq: mockTurqProvider,
       },
     });
-    const { container, doc } = dom;
+    const { container, doc } = env;
 
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(
@@ -270,8 +229,7 @@ describe("TurqPulse disconnect focus transition", () => {
     );
 
     await act(async () => {
-      root = createRoot(container as unknown as HTMLElement);
-      root.render(
+      env!.root.render(
         <StrictMode>
           <App />
         </StrictMode>,

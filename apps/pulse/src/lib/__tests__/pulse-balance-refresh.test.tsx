@@ -1,9 +1,8 @@
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { setupFakeDom, type FakeDomEnv } from "@turq/wallet-ui/testing/dom-shim";
 import { DEFAULT_PULSE_CONTRACT_ID } from "../constants";
 import type { PulseBalances } from "../pulse-chain";
+import { createPulseDomMount, type PulseMountEnv } from "./pulse-mount-harness";
 
 interface FetchBalancesCall {
   userCAddress: string;
@@ -31,22 +30,15 @@ vi.mock("../pulse-chain", () => ({
 import App from "../../App";
 
 describe("TurqPulse overlapping balance refresh cancellation", () => {
-  let root: Root | null = null;
-  let dom: FakeDomEnv | null = null;
+  let env: PulseMountEnv | null = null;
 
   beforeEach(() => {
     fetchBalanceCalls.length = 0;
   });
 
   afterEach(async () => {
-    if (root) {
-      await act(async () => {
-        root?.unmount();
-      });
-      root = null;
-    }
-    dom?.cleanup();
-    dom = null;
+    await env?.cleanup();
+    env = null;
     vi.restoreAllMocks();
   });
 
@@ -72,21 +64,12 @@ describe("TurqPulse overlapping balance refresh cancellation", () => {
       }),
     };
 
-    dom = setupFakeDom({
+    env = createPulseDomMount({
       windowOverrides: {
-        location: { origin: "https://pulse.turqwallet.xyz", hostname: "pulse.turqwallet.xyz" },
-        matchMedia: () => ({
-          matches: false,
-          addEventListener: vi.fn(),
-          removeEventListener: vi.fn(),
-        }),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        CSS: { supports: () => false },
         turq: mockTurq,
       },
     });
-    const { container } = dom;
+    const { container } = env;
 
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(
@@ -102,8 +85,7 @@ describe("TurqPulse overlapping balance refresh cancellation", () => {
     );
 
     await act(async () => {
-      root = createRoot(container as unknown as HTMLElement);
-      root.render(React.createElement(App));
+      env!.root.render(React.createElement(App));
     });
 
     await act(async () => {
