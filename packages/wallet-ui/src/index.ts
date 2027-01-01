@@ -341,6 +341,8 @@ export {
 
 export { NON_PROSE_INPUT_PROPS } from "./lib/non-prose-input";
 
+export { buildOnboardingSetupHref, validateSafeReturnTo } from "./lib/return-to";
+
 export {
   DEFAULT_POPOVER_GAP_PX,
   DEFAULT_POPOVER_VIEWPORT_PADDING_PX,

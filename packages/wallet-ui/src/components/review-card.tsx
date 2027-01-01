@@ -5,6 +5,7 @@ import { useId, useRef, useState, type ReactNode } from "react";
 import { useLiveAnnouncer } from "../context/live-announcer";
 import { usePlatformNavigation, usePlatformServices } from "../context/platform-adapter";
 import { useWalletActions } from "../context/wallet-context";
+import { buildOnboardingSetupHref } from "../lib/return-to";
 import { BrandLogo } from "./brand-logo";
 import { CopyButton } from "./copy-button";
 import { fluidButtonClassName } from "./fluid-button";
@@ -346,6 +347,7 @@ export function ReviewInlineGateCard({
   let gateCard: ReactNode = null;
 
   if (status === "no_vault") {
+    const setupHref = buildOnboardingSetupHref(navigation.fullPath);
     gateCard = (
       <ReviewCard
         title={embedded ? undefined : "Set up your wallet first"}
@@ -371,7 +373,7 @@ export function ReviewInlineGateCard({
           </button>
         ) : (
           <LinkComponent
-            href="/"
+            href={setupHref}
             className={fluidButtonClassName(
               "xl",
               "w-full gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90",
