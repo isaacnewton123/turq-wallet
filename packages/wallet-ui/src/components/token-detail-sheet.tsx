@@ -1,14 +1,20 @@
 "use client";
 
 import { ArrowDownLeft, ArrowUpRight, ExternalLink, Send, ShieldCheck, X } from "lucide-react";
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../context/platform-adapter";
-import { useWalletActions, useWalletData } from "../context/wallet-context";
+import {
+  INITIAL_RESOURCE_STATUS,
+  useWalletActions,
+  useWalletData,
+} from "../context/wallet-context";
 import type { ApprovalStatus, BalanceEntry } from "../types";
 import { AccessibleDialog } from "./accessible-dialog";
 import { CompactTextLink } from "./compact-target";
 import { CopyButton } from "./copy-button";
 import { fluidButtonClassName } from "./fluid-button";
+import { StatusBanner } from "./status-banner";
+import { StatusMessage } from "./status-message";
 import { TechDetails, TechDetailsList, TechDetailsRow } from "./tech-details";
 import { TestnetBadge } from "./testnet-badge";
 
@@ -73,8 +79,9 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
   const { services } = usePlatformServices();
   const LinkComponent = navigation.Link;
   const { stroops } = services;
-  const { activity } = useWalletData();
-  const { openReceiveModal } = useWalletActions();
+  const { activity, activityStatus = INITIAL_RESOURCE_STATUS } = useWalletData();
+  const { openReceiveModal, refreshWalletState } = useWalletActions();
+  const [refreshBusy, setRefreshBusy] = useState(false);
 
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const meta = stroops.friendlyAssetMeta(token.sac_address, token.asset);
@@ -83,6 +90,16 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
     () => activity.filter((item) => item.asset_sac === token.sac_address).slice(0, 5),
     [activity, token.sac_address],
   );
+
+  const handleRefresh = async () => {
+    if (refreshBusy) return;
+    setRefreshBusy(true);
+    try {
+      await refreshWalletState();
+    } finally {
+      setRefreshBusy(false);
+    }
+  };
 
   return (
     <AccessibleDialog
@@ -174,10 +191,39 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
 
         <div className="min-w-0 space-y-2 @sm/dialog:space-y-2.5">
           <h2 className="text-xs font-semibold text-muted">Recent {meta.symbol} activity</h2>
+          {activityStatus.error && (
+            <StatusBanner
+              tone="alert"
+              live={false}
+              data-testid="token-detail-activity-error"
+              className="flex flex-col gap-2.5 rounded-2xl border border-danger/35 bg-well p-3.5 text-xs text-danger @sm/dialog:flex-row @sm/dialog:items-center @sm/dialog:justify-between @sm/dialog:p-4"
+            >
+              <p className="min-w-0 leading-relaxed">{activityStatus.error}</p>
+              <button
+                type="button"
+                data-testid="token-detail-activity-retry-btn"
+                onClick={() => void handleRefresh()}
+                disabled={refreshBusy}
+                className={fluidButtonClassName(
+                  "md",
+                  "shrink-0 rounded-full bg-surface px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50",
+                )}
+              >
+                Retry
+              </button>
+            </StatusBanner>
+          )}
+          <StatusMessage className="rounded-2xl bg-well p-3.5 text-center text-xs text-muted @sm/dialog:p-4">
+            {tokenActivity.length === 0 && activityStatus.loading && !activityStatus.error
+              ? "Loading activity…"
+              : null}
+          </StatusMessage>
           {tokenActivity.length === 0 ? (
-            <div className="rounded-2xl bg-well p-3.5 text-center text-xs text-muted @sm/dialog:p-4">
-              No {meta.symbol} activity yet.
-            </div>
+            !activityStatus.loading && !activityStatus.error ? (
+              <div className="rounded-2xl bg-well p-3.5 text-center text-xs text-muted @sm/dialog:p-4">
+                No {meta.symbol} activity yet.
+              </div>
+            ) : null
           ) : (
             <ul
               role="list"
