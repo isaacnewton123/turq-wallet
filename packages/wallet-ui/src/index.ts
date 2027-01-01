@@ -66,6 +66,11 @@ export {
 export { AccessibleDialog, type AccessibleDialogProps } from "./components/accessible-dialog";
 export { AccountMenu } from "./components/account-menu";
 export {
+  ACTION_RETRY_BANNER_BASE_CLASS,
+  ActionRetryBanner,
+  type ActionRetryBannerProps,
+} from "./components/action-retry-banner";
+export {
   AddressPill,
   type AddressPillPanelPlacement,
   type AddressPillProps,
@@ -143,6 +148,10 @@ export {
   type FluidButtonResponsiveSize,
   type FluidButtonSize,
 } from "./components/fluid-button";
+export {
+  FocusRecoveryBoundary,
+  type FocusRecoveryBoundaryProps,
+} from "./components/focus-recovery-boundary";
 export {
   FullPauseApprovalView,
   FullReviewGateScaffold,

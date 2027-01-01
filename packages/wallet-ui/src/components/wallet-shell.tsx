@@ -162,6 +162,7 @@ function ShellStatusBanners() {
 
   return (
     <>
+      {/* focus-guardrail-allow: Unpause wallet opens FreezeModal (AccessibleDialog), which restores focus on close */}
       <StatusBanner
         tone="alert"
         className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-danger/30 bg-danger-container px-4 py-3 text-xs text-on-danger-container @md/wallet:flex-row @md/wallet:items-center @md/wallet:justify-between @md/wallet:gap-3 @md/wallet:px-5 @md/wallet:py-3.5"
