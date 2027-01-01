@@ -25,7 +25,15 @@ import { ExtensionRouterProvider, useExtensionRouter } from "@/context/router-co
 import type { PendingDappApproval } from "@/lib/extension-types";
 
 const mockGetPendingDappRequest = vi.fn<(reqId: string) => Promise<PendingDappApproval | null>>();
+const mockSignOffchainMessage = vi.fn();
 let suspendAuditView: Promise<void> | null = null;
+
+vi.mock("@/lib/crypto/worker-client", () => ({
+  cryptoWorker: {
+    signOffchainMessage: (...args: unknown[]) => mockSignOffchainMessage(...args),
+    signSorobanAuth: vi.fn(),
+  },
+}));
 
 vi.mock("@/lib/extension-bridge", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/extension-bridge")>();
@@ -841,6 +849,66 @@ describe("StatusMessage", () => {
       await Promise.resolve();
     });
 
+    expect(announceLive).toHaveBeenCalledTimes(1);
+    expect(announceLive).toHaveBeenCalledWith("polite", "Wallet connected.");
+    const approvedCard = env.container.findAll(
+      (el) => el.getAttribute("data-testid") === "approval-terminal-approved",
+    );
+    expect(approvedCard).toHaveLength(1);
+    expect(approvedCard[0]!.textContent).toContain("Wallet connected.");
+    expect(env.container.textContent).toContain("Wallet connected");
+    expect(env.container.textContent).not.toContain("Approved and signed");
+  });
+
+  it("keeps signing confirmation copy when ConfirmDappView approves a signing request", async () => {
+    vi.useFakeTimers();
+    mockSignOffchainMessage.mockReset();
+    mockSignOffchainMessage.mockResolvedValue({
+      signatureHex: "ab".repeat(32),
+      publicKeyHex: "cd".repeat(32),
+      messageHashHex: "ef".repeat(32),
+    });
+    const announceLive = vi.fn();
+    const adapter = createMockPlatformAdapter();
+    const initialRequest: PendingDappApproval = {
+      reqId: "req-sign-1",
+      origin: "https://pulse.turqwallet.xyz",
+      method: "turq:sign_message",
+      params: {
+        appName: "TurqPulse",
+        message: "Sign in to TurqPulse",
+      },
+      createdAt: "2026-01-01T00:00:00Z",
+      expiresAt: Date.now() + 60_000,
+    };
+
+    await act(async () => {
+      env.root.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={createMockWallet({ status: "unlocked", announceLive })}>
+            <ConfirmDappView initialRequest={initialRequest} />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+    });
+
+    const approveBtn = env.container.findAll(
+      (el) => el.getAttribute("data-testid") === "dapp-confirm-approve-btn",
+    )[0]!;
+    expect(approveBtn).toBeTruthy();
+    const reactPropsKey = Object.keys(approveBtn).find((key) => key.startsWith("__reactProps$"));
+    expect(reactPropsKey).toBeTruthy();
+    const onClick = (approveBtn as unknown as Record<string, { onClick: () => void }>)[
+      reactPropsKey!
+    ]!.onClick;
+
+    await act(async () => {
+      onClick();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockSignOffchainMessage).toHaveBeenCalledTimes(1);
     expect(announceLive).toHaveBeenCalledTimes(1);
     expect(announceLive).toHaveBeenCalledWith("polite", "Approved and signed.");
     const approvedCard = env.container.findAll(

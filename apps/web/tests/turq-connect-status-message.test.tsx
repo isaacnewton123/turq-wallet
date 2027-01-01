@@ -6,7 +6,16 @@ import { LiveAnnouncerContext } from "@turq/wallet-ui/context/live-announcer";
 import { TurqConnectView } from "@/components/views/turq-connect-view";
 
 let mockedSearchParams = new URLSearchParams();
+let lastScaffoldProps: { title?: string; subtitle?: string } | null = null;
 const mockAnnounceNotice = vi.hoisted(() => vi.fn());
+const mockSignOffchainMessage = vi.hoisted(() => vi.fn());
+
+vi.mock("@/lib/crypto/worker-client", () => ({
+  cryptoWorker: {
+    signOffchainMessage: (...args: unknown[]) => mockSignOffchainMessage(...args),
+    signSorobanAuth: vi.fn(),
+  },
+}));
 
 vi.mock("next/navigation", () => ({
   useSearchParams: () => mockedSearchParams,
@@ -19,7 +28,15 @@ vi.mock("@turq/wallet-ui/full-approval-screen", async (importOriginal) => {
   ]);
   return {
     ...actual,
-    FullReviewScaffold: MockFullReviewScaffold,
+    FullReviewScaffold: (
+      props: Parameters<typeof MockFullReviewScaffold>[0] & {
+        title?: string;
+        subtitle?: string;
+      },
+    ) => {
+      lastScaffoldProps = { title: props.title, subtitle: props.subtitle };
+      return MockFullReviewScaffold(props);
+    },
   };
 });
 
@@ -40,7 +57,14 @@ describe("TurqConnectView persistent StatusMessage", () => {
   let env: FakeDomMountEnv<Root> | null = null;
 
   beforeEach(() => {
+    lastScaffoldProps = null;
     mockAnnounceNotice.mockReset();
+    mockSignOffchainMessage.mockReset();
+    mockSignOffchainMessage.mockResolvedValue({
+      signatureHex: "ab".repeat(32),
+      publicKeyHex: "cd".repeat(32),
+      messageHashHex: "ef".repeat(32),
+    });
     const requestPayload = Buffer.from(
       JSON.stringify({
         method: "turq:sign_message",
@@ -194,10 +218,52 @@ describe("TurqConnectView persistent StatusMessage", () => {
     });
 
     expect(mockAnnounceNotice).toHaveBeenCalledTimes(1);
+    expect(mockAnnounceNotice).toHaveBeenCalledWith("success", "Wallet connected.");
+    expect(announceLive).not.toHaveBeenCalled();
+    const resultCards = env!.container.findAll(
+      (el) => el.getAttribute("data-testid") === "turq-connect-result",
+    );
+    expect(resultCards).toHaveLength(1);
+    expect(resultCards[0]!.textContent).toContain("Wallet Connected");
+    expect(lastScaffoldProps?.title).toBe("Wallet Connected");
+    expect(lastScaffoldProps?.subtitle).toBe("Your wallet is now connected to the app.");
+    expect(env!.container.textContent).not.toContain("Approved & Signed");
+  });
+
+  it("keeps signing confirmation copy when approving a turq:sign_message request", async () => {
+    const announceLive = vi.fn();
+
+    await act(async () => {
+      env!.root.render(
+        <LiveAnnouncerContext value={{ announceLive }}>
+          <TurqConnectView defaultMode="sign" />
+        </LiveAnnouncerContext>,
+      );
+    });
+
+    const approveBtn = env!.container.findAll(
+      (el) => el.getAttribute("data-testid") === "turq-connect-approve-btn",
+    )[0]!;
+    expect(approveBtn).toBeTruthy();
+
+    const reactPropsKey = Object.keys(approveBtn).find((key) => key.startsWith("__reactProps$"));
+    expect(reactPropsKey).toBeTruthy();
+    const onClick = (approveBtn as unknown as Record<string, { onClick: () => void }>)[
+      reactPropsKey!
+    ]!.onClick;
+
+    await act(async () => {
+      onClick();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockSignOffchainMessage).toHaveBeenCalledTimes(1);
+    expect(mockAnnounceNotice).toHaveBeenCalledTimes(1);
     expect(mockAnnounceNotice).toHaveBeenCalledWith("success", "Request approved and signed.");
     expect(announceLive).not.toHaveBeenCalled();
-    expect(
-      env!.container.findAll((el) => el.getAttribute("data-testid") === "turq-connect-result"),
-    ).toHaveLength(1);
+    expect(env!.container.textContent).toContain("Approved & Signed");
+    expect(lastScaffoldProps?.title).toBe("Approved & Signed");
+    expect(lastScaffoldProps?.subtitle).toBe("Your request has been approved and signed.");
   });
 });

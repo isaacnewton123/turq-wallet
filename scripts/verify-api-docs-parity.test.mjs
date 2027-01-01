@@ -249,6 +249,67 @@ describe("verify-api-docs-parity", () => {
     );
   });
 
+  it("fails on public RPC and health cache env default drift in .env.example", (t) => {
+    const fixtureRoot = createFixtureRepo(t);
+    mutateFile(fixtureRoot, ".env.example", (src) =>
+      src
+        .replace("TURQ_PUBLIC_RPC_IP_HOURLY_LIMIT=300", "TURQ_PUBLIC_RPC_IP_HOURLY_LIMIT=123")
+        .replace("TURQ_HEALTH_CACHE_TTL_SECS=5\n", ""),
+    );
+
+    const { errors } = verifyApiDocsParity(fixtureRoot);
+    assert.ok(
+      errors.some(
+        (err) =>
+          err.includes("[.env.example]") &&
+          err.includes("TURQ_PUBLIC_RPC_IP_HOURLY_LIMIT") &&
+          err.includes('"123"') &&
+          err.includes('"300"'),
+      ),
+    );
+    assert.ok(
+      errors.some(
+        (err) =>
+          err.includes("[.env.example]") && err.includes("Missing TURQ_HEALTH_CACHE_TTL_SECS=5"),
+      ),
+    );
+  });
+
+  it("fails on admin auth OpenAPI 429 and check_admin_auth drift", (t) => {
+    const fixtureRoot = createFixtureRepo(t);
+    mutateFile(fixtureRoot, "mintlify/openapi.yaml", (src) => {
+      const sponsorBlock = extractYamlBlock(src, 2, "/api/v1/tx/sponsor");
+      assert.ok(sponsorBlock, "Expected /api/v1/tx/sponsor block in openapi.yaml");
+      const mutatedBlock = sponsorBlock
+        .replace(
+          '"429":\n          $ref: "#/components/responses/TooManyRequests"',
+          '"429":\n          description: Removed admin 429 ref',
+        )
+        .replace("check_admin_auth", "removed_admin_guard");
+      assert.notEqual(
+        mutatedBlock,
+        sponsorBlock,
+        "Expected 429 ref and check_admin_auth replacement in /api/v1/tx/sponsor",
+      );
+      return src.replace(sponsorBlock, mutatedBlock);
+    });
+
+    const { errors } = verifyApiDocsParity(fixtureRoot);
+    assert.ok(
+      errors.some(
+        (err) =>
+          err.includes("sponsorTx (POST /api/v1/tx/sponsor)") &&
+          err.includes("#/components/responses/TooManyRequests"),
+      ),
+    );
+    assert.ok(
+      errors.some(
+        (err) =>
+          err.includes("sponsorTx (POST /api/v1/tx/sponsor)") && err.includes("check_admin_auth"),
+      ),
+    );
+  });
+
   it("exits 0 on live repo and exit code 1 on a mutated fixture via --repo-root", (t) => {
     const stdout = execFileSync(process.execPath, [SCRIPT_PATH], { encoding: "utf8" });
     assert.match(stdout, /API docs \/ OpenAPI parity check passed/);

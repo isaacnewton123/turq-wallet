@@ -327,6 +327,62 @@ describe("DappApprovalReview", () => {
     expect(html).toContain("Sign in to TurqPulse");
     expect(html).toContain("https://pulse.turqwallet.xyz");
   });
+
+  it("renders Connecting… when busy for turq:connect and Signing… when busy for signing methods", () => {
+    const adapter = createMockPlatformAdapter({
+      navigation: { pathname: "/confirm", fullPath: "/confirm" },
+      surface: { surface: "popup", isCompact: true },
+    });
+
+    const connectHtml = renderToStaticMarkup(
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider actions={{ announceNotice: () => {} }}>
+          <DappApprovalReview
+            request={{
+              method: "turq:connect",
+              appName: "TurqPulse",
+            }}
+            requestingOrigin="https://pulse.turqwallet.xyz"
+            walletCAddress={TEST_WALLET_C}
+            busy={true}
+            onApprove={() => {}}
+            onReject={() => {}}
+            approveTestId="connect-approve-btn"
+            originTestId="connect-origin"
+          />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+
+    expect(connectHtml).toContain("Connecting…");
+    expect(connectHtml).not.toContain("Signing…");
+
+    for (const request of [
+      { method: "turq:sign_message" as const, appName: "TurqPulse", message: "Hello" },
+      { method: "turq:sign_auth_entry" as const, appName: "TurqPulse", preimageXdr: "AAAA" },
+      { method: "turq:sign_transaction" as const, appName: "TurqPulse", unsignedXdr: "AAAA" },
+    ]) {
+      const signHtml = renderToStaticMarkup(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider actions={{ announceNotice: () => {} }}>
+            <DappApprovalReview
+              request={request}
+              requestingOrigin="https://pulse.turqwallet.xyz"
+              walletCAddress={TEST_WALLET_C}
+              busy={true}
+              onApprove={() => {}}
+              onReject={() => {}}
+              approveTestId="sign-approve-btn"
+              originTestId="sign-origin"
+            />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+
+      expect(signHtml).toContain("Signing…");
+      expect(signHtml).not.toContain("Connecting…");
+    }
+  });
 });
 
 function createDeferred<T>() {
@@ -727,12 +783,17 @@ describe("Plain-language review copy and locked-state deduplication", () => {
         { method, appName: "TurqPulse" },
         "https://pulse.turqwallet.xyz",
       );
-      const combined = `${copy.title} ${copy.subtitle} ${copy.confirmLabel}`;
+      const combined = `${copy.title} ${copy.subtitle} ${copy.confirmLabel} ${copy.busyConfirmLabel}`;
       expect(combined).not.toContain("ML-DSA-65");
       expect(combined).not.toContain("Smart Account");
       expect(combined).not.toContain("off-chain");
       expect(copy.title).toContain("TurqPulse");
+      expect(copy.busyConfirmLabel).toBe(method === "turq:connect" ? "Connecting…" : "Signing…");
     }
+
+    expect(getDappReviewCopy(null, "https://pulse.turqwallet.xyz").busyConfirmLabel).toBe(
+      "Connecting…",
+    );
 
     for (const method of methods) {
       const copyWithoutAppName = getDappReviewCopy({ method }, "https://pulse.turqwallet.xyz");

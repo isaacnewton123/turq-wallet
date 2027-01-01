@@ -882,16 +882,31 @@ describe("Semantic HTML and control regression checks", () => {
     expect(countdown?.getAttribute("aria-live")).toBeNull();
   });
 
-  it('enforces role="list" on every list-none <ul>/<ol> outside <nav> across packages/wallet-ui/src and apps/pulse/src', () => {
+  it('enforces role="list" on every Preflight-reset <ul>/<ol> outside <nav> across all workspace frontend roots', () => {
     const repoRoot = resolve(currentDir, "../../../../..");
-    const scanRoots = ["packages/wallet-ui/src", "apps/pulse/src"] as const;
+    const scanRoots = [
+      "packages/wallet-ui/src",
+      "apps/web/src",
+      "apps/extension",
+      "apps/pulse/src",
+    ] as const;
     const sourcePattern = /\.(?:ts|tsx)$/;
     const testPattern = /\.(?:test|spec|e2e)\.(?:ts|tsx)$/;
+    const ignoredDirs = new Set([
+      "__tests__",
+      "tests",
+      "node_modules",
+      ".next",
+      ".output",
+      ".wxt",
+      "dist",
+    ]);
+    const listMarkerPattern = /\blist-(?:disc|decimal)\b/;
 
     const collectFiles = (dir: string, out: string[]): void => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         if (entry.isDirectory()) {
-          if (entry.name !== "__tests__" && entry.name !== "node_modules") {
+          if (!ignoredDirs.has(entry.name)) {
             collectFiles(path.join(dir, entry.name), out);
           }
           continue;
@@ -902,11 +917,11 @@ describe("Semantic HTML and control regression checks", () => {
       }
     };
 
-    const scanListNoneRoles = (
+    const scanPreflightListRoles = (
       sourceText: string,
       fileLabel: string,
     ): {
-      totalListNoneOutsideNav: number;
+      totalPreflightListsOutsideNav: number;
       violations: Array<{ file: string; line: number; tag: string }>;
     } => {
       const sf = ts.createSourceFile(
@@ -917,21 +932,21 @@ describe("Semantic HTML and control regression checks", () => {
         ts.ScriptKind.TSX,
       );
 
-      // Map identifier names and object property names to whether their initializer contains `list-none`.
-      const identHasListNone = new Set<string>();
-      const propHasListNone = new Set<string>();
+      // Map identifier names and object property names to whether their initializer declares an explicit marker class (`list-disc` or `list-decimal`).
+      const identHasListMarker = new Set<string>();
+      const propHasListMarker = new Set<string>();
 
-      const nodeContainsListNone = (node: ts.Node, depth = 0): boolean => {
+      const nodeContainsListMarker = (node: ts.Node, depth = 0): boolean => {
         if (depth > 4) return false;
         if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-          return /\blist-none\b/.test(node.text);
+          return listMarkerPattern.test(node.text);
         }
         if (ts.isTemplateExpression(node)) {
-          if (/\blist-none\b/.test(node.head.text)) return true;
+          if (listMarkerPattern.test(node.head.text)) return true;
           for (const span of node.templateSpans) {
             if (
-              /\blist-none\b/.test(span.literal.text) ||
-              nodeContainsListNone(span.expression, depth + 1)
+              listMarkerPattern.test(span.literal.text) ||
+              nodeContainsListMarker(span.expression, depth + 1)
             ) {
               return true;
             }
@@ -939,14 +954,14 @@ describe("Semantic HTML and control regression checks", () => {
           return false;
         }
         if (ts.isIdentifier(node)) {
-          return identHasListNone.has(node.text);
+          return identHasListMarker.has(node.text);
         }
         if (ts.isPropertyAccessExpression(node)) {
-          return propHasListNone.has(node.name.text);
+          return propHasListMarker.has(node.name.text);
         }
         let found = false;
         ts.forEachChild(node, (child) => {
-          if (!found && nodeContainsListNone(child, depth + 1)) {
+          if (!found && nodeContainsListMarker(child, depth + 1)) {
             found = true;
           }
         });
@@ -955,13 +970,13 @@ describe("Semantic HTML and control regression checks", () => {
 
       const collectBindings = (node: ts.Node): void => {
         if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-          if (nodeContainsListNone(node.initializer)) {
-            identHasListNone.add(node.name.text);
+          if (nodeContainsListMarker(node.initializer)) {
+            identHasListMarker.add(node.name.text);
           }
         }
         if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name)) {
-          if (nodeContainsListNone(node.initializer)) {
-            propHasListNone.add(node.name.text);
+          if (nodeContainsListMarker(node.initializer)) {
+            propHasListMarker.add(node.name.text);
           }
         }
         ts.forEachChild(node, collectBindings);
@@ -996,13 +1011,13 @@ describe("Semantic HTML and control regression checks", () => {
         return false;
       };
 
-      const hasListNoneClass = (opening: ts.JsxOpeningLikeElement): boolean => {
+      const hasListMarkerClass = (opening: ts.JsxOpeningLikeElement): boolean => {
         const attr = getAttr(opening, "className");
         if (!attr?.initializer) return false;
-        return nodeContainsListNone(attr.initializer);
+        return nodeContainsListMarker(attr.initializer);
       };
 
-      let totalListNoneOutsideNav = 0;
+      let totalPreflightListsOutsideNav = 0;
       const violations: Array<{ file: string; line: number; tag: string }> = [];
 
       const visit = (node: ts.Node, insideNav: boolean): void => {
@@ -1017,9 +1032,9 @@ describe("Semantic HTML and control regression checks", () => {
           if (
             !insideNav &&
             (tag === "ul" || tag === "ol") &&
-            hasListNoneClass(node.openingElement)
+            !hasListMarkerClass(node.openingElement)
           ) {
-            totalListNoneOutsideNav += 1;
+            totalPreflightListsOutsideNav += 1;
             if (!hasRoleList(node.openingElement)) {
               const { line } = sf.getLineAndCharacterOfPosition(node.openingElement.getStart(sf));
               violations.push({ file: fileLabel, line: line + 1, tag });
@@ -1027,8 +1042,8 @@ describe("Semantic HTML and control regression checks", () => {
           }
         } else if (ts.isJsxSelfClosingElement(node)) {
           const tag = ts.isIdentifier(node.tagName) ? node.tagName.text : "";
-          if (!insideNav && (tag === "ul" || tag === "ol") && hasListNoneClass(node)) {
-            totalListNoneOutsideNav += 1;
+          if (!insideNav && (tag === "ul" || tag === "ol") && !hasListMarkerClass(node)) {
+            totalPreflightListsOutsideNav += 1;
             if (!hasRoleList(node)) {
               const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
               violations.push({ file: fileLabel, line: line + 1, tag });
@@ -1039,28 +1054,61 @@ describe("Semantic HTML and control regression checks", () => {
       };
 
       visit(sf, false);
-      return { totalListNoneOutsideNav, violations };
+      return { totalPreflightListsOutsideNav, violations };
     };
 
-    // Self-check: verify the static guard catches missing role="list" and skips <nav> lists.
+    // Self-check: verify the static guard catches Preflight-reset lists missing role="list"
+    // while allowing explicit marker classes, role="list", and <nav> lists.
     expect(
-      scanListNoneRoles('<ul className="list-none m-0 p-0"><li /></ul>', "synthetic-bad.tsx")
+      scanPreflightListRoles('<ul className="space-y-2"><li /></ul>', "synthetic-preflight-bad.tsx")
         .violations,
     ).toHaveLength(1);
     expect(
-      scanListNoneRoles(
+      scanPreflightListRoles("<ol><li /></ol>", "synthetic-bare-ol-bad.tsx").violations,
+    ).toHaveLength(1);
+    expect(
+      scanPreflightListRoles('<ul className="list-none m-0 p-0"><li /></ul>', "synthetic-bad.tsx")
+        .violations,
+    ).toHaveLength(1);
+    expect(
+      scanPreflightListRoles(
         'const GRID = "m-0 grid list-none p-0"; export const X = () => <ol className={GRID}><li /></ol>;',
         "synthetic-const-bad.tsx",
       ).violations,
     ).toHaveLength(1);
     expect(
-      scanListNoneRoles(
+      scanPreflightListRoles('<ul className="list-disc"><li /></ul>', "synthetic-disc-good.tsx")
+        .violations,
+    ).toHaveLength(0);
+    expect(
+      scanPreflightListRoles(
+        '<ol className="list-decimal pl-4"><li /></ol>',
+        "synthetic-decimal-good.tsx",
+      ).violations,
+    ).toHaveLength(0);
+    expect(
+      scanPreflightListRoles(
+        'const MARKER = "list-disc pl-4"; export const X = () => <ul className={MARKER}><li /></ul>;',
+        "synthetic-const-marker-good.tsx",
+      ).violations,
+    ).toHaveLength(0);
+    expect(
+      scanPreflightListRoles(
+        '<ul role="list" className="space-y-2"><li /></ul>',
+        "synthetic-preflight-good.tsx",
+      ).violations,
+    ).toHaveLength(0);
+    expect(
+      scanPreflightListRoles(
         '<ul role="list" className="list-none m-0 p-0"><li /></ul>',
         "synthetic-good.tsx",
       ).violations,
     ).toHaveLength(0);
     expect(
-      scanListNoneRoles(
+      scanPreflightListRoles("<nav><ul><li /></ul></nav>", "synthetic-nav-bare.tsx").violations,
+    ).toHaveLength(0);
+    expect(
+      scanPreflightListRoles(
         '<nav aria-label="Primary"><ul className="list-none m-0 p-0"><li /></ul></nav>',
         "synthetic-nav.tsx",
       ).violations,
@@ -1071,16 +1119,16 @@ describe("Semantic HTML and control regression checks", () => {
       collectFiles(resolve(repoRoot, root), files);
     }
 
-    let totalListNone = 0;
+    let totalPreflightLists = 0;
     const allViolations: Array<{ file: string; line: number; tag: string }> = [];
     for (const absFile of files) {
       const relFile = path.relative(repoRoot, absFile);
-      const result = scanListNoneRoles(readFileSync(absFile, "utf8"), relFile);
-      totalListNone += result.totalListNoneOutsideNav;
+      const result = scanPreflightListRoles(readFileSync(absFile, "utf8"), relFile);
+      totalPreflightLists += result.totalPreflightListsOutsideNav;
       allViolations.push(...result.violations);
     }
 
-    expect(totalListNone).toBeGreaterThanOrEqual(15);
+    expect(totalPreflightLists).toBeGreaterThanOrEqual(21);
     expect(allViolations).toEqual([]);
   });
 
@@ -1217,7 +1265,7 @@ describe("Semantic HTML and control regression checks", () => {
     assertModalH1("Research Assistant", "assistant-inspector-dialog");
   });
 
-  it("keeps <h2> for non-modal WalletTour dialog title", async () => {
+  it("renders <h1> for modal WalletTour dialog title", async () => {
     const adapter = createMockPlatformAdapter();
     const wallet = createWalletTestSlices({
       ...DEFAULT_WALLET_OVERRIDES,
@@ -1243,7 +1291,7 @@ describe("Semantic HTML and control regression checks", () => {
     expect(tourDialog?.getAttribute("aria-labelledby")).toBe("wallet-tour-title");
     const tourTitle = findElement(tourDialog!, (el) => el.id === "wallet-tour-title");
     expect(tourTitle).not.toBeNull();
-    expect(tourTitle?.tagName).toBe("H2");
-    expect(findElement(tourDialog!, (el) => el.tagName === "H1")).toBeNull();
+    expect(tourTitle?.tagName).toBe("H1");
+    expect(findElement(tourDialog!, (el) => el.tagName === "H2")).toBeNull();
   });
 });

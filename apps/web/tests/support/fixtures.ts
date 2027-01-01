@@ -81,7 +81,7 @@ export async function createWallet(
 }
 
 export async function navigatePrimary(screen: Screen, label: PrimaryNavLabel): Promise<void> {
-  await screen.getByRole("navigation", "Primary wallet navigation").getByRole("link", label).tap();
+  await screen.getByRole("navigation", "Primary wallet").getByRole("link", label).tap();
 }
 
 export async function openAccountMenu(screen: Screen): Promise<void> {

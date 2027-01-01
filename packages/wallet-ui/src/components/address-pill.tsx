@@ -66,7 +66,7 @@ export function AddressPill({
 
   const visibleLabel = services.stroops.formatAddressPillLabel(address);
   const actionText = services.stroops.formatAddressPillActionText(labelPrefix);
-  const disclosureLabel = expanded ? `Hide full ${labelPrefix}` : `Show full ${labelPrefix}`;
+  const disclosureLabel = `Full ${labelPrefix}`;
   const hasHiddenClass = /\bhidden\b/.test(className);
   const displayBaseClass = hasHiddenClass ? "" : "inline-flex";
   const containerLayoutClass = isPopover
