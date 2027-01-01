@@ -8,6 +8,7 @@ import {
 } from "@turq/wallet-core/stroops-format";
 import { CheckCircle2, ChevronDown, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useLiveAnnouncer } from "../context/live-announcer";
 import { useOptionalPlatformNavigation } from "../context/platform-adapter";
 import type { ApprovalKind, RiskFlag } from "../types";
 import { fluidButtonClassName } from "./fluid-button";
@@ -262,6 +263,12 @@ export interface ApprovalTerminalState {
   title?: string;
   subtitle?: string;
   message: string;
+  /**
+   * Whether `ApprovalReviewShell` should announce approved outcomes politely
+   * via `useLiveAnnouncer` (defaults to `true`). Set to `false` when the
+   * caller already announces approval via `announceNotice`.
+   */
+  announceApproval?: boolean;
   resultTestId?: string;
   signedOutput?: unknown;
   returnUrl?: string | null;
@@ -438,11 +445,30 @@ export function ApprovalReviewShell({
   afterReview,
 }: ApprovalReviewShellProps) {
   const [autoCloseCancelled, setAutoCloseCancelled] = useState(false);
+  const { announceLive } = useLiveAnnouncer();
   const onCloseWindowRef = useRef(terminalState?.onCloseWindow);
+  const lastAnnouncedApprovalRef = useRef<string | null>(null);
 
   useEffect(() => {
     onCloseWindowRef.current = terminalState?.onCloseWindow;
   }, [terminalState?.onCloseWindow]);
+
+  const approvedAnnouncement =
+    terminalState?.outcome === "approved" && terminalState.announceApproval !== false
+      ? terminalState.message.trim() || null
+      : null;
+
+  useEffect(() => {
+    if (!approvedAnnouncement) {
+      lastAnnouncedApprovalRef.current = null;
+      return;
+    }
+    if (lastAnnouncedApprovalRef.current === approvedAnnouncement) {
+      return;
+    }
+    lastAnnouncedApprovalRef.current = approvedAnnouncement;
+    announceLive("polite", approvedAnnouncement);
+  }, [announceLive, approvedAnnouncement]);
 
   const autoCloseActive = Boolean(
     terminalState &&

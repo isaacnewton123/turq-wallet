@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, Droplets, Plus, Search, Send, X } from "lucide-react";
+import { AlertOctagon, ChevronRight, Droplets, Plus, Search, Send, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
@@ -27,7 +27,7 @@ export function SendSignView() {
   const { services } = usePlatformServices();
   const { identity } = useWalletAuth();
   const { accountInfo, approvals, activity } = useWalletData();
-  const { requestTxApproval, fundFromFaucet, announceNotice } = useWalletActions();
+  const { requestTxApproval, fundFromFaucet, openFreezeModal, announceNotice } = useWalletActions();
 
   const initialAsset = navigation.searchParams.get("asset")?.trim() ?? "";
   const [selectedChoice, setSelectedChoice] = useState<string | null>(null);
@@ -47,7 +47,9 @@ export function SendSignView() {
   const customSacRef = useRef<HTMLInputElement>(null);
   const recipientRef = useRef<HTMLInputElement>(null);
   const amountRef = useRef<HTMLInputElement>(null);
+  const unpauseBtnRef = useRef<HTMLButtonElement>(null);
 
+  const isFrozen = accountInfo?.is_frozen ?? false;
   const accountBalances = accountInfo?.balances;
   const tokenOptions = useMemo<BalanceEntry[]>(
     () => services.stroops.orderedWalletBalances(accountBalances ?? []),
@@ -217,6 +219,12 @@ export function SendSignView() {
   const handleTransferSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
 
+    if (isFrozen) {
+      announceNotice("error", "Wallet is paused. Unpause your wallet before sending tokens.");
+      unpauseBtnRef.current?.focus();
+      return;
+    }
+
     const nextErrors: FieldErrors<"customSac" | "recipient" | "amount"> = {};
     if (!services.stroops.isValidCAddress(selectedSac)) {
       nextErrors.customSac = "Enter a valid Stellar token address.";
@@ -282,6 +290,45 @@ export function SendSignView() {
           {isStepForm ? "Approved and signed privately on your device." : "Choose a token to send."}
         </p>
       </div>
+
+      <StatusMessage
+        politeness="assertive"
+        data-testid={isFrozen ? "send-paused-guard" : undefined}
+        restoreFocusTo={() => {
+          if (!isStepForm) return tokenSearchRef.current;
+          if (activeChoice === "custom" && !effectiveCustomSac.trim()) {
+            return customSacRef.current;
+          }
+          return recipient.trim() ? amountRef.current : recipientRef.current;
+        }}
+        className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between @sm/wallet:gap-3 @sm/wallet:p-4"
+      >
+        {isFrozen ? (
+          <>
+            <div id="send-paused-guard-desc" className="flex min-w-0 flex-1 items-start gap-2.5">
+              <AlertOctagon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <div className="min-w-0 space-y-0.5">
+                <p className="font-semibold">Wallet paused</p>
+                <p className="leading-relaxed opacity-90">
+                  Outgoing transfers are paused. Unpause your wallet before sending tokens.
+                </p>
+              </div>
+            </div>
+            <button
+              ref={unpauseBtnRef}
+              type="button"
+              data-testid="send-unpause-btn"
+              onClick={openFreezeModal}
+              className={fluidButtonClassName(
+                "md",
+                "shrink-0 self-start rounded-full bg-danger px-3.5 text-xs font-semibold text-on-danger transition-opacity duration-150 hover:opacity-90 @sm/wallet:self-auto @sm/wallet:px-4",
+              )}
+            >
+              Unpause wallet
+            </button>
+          </>
+        ) : null}
+      </StatusMessage>
 
       {!isStepForm ? (
         <section
@@ -489,33 +536,44 @@ export function SendSignView() {
             className="min-w-0 space-y-4 @sm/wallet:space-y-5"
           >
             {activeChoice === "custom" && (
-              <FormField
-                id="custom-sac-input"
-                label="Token address"
-                hint="56-character Stellar token contract address (starts with C)."
-                error={errors.customSac}
-                required
-              >
-                {(fieldProps) => (
-                  <input
-                    {...fieldProps}
-                    {...NON_PROSE_INPUT_PROPS}
-                    ref={customSacRef}
-                    name="customAssetSac"
-                    type="text"
-                    value={effectiveCustomSac}
-                    onChange={(e) => {
-                      setCustomAssetSac(e.target.value);
-                      clearError("customSac");
-                    }}
-                    placeholder="Paste Stellar token address"
-                    enterKeyHint="next"
-                    className={`mt-1.5 w-full min-w-0 rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted @sm/wallet:px-4 @sm/wallet:py-3 @sm/wallet:text-sm ${
-                      errors.customSac ? "border-danger" : "border-input-border"
-                    }`}
-                  />
-                )}
-              </FormField>
+              <div className="min-w-0 space-y-1.5">
+                <FormField
+                  id="custom-sac-input"
+                  label="Token address"
+                  hint="Paste the token address from the issuer or app."
+                  error={errors.customSac}
+                  required
+                >
+                  {(fieldProps) => (
+                    <input
+                      {...fieldProps}
+                      {...NON_PROSE_INPUT_PROPS}
+                      ref={customSacRef}
+                      name="customAssetSac"
+                      type="text"
+                      value={effectiveCustomSac}
+                      onChange={(e) => {
+                        setCustomAssetSac(e.target.value);
+                        clearError("customSac");
+                      }}
+                      placeholder="Paste Stellar token address"
+                      enterKeyHint="next"
+                      className={`mt-1.5 w-full min-w-0 rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted @sm/wallet:px-4 @sm/wallet:py-3 @sm/wallet:text-sm ${
+                        errors.customSac ? "border-danger" : "border-input-border"
+                      }`}
+                    />
+                  )}
+                </FormField>
+                <TechDetails label="Token address format" testId="custom-token-format-details">
+                  <p className="leading-relaxed">
+                    56-character Stellar token contract address (starts with{" "}
+                    <code className="font-mono text-ink" translate="no">
+                      C…
+                    </code>
+                    ).
+                  </p>
+                </TechDetails>
+              </div>
             )}
 
             <div className="min-w-0 space-y-1.5">
@@ -566,10 +624,16 @@ export function SendSignView() {
               label={`Amount (${selectedMeta.symbol})`}
               labelClassName="text-xs font-medium text-ink"
               labelTrailing={
-                <span className="text-caption font-medium tabular-nums text-muted @sm/wallet:text-xs">
-                  Available: {services.stroops.formatFriendlyAmount(selectedBalance)}{" "}
-                  {selectedMeta.symbol}
-                </span>
+                isKnownToken ? (
+                  <span className="text-caption font-medium tabular-nums text-muted @sm/wallet:text-xs">
+                    Available: {services.stroops.formatFriendlyAmount(selectedBalance)}{" "}
+                    {selectedMeta.symbol}
+                  </span>
+                ) : (
+                  <span className="text-caption font-medium text-muted @sm/wallet:text-xs">
+                    Balance not tracked
+                  </span>
+                )
               }
               error={errors.amount}
               className="min-w-0 space-y-2"
@@ -606,20 +670,22 @@ export function SendSignView() {
                     }`}
                   />
 
-                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5 @sm/wallet:gap-2">
-                    {AMOUNT_PRESETS.map((preset) => (
-                      <button
-                        key={preset.pct}
-                        type="button"
-                        data-testid={`amount-preset-${preset.pct}`}
-                        disabled={availableStroops <= 0n}
-                        onClick={() => handlePresetPercent(preset.pct)}
-                        className="rounded-full bg-well px-3 py-1 text-caption font-semibold text-ink transition-colors duration-150 hover:bg-secondary-container hover:text-on-secondary-container disabled:opacity-40"
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
-                  </div>
+                  {isKnownToken && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5 @sm/wallet:gap-2">
+                      {AMOUNT_PRESETS.map((preset) => (
+                        <button
+                          key={preset.pct}
+                          type="button"
+                          data-testid={`amount-preset-${preset.pct}`}
+                          disabled={availableStroops <= 0n}
+                          onClick={() => handlePresetPercent(preset.pct)}
+                          className="rounded-full bg-well px-3 py-1 text-caption font-semibold text-ink transition-colors duration-150 hover:bg-secondary-container hover:text-on-secondary-container disabled:opacity-40"
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </>
               )}
             </FormField>
@@ -645,9 +711,11 @@ export function SendSignView() {
 
             <button
               type="submit"
+              aria-disabled={isFrozen || undefined}
+              aria-describedby={isFrozen ? "send-paused-guard-desc" : undefined}
               className={fluidButtonClassName(
                 "xl",
-                "w-full gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90",
+                "w-full gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
               )}
             >
               <Send className="h-4 w-4" aria-hidden="true" />

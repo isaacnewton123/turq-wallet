@@ -33,9 +33,15 @@
  *     all six public RPC-proxying OpenAPI operations, and preflight/cache/test parity across
  *     `.env.example`, `mintlify/openapi.yaml`, `mintlify/api-reference.mdx`,
  *     `docs/architecture.md`, `docs/security-and-testing.md`, and `README.md`.
+ * 16. `TURQ_ADMIN_AUTH_IP_HOURLY_LIMIT` and `TURQ_ADMIN_AUTH_GLOBAL_HOURLY_LIMIT` env defaults
+ *     (`crates/turq-server/src/config.rs`), `"429"` (`#/components/responses/TooManyRequests`) and
+ *     `check_admin_auth` rate-limit parity on all 12 admin and sponsor OpenAPI operations, and
+ *     doc/test parity across `.env.example`, `mintlify/openapi.yaml`, `mintlify/api-reference.mdx`,
+ *     `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`, and
+ *     `mintlify/post-quantum-security.mdx`.
  *
  * Usage:
- *   node scripts/verify-api-docs-parity.mjs [--openapi <path>] [--api-reference <path>]
+ *   node scripts/verify-api-docs-parity.mjs [--repo-root <path>] [--openapi <path>] [--api-reference <path>]
  */
 
 import fs from "node:fs";
@@ -46,6 +52,7 @@ const REPO_ROOT = path.resolve(__dirname, "..");
 
 const DEFAULT_OPENAPI_REL = "mintlify/openapi.yaml";
 const DEFAULT_API_REF_REL = "mintlify/api-reference.mdx";
+const POST_QUANTUM_SECURITY_DOC_REL = "mintlify/post-quantum-security.mdx";
 const ARCHITECTURE_DOC_REL = "docs/architecture.md";
 const SECURITY_TESTING_DOC_REL = "docs/security-and-testing.md";
 const README_DOC_REL = "README.md";
@@ -76,10 +83,25 @@ const PUBLIC_RPC_OPERATIONS = [
   },
   { path: "/api/v1/audit/{g_address}", method: "get", operationId: "auditAccount" },
 ];
+const ADMIN_AUTH_OPERATIONS = [
+  { path: "/api/v1/tx/sponsor", method: "post", operationId: "sponsorTx" },
+  { path: "/api/v1/pairing/{pairing_id}/approve", method: "post", operationId: "approvePairing" },
+  { path: "/api/v1/pairing/{pairing_id}/reject", method: "post", operationId: "rejectPairing" },
+  { path: "/api/v1/tokens", method: "post", operationId: "createToken" },
+  { path: "/api/v1/tokens/{target}", method: "get", operationId: "listTokens" },
+  { path: "/api/v1/tokens/{target}", method: "delete", operationId: "revokeToken" },
+  { path: "/api/v1/approvals/{target}", method: "get", operationId: "listApprovals" },
+  { path: "/api/v1/approvals/{target}/stream", method: "get", operationId: "streamApprovals" },
+  { path: "/api/v1/approvals/item/{approval_id}", method: "get", operationId: "getApprovalItem" },
+  { path: "/api/v1/approvals/{target}/submit", method: "post", operationId: "submitApproval" },
+  { path: "/api/v1/approvals/{target}/reject", method: "post", operationId: "rejectApproval" },
+  { path: "/api/v1/wallets/{c_address}/freeze", method: "post", operationId: "freezeWallet" },
+];
 export const API_DOCS_PARITY_PATHS = Object.freeze([
   ENV_EXAMPLE_REL,
   DEFAULT_OPENAPI_REL,
   DEFAULT_API_REF_REL,
+  POST_QUANTUM_SECURITY_DOC_REL,
   ARCHITECTURE_DOC_REL,
   SECURITY_TESTING_DOC_REL,
   README_DOC_REL,
@@ -109,12 +131,19 @@ const NUMBER_WORDS = [
 ];
 
 function parseArgs(argv) {
-  let openapiFile = path.join(REPO_ROOT, DEFAULT_OPENAPI_REL);
-  let apiRefFile = path.join(REPO_ROOT, DEFAULT_API_REF_REL);
+  let repoRoot = REPO_ROOT;
+  let openapiFile = null;
+  let apiRefFile = null;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === "--openapi") {
+    if (arg === "--repo-root") {
+      if (i + 1 >= argv.length) {
+        throw new Error("Missing value for --repo-root");
+      }
+      repoRoot = path.resolve(process.cwd(), argv[i + 1]);
+      i += 1;
+    } else if (arg === "--openapi") {
       if (i + 1 >= argv.length) {
         throw new Error("Missing value for --openapi");
       }
@@ -128,7 +157,7 @@ function parseArgs(argv) {
       i += 1;
     } else if (arg === "--help" || arg === "-h") {
       console.log(
-        "Usage: node scripts/verify-api-docs-parity.mjs [--openapi <path>] [--api-reference <path>]",
+        "Usage: node scripts/verify-api-docs-parity.mjs [--repo-root <path>] [--openapi <path>] [--api-reference <path>]",
       );
       process.exit(0);
     } else {
@@ -136,14 +165,18 @@ function parseArgs(argv) {
     }
   }
 
-  return { openapiFile, apiRefFile };
+  return {
+    repoRoot,
+    openapiFile: openapiFile ?? path.join(repoRoot, DEFAULT_OPENAPI_REL),
+    apiRefFile: apiRefFile ?? path.join(repoRoot, DEFAULT_API_REF_REL),
+  };
 }
 
-function readRepoFile(relPath) {
-  return fs.readFileSync(path.join(REPO_ROOT, relPath), "utf8");
+function readRepoFile(repoRoot, relPath) {
+  return fs.readFileSync(path.join(repoRoot, relPath), "utf8");
 }
 
-function stripTestModule(rustSource) {
+export function stripTestModule(rustSource) {
   const idx = rustSource.indexOf("#[cfg(test)]");
   return idx === -1 ? rustSource : rustSource.slice(0, idx);
 }
@@ -152,7 +185,7 @@ function stripTestModule(rustSource) {
  * Extracts an indented YAML block starting at `<indent><key>:` until the next
  * non-empty line with indentation <= `indent`.
  */
-function extractYamlBlock(yamlText, indentSpaces, key) {
+export function extractYamlBlock(yamlText, indentSpaces, key) {
   const lines = yamlText.split(/\r?\n/);
   const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const startRe = new RegExp(`^ {${indentSpaces}}${escapedKey}:(?:\\s|$)`);
@@ -179,7 +212,7 @@ function extractYamlBlock(yamlText, indentSpaces, key) {
  * Extracts required field names from a YAML block (supports inline `[a, b]` and
  * block-list `- a` forms).
  */
-function extractRequiredFields(yamlBlock) {
+export function extractRequiredFields(yamlBlock) {
   const required = new Set();
   const lines = yamlBlock.split(/\r?\n/);
   for (let i = 0; i < lines.length; i += 1) {
@@ -349,8 +382,8 @@ function verifyAdminProofAndAccountSummary(signingRs, routesRs, apiRefMdx, opena
   }
 }
 
-function collectServerAppErrorCodes() {
-  const serverSrcDir = path.join(REPO_ROOT, "crates/turq-server/src");
+function collectServerAppErrorCodes(repoRoot = REPO_ROOT) {
+  const serverSrcDir = path.join(repoRoot, "crates/turq-server/src");
   const byResponse = {
     BadRequest: new Set(["INVALID_INPUT"]),
     Unauthorized: new Set(),
@@ -394,8 +427,8 @@ function collectServerAppErrorCodes() {
   return byResponse;
 }
 
-function verifyErrorCodes(openapiYaml, errors) {
-  const serverCodes = collectServerAppErrorCodes();
+function verifyErrorCodes(openapiYaml, errors, repoRoot = REPO_ROOT) {
+  const serverCodes = collectServerAppErrorCodes(repoRoot);
   let totalChecked = 0;
 
   for (const [responseName, codes] of Object.entries(serverCodes)) {
@@ -822,7 +855,7 @@ function verifyClientXdrLimitsParity(xdrGuardRs, openapiYaml, errors) {
   }
 }
 
-function extractSep41Methods(stateRs, fnName = "sep41_amount_arg_index") {
+export function extractSep41Methods(stateRs, fnName = "sep41_amount_arg_index") {
   const fnRe = new RegExp(`fn\\s+${fnName}\\b[\\s\\S]*?\\{([\\s\\S]*?)\\n\\}`);
   const fnMatch = stateRs.match(fnRe);
   if (!fnMatch) return null;
@@ -848,7 +881,7 @@ function extractSep41Methods(stateRs, fnName = "sep41_amount_arg_index") {
   return methods.length > 0 ? methods : null;
 }
 
-function verifySep41DocsParity(stateRs, errors) {
+function verifySep41DocsParity(stateRs, errors, repoRoot = REPO_ROOT) {
   const amountMethods = extractSep41Methods(stateRs, "sep41_amount_arg_index");
   if (!amountMethods) {
     errors.push(
@@ -884,7 +917,7 @@ function verifySep41DocsParity(stateRs, errors) {
   ]);
 
   for (const relPath of MCP_SEP41_DOC_PATHS) {
-    const content = readRepoFile(relPath);
+    const content = readRepoFile(repoRoot, relPath);
 
     const hasStaleSix = /\bsix\s+SEP-41\s+methods\b/i.test(content);
     if (hasStaleSix) {
@@ -968,8 +1001,8 @@ function verifySep41DocsParity(stateRs, errors) {
   return { amountMethods, recipientMethods };
 }
 
-function verifySkillVersionParity(errors) {
-  const extensionPkg = JSON.parse(readRepoFile(EXTENSION_PACKAGE_JSON_REL));
+function verifySkillVersionParity(errors, repoRoot = REPO_ROOT) {
+  const extensionPkg = JSON.parse(readRepoFile(repoRoot, EXTENSION_PACKAGE_JSON_REL));
   const expectedVersion =
     typeof extensionPkg.version === "string" ? extensionPkg.version.trim() : "";
   if (!expectedVersion) {
@@ -977,7 +1010,7 @@ function verifySkillVersionParity(errors) {
     return null;
   }
 
-  const skillMd = readRepoFile(SKILL_MD_REL);
+  const skillMd = readRepoFile(repoRoot, SKILL_MD_REL);
   const frontmatterMatch = skillMd.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   if (!frontmatterMatch) {
     errors.push("[mintlify/skill.md] Missing YAML frontmatter block.");
@@ -1102,7 +1135,7 @@ function extractMcpMaxRequestBodyBytes(mcpRs, errors) {
   return { bytes, kib: bytes / 1024 };
 }
 
-function parseEnvFile(content) {
+export function parseEnvFile(content) {
   const values = new Map();
   for (const rawLine of content.split(/\r?\n/)) {
     const line = rawLine.trim();
@@ -1125,14 +1158,14 @@ function hasIntegerToken(text, value) {
   return new RegExp(pattern).test(text);
 }
 
-function verifyMcpHardeningParity(configRs, mcpRs, apiRefMdx, errors) {
+function verifyMcpHardeningParity(configRs, mcpRs, apiRefMdx, errors, repoRoot = REPO_ROOT) {
   const configDefaults = extractMcpConfigDefaults(configRs, errors);
   const bodyLimit = extractMcpMaxRequestBodyBytes(mcpRs, errors);
   if (!configDefaults || !bodyLimit) {
     return { envVarsChecked: 0, bodyLimitKiB: bodyLimit?.kib ?? null };
   }
 
-  const envMap = parseEnvFile(readRepoFile(ENV_EXAMPLE_REL));
+  const envMap = parseEnvFile(readRepoFile(repoRoot, ENV_EXAMPLE_REL));
   for (const { envName, defaultValue } of configDefaults.envBindings) {
     const actual = envMap.get(envName);
     const expected = String(defaultValue);
@@ -1152,7 +1185,10 @@ function verifyMcpHardeningParity(configRs, mcpRs, apiRefMdx, errors) {
   const keepAliveSecs = configDefaults.byField.get("mcp_session_keep_alive_secs").defaultValue;
 
   const docsToCheck = [
-    ...MCP_HARDENING_DOC_PATHS.map((relPath) => ({ relPath, content: readRepoFile(relPath) })),
+    ...MCP_HARDENING_DOC_PATHS.map((relPath) => ({
+      relPath,
+      content: readRepoFile(repoRoot, relPath),
+    })),
     { relPath: DEFAULT_API_REF_REL, content: apiRefMdx },
   ];
 
@@ -1284,13 +1320,19 @@ function hasRatePerHourToken(text, value) {
   return new RegExp(pattern).test(text);
 }
 
-function verifyPublicRpcLimitsParity(configRs, openapiYaml, apiRefMdx, errors) {
+function verifyPublicRpcLimitsParity(
+  configRs,
+  openapiYaml,
+  apiRefMdx,
+  errors,
+  repoRoot = REPO_ROOT,
+) {
   const configDefaults = extractPublicRpcConfigDefaults(configRs, errors);
   if (!configDefaults) {
     return { envVarsChecked: 0, operationsChecked: 0 };
   }
 
-  const envMap = parseEnvFile(readRepoFile(ENV_EXAMPLE_REL));
+  const envMap = parseEnvFile(readRepoFile(repoRoot, ENV_EXAMPLE_REL));
   for (const { envName, defaultValue } of configDefaults.envBindings) {
     const actual = envMap.get(envName);
     const expected = String(defaultValue);
@@ -1369,9 +1411,9 @@ function verifyPublicRpcLimitsParity(configRs, openapiYaml, apiRefMdx, errors) {
     operationsChecked += 1;
   }
 
-  const architectureMd = readRepoFile(ARCHITECTURE_DOC_REL);
-  const securityTestingMd = readRepoFile(SECURITY_TESTING_DOC_REL);
-  const readmeMd = readRepoFile(README_DOC_REL);
+  const architectureMd = readRepoFile(repoRoot, ARCHITECTURE_DOC_REL);
+  const securityTestingMd = readRepoFile(repoRoot, SECURITY_TESTING_DOC_REL);
+  const readmeMd = readRepoFile(repoRoot, README_DOC_REL);
 
   for (const { relPath, content } of [
     { relPath: DEFAULT_API_REF_REL, content: apiRefMdx },
@@ -1437,25 +1479,217 @@ function verifyPublicRpcLimitsParity(configRs, openapiYaml, apiRefMdx, errors) {
   };
 }
 
-function verify() {
-  const { openapiFile, apiRefFile } = parseArgs(process.argv.slice(2));
+function extractAdminAuthConfigDefaults(configRs, errors) {
+  const defaultImplMatch = configRs.match(
+    /impl\s+Default\s+for\s+ServerConfig\s*\{[\s\S]*?Self\s*\{([\s\S]*?)\n\s{8}\}/m,
+  );
+  if (!defaultImplMatch) {
+    errors.push(
+      "[config.rs] Could not locate impl Default for ServerConfig in crates/turq-server/src/config.rs.",
+    );
+    return null;
+  }
+  const defaultBody = defaultImplMatch[1];
+
+  const envBindings = [];
+  const envParseRe =
+    /(\w+)\s*:\s*env_parse\(\s*"(TURQ_ADMIN_AUTH_[A-Z0-9_]+)"\s*,\s*defaults\.(\w+)\s*,?\s*\)/g;
+  for (const match of configRs.matchAll(envParseRe)) {
+    const [, fieldName, envName, defaultField] = match;
+    const defaultValMatch = defaultBody.match(
+      new RegExp(`\\b${defaultField}\\s*:\\s*([0-9_]+)\\s*,`),
+    );
+    if (!defaultValMatch) {
+      errors.push(
+        `[config.rs] Could not extract default value for ${defaultField} (${envName}) in ServerConfig::default().`,
+      );
+      continue;
+    }
+    const defaultValue = parseRustIntExpr(defaultValMatch[1]);
+    if (defaultValue === null || Number.isNaN(defaultValue)) {
+      errors.push(
+        `[config.rs] Could not parse integer default "${defaultValMatch[1]}" for ${envName}.`,
+      );
+      continue;
+    }
+    envBindings.push({ fieldName, envName, defaultValue });
+  }
+
+  const expectedFields = ["admin_auth_ip_hourly_limit", "admin_auth_global_hourly_limit"];
+  const byField = new Map(envBindings.map((item) => [item.fieldName, item]));
+  for (const field of expectedFields) {
+    if (!byField.has(field)) {
+      errors.push(
+        `[config.rs] Missing TURQ_ADMIN_AUTH_* env_parse binding for ${field} in crates/turq-server/src/config.rs.`,
+      );
+    }
+  }
+  if (byField.size < expectedFields.length) {
+    return null;
+  }
+
+  return {
+    envBindings,
+    byField,
+  };
+}
+
+function verifyAdminAuthLimitsParity(
+  configRs,
+  openapiYaml,
+  apiRefMdx,
+  errors,
+  repoRoot = REPO_ROOT,
+) {
+  const configDefaults = extractAdminAuthConfigDefaults(configRs, errors);
+  if (!configDefaults) {
+    return { envVarsChecked: 0, operationsChecked: 0 };
+  }
+
+  const envMap = parseEnvFile(readRepoFile(repoRoot, ENV_EXAMPLE_REL));
+  for (const { envName, defaultValue } of configDefaults.envBindings) {
+    const actual = envMap.get(envName);
+    const expected = String(defaultValue);
+    if (actual === undefined) {
+      errors.push(`[${ENV_EXAMPLE_REL}] Missing ${envName}=${expected} from config.rs.`);
+    } else if (actual !== expected) {
+      errors.push(
+        `[${ENV_EXAMPLE_REL}] ${envName} is "${actual}", expected "${expected}" to match crates/turq-server/src/config.rs.`,
+      );
+    }
+  }
+
+  const ipHourly = configDefaults.byField.get("admin_auth_ip_hourly_limit").defaultValue;
+  const globalHourly = configDefaults.byField.get("admin_auth_global_hourly_limit").defaultValue;
+
+  let operationsChecked = 0;
+  for (const op of ADMIN_AUTH_OPERATIONS) {
+    const pathBlock = extractYamlBlock(openapiYaml, 2, op.path);
+    if (!pathBlock) {
+      errors.push(`[openapi.yaml] Missing admin/sponsor path ${op.path}.`);
+      continue;
+    }
+    const methodBlock = extractYamlBlock(pathBlock, 4, op.method);
+    if (!methodBlock) {
+      errors.push(`[openapi.yaml] Missing ${op.method.toUpperCase()} operation on ${op.path}.`);
+      continue;
+    }
+    const responsesBlock = extractYamlBlock(methodBlock, 6, "responses");
+    if (!responsesBlock) {
+      errors.push(
+        `[openapi.yaml] Missing responses block on ${op.method.toUpperCase()} ${op.path}.`,
+      );
+      continue;
+    }
+    const tooManyBlock = extractYamlBlock(responsesBlock, 8, '"429"');
+    if (!tooManyBlock || !tooManyBlock.includes('$ref: "#/components/responses/TooManyRequests"')) {
+      errors.push(
+        `[openapi.yaml] ${op.operationId} (${op.method.toUpperCase()} ${op.path}) must declare "429": $ref: "#/components/responses/TooManyRequests".`,
+      );
+    }
+    if (!methodBlock.includes("check_admin_auth")) {
+      errors.push(
+        `[openapi.yaml] ${op.operationId} (${op.method.toUpperCase()} ${op.path}) must document pre-auth guard "check_admin_auth".`,
+      );
+    }
+    if (!hasRatePerHourToken(methodBlock, ipHourly)) {
+      errors.push(
+        `[openapi.yaml] ${op.operationId} (${op.method.toUpperCase()} ${op.path}) must document per-IP admin auth rate limit "${ipHourly}/h".`,
+      );
+    }
+    if (!hasRatePerHourToken(methodBlock, globalHourly)) {
+      errors.push(
+        `[openapi.yaml] ${op.operationId} (${op.method.toUpperCase()} ${op.path}) must document global admin auth rate limit "${globalHourly}/h".`,
+      );
+    }
+    operationsChecked += 1;
+  }
+
+  const architectureMd = readRepoFile(repoRoot, ARCHITECTURE_DOC_REL);
+  const securityTestingMd = readRepoFile(repoRoot, SECURITY_TESTING_DOC_REL);
+  const readmeMd = readRepoFile(repoRoot, README_DOC_REL);
+  const postQuantumSecurityMdx = readRepoFile(repoRoot, POST_QUANTUM_SECURITY_DOC_REL);
+
+  for (const { relPath, content } of [
+    { relPath: DEFAULT_API_REF_REL, content: apiRefMdx },
+    { relPath: ARCHITECTURE_DOC_REL, content: architectureMd },
+    { relPath: POST_QUANTUM_SECURITY_DOC_REL, content: postQuantumSecurityMdx },
+  ]) {
+    if (!content.includes("check_admin_auth")) {
+      errors.push(`[${relPath}] Missing pre-auth admin rate-limit guard token "check_admin_auth".`);
+    }
+    if (!hasRatePerHourToken(content, ipHourly)) {
+      errors.push(
+        `[${relPath}] Missing per-IP admin auth hourly rate limit "${ipHourly}/h" (TURQ_ADMIN_AUTH_IP_HOURLY_LIMIT).`,
+      );
+    }
+    if (!hasRatePerHourToken(content, globalHourly)) {
+      errors.push(
+        `[${relPath}] Missing global admin auth hourly rate limit "${globalHourly}/h" (TURQ_ADMIN_AUTH_GLOBAL_HOURLY_LIMIT).`,
+      );
+    }
+  }
+
+  for (const { relPath, content } of [
+    { relPath: ARCHITECTURE_DOC_REL, content: architectureMd },
+    { relPath: POST_QUANTUM_SECURITY_DOC_REL, content: postQuantumSecurityMdx },
+  ]) {
+    if (!content.includes("resolve_active_wallet_pk")) {
+      errors.push(
+        `[${relPath}] Missing live OwnerPk RPC lookup reference "resolve_active_wallet_pk".`,
+      );
+    }
+  }
+
+  const envAssignmentTokens = [
+    `TURQ_ADMIN_AUTH_IP_HOURLY_LIMIT=${ipHourly}`,
+    `TURQ_ADMIN_AUTH_GLOBAL_HOURLY_LIMIT=${globalHourly}`,
+  ];
+
+  for (const token of [
+    ...envAssignmentTokens,
+    "check_admin_auth",
+    "crates/turq-server/tests/admin_auth_rate_limiting.rs",
+  ]) {
+    if (!securityTestingMd.includes(token)) {
+      errors.push(
+        `[${SECURITY_TESTING_DOC_REL}] Missing admin auth rate-limit security/test token "${token}".`,
+      );
+    }
+  }
+
+  for (const token of envAssignmentTokens) {
+    if (!readmeMd.includes(token)) {
+      errors.push(`[${README_DOC_REL}] Missing admin auth rate-limit env default "${token}".`);
+    }
+  }
+
+  return {
+    envVarsChecked: configDefaults.envBindings.length,
+    operationsChecked,
+  };
+}
+
+export function verifyApiDocsParity(repoRoot = REPO_ROOT, options = {}) {
+  const openapiFile = options.openapiFile ?? path.join(repoRoot, DEFAULT_OPENAPI_REL);
+  const apiRefFile = options.apiRefFile ?? path.join(repoRoot, DEFAULT_API_REF_REL);
   const openapiYaml = fs.readFileSync(openapiFile, "utf8");
   const apiRefMdx = fs.readFileSync(apiRefFile, "utf8");
 
-  const signingRs = stripTestModule(readRepoFile("crates/turq-crypto/src/signing.rs"));
-  const configRs = stripTestModule(readRepoFile("crates/turq-server/src/config.rs"));
-  const mcpRs = stripTestModule(readRepoFile("crates/turq-server/src/mcp.rs"));
-  const routesRs = stripTestModule(readRepoFile("crates/turq-server/src/routes.rs"));
-  const dbRs = stripTestModule(readRepoFile("crates/turq-server/src/db.rs"));
-  const stateRs = stripTestModule(readRepoFile("crates/turq-server/src/state.rs"));
-  const xdrGuardRs = stripTestModule(readRepoFile("crates/turq-server/src/xdr_guard.rs"));
-  const dappsRs = stripTestModule(readRepoFile("crates/turq-types/src/dapps.rs"));
-  const auditRs = stripTestModule(readRepoFile("crates/turq-types/src/audit.rs"));
+  const signingRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-crypto/src/signing.rs"));
+  const configRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-server/src/config.rs"));
+  const mcpRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-server/src/mcp.rs"));
+  const routesRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-server/src/routes.rs"));
+  const dbRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-server/src/db.rs"));
+  const stateRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-server/src/state.rs"));
+  const xdrGuardRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-server/src/xdr_guard.rs"));
+  const dappsRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-types/src/dapps.rs"));
+  const auditRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-types/src/audit.rs"));
 
   const errors = [];
 
   verifyAdminProofAndAccountSummary(signingRs, routesRs, apiRefMdx, openapiYaml, errors);
-  const errorCodesChecked = verifyErrorCodes(openapiYaml, errors);
+  const errorCodesChecked = verifyErrorCodes(openapiYaml, errors, repoRoot);
   verifyPollPairingParity(routesRs, openapiYaml, errors);
   verifyApprovalItemParity(routesRs, openapiYaml, errors);
   verifyDappSchemasParity(dappsRs, openapiYaml, errors);
@@ -1464,12 +1698,35 @@ function verify() {
   verifyApprovalSummaryParity(dbRs, routesRs, openapiYaml, apiRefMdx, errors);
   verifyClientXdrLimitsParity(xdrGuardRs, openapiYaml, errors);
   const { amountMethods: sep41Methods, recipientMethods: sep41RecipientMethods } =
-    verifySep41DocsParity(stateRs, errors);
-  const skillVersion = verifySkillVersionParity(errors);
+    verifySep41DocsParity(stateRs, errors, repoRoot);
+  const skillVersion = verifySkillVersionParity(errors, repoRoot);
   const { envVarsChecked: mcpEnvVarsChecked, bodyLimitKiB: mcpBodyLimitKiB } =
-    verifyMcpHardeningParity(configRs, mcpRs, apiRefMdx, errors);
+    verifyMcpHardeningParity(configRs, mcpRs, apiRefMdx, errors, repoRoot);
   const { envVarsChecked: publicRpcEnvVarsChecked, operationsChecked: publicRpcOperationsChecked } =
-    verifyPublicRpcLimitsParity(configRs, openapiYaml, apiRefMdx, errors);
+    verifyPublicRpcLimitsParity(configRs, openapiYaml, apiRefMdx, errors, repoRoot);
+  const { envVarsChecked: adminAuthEnvVarsChecked, operationsChecked: adminAuthOperationsChecked } =
+    verifyAdminAuthLimitsParity(configRs, openapiYaml, apiRefMdx, errors, repoRoot);
+
+  return {
+    errors,
+    summary: {
+      errorCodesChecked,
+      sep41Methods,
+      sep41RecipientMethods,
+      mcpEnvVarsChecked,
+      mcpBodyLimitKiB,
+      publicRpcEnvVarsChecked,
+      publicRpcOperationsChecked,
+      adminAuthEnvVarsChecked,
+      adminAuthOperationsChecked,
+      skillVersion,
+    },
+  };
+}
+
+function verify() {
+  const { repoRoot, openapiFile, apiRefFile } = parseArgs(process.argv.slice(2));
+  const { errors, summary } = verifyApiDocsParity(repoRoot, { openapiFile, apiRefFile });
 
   if (errors.length > 0) {
     console.error("API docs / OpenAPI parity check FAILED:");
@@ -1480,7 +1737,7 @@ function verify() {
   }
 
   console.log(
-    `API docs / OpenAPI parity check passed (${errorCodesChecked} live AppError codes, signing constants, response/request schemas, ${sep41Methods.length} SEP-41 amount methods [${sep41Methods.join(", ")}], ${sep41RecipientMethods.length} SEP-41 recipient methods [${sep41RecipientMethods.join(", ")}], ${mcpEnvVarsChecked} TURQ_MCP_* env defaults, ${mcpBodyLimitKiB} KiB /mcp body limit, ${publicRpcEnvVarsChecked} public RPC/health env defaults across ${publicRpcOperationsChecked} public OpenAPI operations, and skill version ${skillVersion} verified).`,
+    `API docs / OpenAPI parity check passed (${summary.errorCodesChecked} live AppError codes, signing constants, response/request schemas, ${summary.sep41Methods.length} SEP-41 amount methods [${summary.sep41Methods.join(", ")}], ${summary.sep41RecipientMethods.length} SEP-41 recipient methods [${summary.sep41RecipientMethods.join(", ")}], ${summary.mcpEnvVarsChecked} TURQ_MCP_* env defaults, ${summary.mcpBodyLimitKiB} KiB /mcp body limit, ${summary.publicRpcEnvVarsChecked} public RPC/health env defaults across ${summary.publicRpcOperationsChecked} public OpenAPI operations, ${summary.adminAuthEnvVarsChecked} admin auth env defaults across ${summary.adminAuthOperationsChecked} admin/sponsor OpenAPI operations, and skill version ${summary.skillVersion} verified).`,
   );
 }
 

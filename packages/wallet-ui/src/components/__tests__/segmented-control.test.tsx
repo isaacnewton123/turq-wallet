@@ -101,7 +101,9 @@ describe("SegmentedControl primitive", () => {
     const html = renderToStaticMarkup(<TabsHarness active="tokens" />);
 
     expect(html).toContain('role="tablist" aria-label="Wallet items"');
-    expect(html).toMatch(/role="tablist"[^>]*class="[^"]*flex-nowrap[^"]*overflow-x-auto[^"]*"/);
+    expect(html).toMatch(
+      /role="tablist"[^>]*class="[^"]*flex-nowrap[^"]*overflow-x-auto[^"]*overscroll-x-contain[^"]*"/,
+    );
     expect(html).toMatch(
       /<button[^>]*role="tab"[^>]*aria-selected="true"[^>]*data-testid="tab-tokens"[^>]*turq-segment-active[^>]*shrink-0/,
     );
@@ -142,7 +144,9 @@ describe("SegmentedControl primitive", () => {
     }
 
     const wrappedHtml = renderToStaticMarkup(<WrappedTabsHarness />);
-    expect(wrappedHtml).toMatch(/role="tablist"[^>]*class="[^"]*flex-nowrap[^"]*overflow-x-auto/);
+    expect(wrappedHtml).toMatch(
+      /role="tablist"[^>]*class="[^"]*flex-nowrap[^"]*overflow-x-auto[^"]*overscroll-x-contain/,
+    );
     expect(wrappedHtml).not.toMatch(/role="tablist"[^>]*class="[^"]*\bflex-wrap\b/);
   });
 
@@ -316,6 +320,7 @@ describe("SegmentedControl primitive", () => {
                 daily_limit_stroops: "1000000000",
                 daily_spent_or_pending_stroops: "100000000",
                 per_tx_limit_stroops: "250000000",
+                expires_at: "2099-01-01T00:00:00Z",
                 revoked_at: null,
               },
             ]),

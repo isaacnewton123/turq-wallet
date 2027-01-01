@@ -48,10 +48,12 @@ function KeyRotationDialog({ cAddress, onClose }: { cAddress: string; onClose: (
 
   const [rotatePkHex, setRotatePkHex] = useState("");
   const [rotateAck, setRotateAck] = useState(false);
+  const [advancedError, setAdvancedError] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [awaitingApproval, setAwaitingApproval] = useState(false);
   const [rekeyError, setRekeyError] = useState<string | null>(null);
+  const [rekeyCloseAck, setRekeyCloseAck] = useState(false);
   const [rawHexRotated, setRawHexRotated] = useState(false);
 
   const guidedForm = useFormErrors<GuidedField>();
@@ -90,16 +92,19 @@ function KeyRotationDialog({ cAddress, onClose }: { cAddress: string; onClose: (
     };
   }, [services]);
 
+  const closeBlocked = submitting || awaitingApproval || (Boolean(rekeyError) && !rekeyCloseAck);
+
   const handleClose = useCallback(() => {
-    if (submitting || awaitingApproval) return;
+    if (closeBlocked) return;
     setReplacementMnemonic("");
     onClose();
-  }, [awaitingApproval, onClose, submitting]);
+  }, [closeBlocked, onClose]);
 
   const executeLocalRekey = useCallback(
     async (mnemonicToPersist: string) => {
       setSubmitting(true);
       setRekeyError(null);
+      setRekeyCloseAck(false);
       try {
         if (typeof rekeyVault === "function") {
           await rekeyVault(mnemonicToPersist);
@@ -173,6 +178,7 @@ function KeyRotationDialog({ cAddress, onClose }: { cAddress: string; onClose: (
   const handleAdvancedRotate = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (submitting || awaitingApproval) return;
+    setAdvancedError(null);
 
     const cleanHex = rotatePkHex.trim().replace(/^0x/i, "");
     const nextErrors: Partial<Record<AdvancedField, string>> = {};
@@ -217,6 +223,8 @@ function KeyRotationDialog({ cAddress, onClose }: { cAddress: string; onClose: (
           "Signing key updated. This browser can no longer sign until you remove this wallet and import the new recovery phrase.",
         );
       }
+    } catch (err) {
+      setAdvancedError(services.formatActionableError(err));
     } finally {
       setAwaitingApproval(false);
       setSubmitting(false);
@@ -228,13 +236,17 @@ function KeyRotationDialog({ cAddress, onClose }: { cAddress: string; onClose: (
     return null;
   }
 
+  const dialogViewKey = rekeyError ? "rekey-error" : rawHexRotated ? "raw-hex-rotated" : "default";
+
   return (
     <AccessibleDialog
       modal={true}
+      dismissible={!submitting && !awaitingApproval && !rekeyError}
       onClose={handleClose}
       labelledBy={titleId}
       describedBy={descId}
       initialFocusRef={cancelBtnRef}
+      focusKey={dialogViewKey}
       testId="key-rotation-modal"
       className="surface-sheet turq-scroll max-h-[92dvh] w-[calc(100dvw-1.5rem)] max-w-lg min-w-0 overflow-y-auto sm:w-[calc(100dvw-2rem)]"
     >
@@ -245,9 +257,9 @@ function KeyRotationDialog({ cAddress, onClose }: { cAddress: string; onClose: (
               <KeyRound className="h-4 w-4 @sm/dialog:h-5 @sm/dialog:w-5" aria-hidden="true" />
             </div>
             <div>
-              <h2 id={titleId} className="text-base font-semibold text-ink @sm/dialog:text-lg">
+              <h1 id={titleId} className="text-base font-semibold text-ink @sm/dialog:text-lg">
                 Rotate signing key
-              </h2>
+              </h1>
               <p id={descId} className="text-xs text-muted">
                 Replace your wallet&apos;s signing key with a new 24-word recovery phrase.
               </p>
@@ -256,7 +268,7 @@ function KeyRotationDialog({ cAddress, onClose }: { cAddress: string; onClose: (
           <button
             type="button"
             onClick={handleClose}
-            disabled={submitting}
+            disabled={closeBlocked}
             aria-label="Close key rotation modal"
             className="rounded-full p-1.5 text-muted transition-colors duration-150 hover:bg-well hover:text-ink disabled:opacity-50 @sm/dialog:p-2"
           >
@@ -298,12 +310,23 @@ function KeyRotationDialog({ cAddress, onClose }: { cAddress: string; onClose: (
               responsiveMode="dialog"
             />
 
+            <CompactCheckbox
+              id="rotate-rekey-close-ack"
+              checked={rekeyCloseAck}
+              disabled={submitting}
+              onChange={(e) => setRekeyCloseAck(e.target.checked)}
+              labelClassName="text-caption text-ink"
+            >
+              I saved this new 24-word recovery phrase and understand it will be cleared when I
+              close this dialog.
+            </CompactCheckbox>
+
             <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
               <button
                 ref={cancelBtnRef}
                 type="button"
                 onClick={handleClose}
-                disabled={submitting}
+                disabled={submitting || !rekeyCloseAck}
                 className="rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50"
               >
                 Close
@@ -508,6 +531,13 @@ function KeyRotationDialog({ cAddress, onClose }: { cAddress: string; onClose: (
                     {advancedForm.errors.rotateAck}
                   </StatusBanner>
                 </div>
+
+                <StatusBanner
+                  tone="alert"
+                  className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container"
+                >
+                  {advancedError}
+                </StatusBanner>
 
                 <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                   <button

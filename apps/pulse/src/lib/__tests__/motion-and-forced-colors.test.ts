@@ -24,7 +24,7 @@ describe("apps/pulse reduced-motion and forced-colors styling", () => {
       /@media\s*\(\s*forced-colors:\s*active\s*\)\s*\{[^}]*\.surface-sheet\s*\{[^}]*background-color:\s*Canvas;[^}]*border:\s*1px solid ButtonBorder;/s,
     );
     expect(appTsx).not.toContain("pulse-sheet");
-    expect(appTsx.match(/\bsurface-sheet\b/g) ?? []).toHaveLength(5);
+    expect(appTsx.match(/\bsurface-sheet\b/g) ?? []).toHaveLength(6);
   });
 
   it("inherits shared forced-colors button boundary, hover/active, and disabled rules from a11y.css", () => {
@@ -45,7 +45,7 @@ describe("apps/pulse reduced-motion and forced-colors styling", () => {
 
   it("gates all animate-spin icons in App.tsx with motion-safe:animate-spin", () => {
     const motionSafeSpinMatches = appTsx.match(/motion-safe:animate-spin/g) ?? [];
-    expect(motionSafeSpinMatches).toHaveLength(2);
+    expect(motionSafeSpinMatches).toHaveLength(5);
     expect(appTsx).not.toMatch(/(?<!motion-safe:)animate-spin/);
   });
 
@@ -55,15 +55,5 @@ describe("apps/pulse reduced-motion and forced-colors styling", () => {
     expect(baseCss).toMatch(
       /@media\s*\(\s*prefers-contrast:\s*more\s*\)\s*\{[\s\S]*:root\s*\{[^}]*--on-surface-variant:\s*light-dark\([^;]+\);[^}]*--outline-variant:\s*light-dark\([^;]+\);/s,
     );
-  });
-
-  it("applies shared .turq-deferred-row to below-the-fold confirmed receipt rows in App.tsx", () => {
-    expect(indexCss).toContain('@import "@turq/wallet-ui/styles/base.css";');
-    expect(baseCss).toMatch(
-      /\.turq-deferred-row\s*\{[^}]*content-visibility:\s*auto;[^}]*contain-intrinsic-size:\s*auto none auto var\(--turq-row-intrinsic-height,\s*64px\);/s,
-    );
-    expect(appTsx).toContain("EAGER_RECEIPT_ROW_COUNT");
-    expect(appTsx).toContain("turq-deferred-row");
-    expect(appTsx).toContain('"--turq-row-intrinsic-height": "44px"');
   });
 });

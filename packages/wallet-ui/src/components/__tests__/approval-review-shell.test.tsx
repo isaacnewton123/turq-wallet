@@ -1,4 +1,4 @@
-import React, { act } from "react";
+import React, { StrictMode, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as realStellarXdr from "@turq/wallet-core/stellar-xdr";
@@ -316,6 +316,85 @@ describe("ApprovalReviewShell unified review flows", () => {
       clickButton(closeBtn);
     });
     expect(onCloseWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it("announces approved terminal state politely once under React.StrictMode and supports announceApproval=false", async () => {
+    const announceLive = vi.fn();
+    const adapter = createTestAdapter();
+
+    await act(async () => {
+      root?.render(
+        <StrictMode>
+          <PlatformAdapterProvider adapter={adapter}>
+            <WalletTestProvider value={createTestWallet({ announceLive })}>
+              <ApprovalReviewShell
+                headerLabel="Turq Wallet"
+                title="Approve request"
+                review={{ actionLabel: "Sign message" }}
+                terminalState={null}
+              />
+            </WalletTestProvider>
+          </PlatformAdapterProvider>
+        </StrictMode>,
+      );
+    });
+    expect(announceLive).not.toHaveBeenCalled();
+
+    await act(async () => {
+      root?.render(
+        <StrictMode>
+          <PlatformAdapterProvider adapter={adapter}>
+            <WalletTestProvider value={createTestWallet({ announceLive })}>
+              <ApprovalReviewShell
+                headerLabel="Turq Wallet"
+                title="Approve request"
+                review={{ actionLabel: "Sign message" }}
+                terminalState={{
+                  outcome: "approved",
+                  title: "Approved and signed",
+                  message: "Approved and signed.",
+                }}
+              />
+            </WalletTestProvider>
+          </PlatformAdapterProvider>
+        </StrictMode>,
+      );
+    });
+
+    expect(announceLive).toHaveBeenCalledTimes(1);
+    expect(announceLive).toHaveBeenCalledWith("polite", "Approved and signed.");
+    expect(findByTestId(dom.container, "approval-terminal-approved")?.textContent).toContain(
+      "Approved and signed.",
+    );
+
+    // Caller opt-out via announceApproval: false suppresses duplicate announcements
+    announceLive.mockClear();
+    await act(async () => {
+      root?.render(
+        <StrictMode>
+          <PlatformAdapterProvider adapter={adapter}>
+            <WalletTestProvider value={createTestWallet({ announceLive })}>
+              <ApprovalReviewShell
+                headerLabel="Turq Wallet"
+                title="Approve request"
+                review={{ actionLabel: "Sign message" }}
+                terminalState={{
+                  outcome: "approved",
+                  title: "Approved & Signed",
+                  message: "Approved & Signed",
+                  announceApproval: false,
+                }}
+              />
+            </WalletTestProvider>
+          </PlatformAdapterProvider>
+        </StrictMode>,
+      );
+    });
+
+    expect(announceLive).not.toHaveBeenCalled();
+    expect(findByTestId(dom.container, "approval-terminal-approved")?.textContent).toContain(
+      "Approved & Signed",
+    );
   });
 
   it("FullTxApprovalView renders plain-language action label and recovers in-place via Retry check after simulation failure", async () => {

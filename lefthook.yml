@@ -46,6 +46,7 @@ pre-commit:
       glob:
         - ".github/release-governance.json"
         - "scripts/sync-release-governance.mjs"
+        - "scripts/verify-api-docs-parity.mjs"
         - "scripts/verify-bundle-guardrails.mjs"
         - "scripts/verify-ci-path-filters.mjs"
         - "scripts/verify-security-docs-parity.mjs"
@@ -80,6 +81,7 @@ pre-commit:
         - ".env.example"
         - "mintlify/openapi.yaml"
         - "mintlify/api-reference.mdx"
+        - "mintlify/post-quantum-security.mdx"
         - "docs/architecture.md"
         - "docs/security-and-testing.md"
         - "README.md"

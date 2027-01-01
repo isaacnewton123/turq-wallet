@@ -6,6 +6,7 @@ import { usePlatformNavigation, usePlatformServices } from "../context/platform-
 import { useWalletActions, useWalletData } from "../context/wallet-context";
 import type { ApprovalStatus, BalanceEntry } from "../types";
 import { AccessibleDialog } from "./accessible-dialog";
+import { CompactTextLink } from "./compact-target";
 import { CopyButton } from "./copy-button";
 import { fluidButtonClassName } from "./fluid-button";
 import { TechDetails, TechDetailsList, TechDetailsRow } from "./tech-details";
@@ -73,7 +74,7 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
   const LinkComponent = navigation.Link;
   const { stroops } = services;
   const { activity } = useWalletData();
-  const { openReceiveModal, announceNotice } = useWalletActions();
+  const { openReceiveModal } = useWalletActions();
 
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const meta = stroops.friendlyAssetMeta(token.sac_address, token.asset);
@@ -102,12 +103,12 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
               {meta.symbol.slice(0, 4)}
             </div>
             <div className="min-w-0">
-              <h2
+              <h1
                 id="token-detail-title"
                 className="truncate text-base font-semibold text-ink @sm/dialog:text-lg"
               >
                 {meta.name}
-              </h2>
+              </h1>
               <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                 <p className="text-xs text-muted">{meta.symbol} on Stellar</p>
                 <TestnetBadge data-testid="token-detail-testnet-badge" />
@@ -172,7 +173,7 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
         </div>
 
         <div className="min-w-0 space-y-2 @sm/dialog:space-y-2.5">
-          <h3 className="text-xs font-semibold text-muted">Recent {meta.symbol} activity</h3>
+          <h2 className="text-xs font-semibold text-muted">Recent {meta.symbol} activity</h2>
           {tokenActivity.length === 0 ? (
             <div className="rounded-2xl bg-well p-3.5 text-center text-xs text-muted @sm/dialog:p-4">
               No {meta.symbol} activity yet.
@@ -211,16 +212,16 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
                         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted">
                           {relativeTime && <time dateTime={row.created_at}>{relativeTime}</time>}
                           {row.tx_hash && (
-                            <a
+                            <CompactTextLink
                               href={stroops.stellarExpertTxUrl(row.tx_hash)}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                              className="gap-1 font-medium text-primary hover:underline"
                             >
                               Receipt
                               <span className="sr-only"> for {row.summary}</span>
                               <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                            </a>
+                            </CompactTextLink>
                           )}
                         </div>
                       </div>
@@ -265,29 +266,18 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
                     copiedIconClassName="text-success"
                     errorIconClassName="text-danger"
                     errorClassName="text-danger"
-                    onCopySuccess={() =>
-                      announceNotice("success", "Token contract address copied.", {
-                        durationMs: 2400,
-                      })
-                    }
-                    onCopyError={() =>
-                      announceNotice(
-                        "error",
-                        "Could not copy token contract address. Select and copy it manually.",
-                      )
-                    }
                     liveStatus={{
                       copiedMessage: "Token contract address copied.",
                       errorMessage:
                         "Could not copy token contract address. Select and copy it manually.",
                     }}
-                    className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-1 text-caption font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+                    className="inline-flex items-center gap-1 touch-target-24 rounded-full bg-card px-2.5 py-1 text-caption font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
                   />
                   <a
                     href={stroops.stellarExpertContractUrl(token.sac_address)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-1 text-caption font-semibold text-primary transition-colors duration-150 hover:bg-container-high"
+                    className="inline-flex items-center gap-1 touch-target-24 rounded-full bg-card px-2.5 py-1 text-caption font-semibold text-primary transition-colors duration-150 hover:bg-container-high"
                   >
                     Explorer
                     <ExternalLink className="h-3 w-3" aria-hidden="true" />

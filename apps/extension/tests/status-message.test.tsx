@@ -706,6 +706,146 @@ describe("StatusMessage", () => {
     ).toHaveLength(1);
   });
 
+  it("announces ConfirmDappView load errors assertively via useLiveAnnouncer and renders ReviewErrorBox with live={false}", async () => {
+    const adapter = createMockPlatformAdapter();
+
+    // Case 1: Missing reqId
+    const announceMissing = vi.fn();
+    await act(async () => {
+      env.root.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider
+            value={createMockWallet({ status: "unlocked", announceLive: announceMissing })}
+          >
+            <ConfirmDappView />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+    });
+
+    expect(announceMissing).toHaveBeenCalledTimes(1);
+    expect(announceMissing).toHaveBeenCalledWith(
+      "assertive",
+      "Missing approval request identifier.",
+    );
+    expect(env.container.findAll((el) => el.getAttribute("role") === "alert")).toHaveLength(0);
+    expect(
+      env.container.findAll((el) => el.getAttribute("aria-live") === "assertive"),
+    ).toHaveLength(0);
+    expect(env.container.textContent).toContain("Missing approval request identifier.");
+
+    // Case 2: getPendingDappRequest returns null (expired/already handled)
+    await env.cleanup();
+    env = createFakeDomMount(
+      { createRoot, act },
+      { windowOverrides: { location: { search: "?reqId=req-expired" } } },
+    );
+    mockGetPendingDappRequest.mockReset();
+    mockGetPendingDappRequest.mockResolvedValueOnce(null);
+    const announceExpired = vi.fn();
+
+    await act(async () => {
+      env.root.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider
+            value={createMockWallet({ status: "unlocked", announceLive: announceExpired })}
+          >
+            <ConfirmDappView />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    expect(announceExpired).toHaveBeenCalledTimes(1);
+    expect(announceExpired).toHaveBeenCalledWith(
+      "assertive",
+      "This approval request has expired or was already handled.",
+    );
+    expect(env.container.findAll((el) => el.getAttribute("role") === "alert")).toHaveLength(0);
+    expect(env.container.textContent).toContain(
+      "This approval request has expired or was already handled.",
+    );
+
+    // Case 3: getPendingDappRequest rejects
+    await env.cleanup();
+    env = createFakeDomMount(
+      { createRoot, act },
+      { windowOverrides: { location: { search: "?reqId=req-fail" } } },
+    );
+    mockGetPendingDappRequest.mockReset();
+    mockGetPendingDappRequest.mockRejectedValueOnce(new Error("Background worker unavailable"));
+    const announceRejected = vi.fn();
+
+    await act(async () => {
+      env.root.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider
+            value={createMockWallet({ status: "unlocked", announceLive: announceRejected })}
+          >
+            <ConfirmDappView />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    expect(announceRejected).toHaveBeenCalledTimes(1);
+    expect(announceRejected).toHaveBeenCalledWith("assertive", "Background worker unavailable");
+    expect(env.container.findAll((el) => el.getAttribute("role") === "alert")).toHaveLength(0);
+    expect(env.container.textContent).toContain("Background worker unavailable");
+  });
+
+  it("announces approval politely via ApprovalReviewShell when ConfirmDappView approves a request", async () => {
+    vi.useFakeTimers();
+    const announceLive = vi.fn();
+    const adapter = createMockPlatformAdapter();
+    const initialRequest: PendingDappApproval = {
+      reqId: "req-approve-1",
+      origin: "https://pulse.turqwallet.xyz",
+      method: "turq:connect",
+      params: {
+        appName: "TurqPulse",
+      },
+      createdAt: "2026-01-01T00:00:00Z",
+      expiresAt: Date.now() + 60_000,
+    };
+
+    await act(async () => {
+      env.root.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={createMockWallet({ status: "unlocked", announceLive })}>
+            <ConfirmDappView initialRequest={initialRequest} />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+    });
+
+    const approveBtn = env.container.findAll(
+      (el) => el.getAttribute("data-testid") === "dapp-confirm-approve-btn",
+    )[0]!;
+    expect(approveBtn).toBeTruthy();
+    const reactPropsKey = Object.keys(approveBtn).find((key) => key.startsWith("__reactProps$"));
+    expect(reactPropsKey).toBeTruthy();
+    const onClick = (approveBtn as unknown as Record<string, { onClick: () => void }>)[
+      reactPropsKey!
+    ]!.onClick;
+
+    await act(async () => {
+      onClick();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(announceLive).toHaveBeenCalledTimes(1);
+    expect(announceLive).toHaveBeenCalledWith("polite", "Approved and signed.");
+    const approvedCard = env.container.findAll(
+      (el) => el.getAttribute("data-testid") === "approval-terminal-approved",
+    );
+    expect(approvedCard).toHaveLength(1);
+    expect(approvedCard[0]!.textContent).toContain("Approved and signed.");
+  });
+
   it("hoists a persistent sr-only StatusMessage above Suspense in ActiveRouteView without duplicating visual fallback text", async () => {
     let pushRoute!: (href: string) => void;
     function RouterBridge() {

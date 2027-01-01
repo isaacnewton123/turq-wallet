@@ -15,10 +15,10 @@ import {
 } from "../approval-review-shell";
 import { fluidButtonClassName } from "../fluid-button";
 import { FullReviewGateScaffold, FullReviewScaffold } from "../full-approval-screen";
+import { InspectableAddress } from "../inspectable-address";
 import { ReviewErrorBox } from "../review-card";
 import { ScrollableRegion } from "../scrollable-region";
 import {
-  InspectableAddress,
   SorobanTxAuthReview,
   extractBundledActionsFromTxAuth,
   summarizeSorobanTxAuth,

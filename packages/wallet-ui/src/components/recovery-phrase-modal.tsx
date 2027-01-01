@@ -1,7 +1,8 @@
 "use client";
 
-import { AlertTriangle, Clock, EyeOff, KeyRound, Pause, Play, Plus, X } from "lucide-react";
+import { AlertTriangle, Clock, EyeOff, KeyRound, Pause, Plus, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { getToggleButtonProps } from "../lib/a11y-controls";
 import type { AnnounceNoticeOptions, ToastKind } from "../types";
 import { AccessibleDialog } from "./accessible-dialog";
 import { fluidButtonClassName } from "./fluid-button";
@@ -191,9 +192,9 @@ function RecoveryPhraseDialog({
               <KeyRound className="h-4 w-4 @sm/dialog:h-5 @sm/dialog:w-5" aria-hidden="true" />
             </div>
             <div>
-              <h2 id={titleId} className="text-base font-semibold text-ink @sm/dialog:text-lg">
+              <h1 id={titleId} className="text-base font-semibold text-ink @sm/dialog:text-lg">
                 Your recovery phrase
-              </h2>
+              </h1>
               <p className="text-xs text-muted">24-word backup key</p>
             </div>
           </div>
@@ -258,7 +259,7 @@ function RecoveryPhraseDialog({
                     <button
                       type="button"
                       data-testid="recovery-phrase-pause-btn"
-                      aria-pressed={isPaused}
+                      {...getToggleButtonProps(isPaused)}
                       onClick={handleTogglePause}
                       className={fluidButtonClassName(
                         "sm",
@@ -269,12 +270,8 @@ function RecoveryPhraseDialog({
                         }`,
                       )}
                     >
-                      {isPaused ? (
-                        <Play className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      ) : (
-                        <Pause className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      )}
-                      {isPaused ? "Resume timer" : "Pause timer"}
+                      <Pause className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      Pause timer
                     </button>
                   </>
                 ) : null}

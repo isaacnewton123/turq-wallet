@@ -23,6 +23,7 @@ import {
   inspectSorobanAuthPreimageXdr,
   inspectSorobanTransactionAuthXdr,
   inspectSorobanTransactionEnvelopeXdr,
+  resolveExpirationLedger,
   signAndEnforceEnvelope,
   simulateContractRead,
   simulateRawRpc,
@@ -1332,5 +1333,116 @@ describe("simulateContractRead", () => {
     expect(timeoutErr).toBeInstanceOf(FetchTimeoutError);
     expect(isTimeoutError(timeoutErr)).toBe(true);
     expect(isAbortError(timeoutErr)).toBe(false);
+  });
+});
+
+describe("resolveExpirationLedger", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("posts JSON-RPC getLatestLedger with an AbortSignal and returns sequence + 60", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            id: "ledger_hash",
+            protocolVersion: 30,
+            sequence: 123_456,
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    const controller = new AbortController();
+    const expiration = await resolveExpirationLedger("https://soroban-testnet.stellar.org", {
+      signal: controller.signal,
+    });
+
+    expect(expiration).toBe(123_516);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe("https://soroban-testnet.stellar.org");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "getLatestLedger",
+    });
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+    expect(init?.signal?.aborted).toBe(false);
+    controller.abort();
+    expect(init?.signal?.aborted).toBe(true);
+  });
+
+  it("falls back to 60_000 on timeout or RPC error responses", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementationOnce((_input, init) => {
+      return new Promise<Response>((_resolve, reject) => {
+        const onAbort = () => {
+          reject(init?.signal?.reason ?? new DOMException("Timed out", "TimeoutError"));
+        };
+        if (init?.signal?.aborted) {
+          onAbort();
+          return;
+        }
+        init?.signal?.addEventListener("abort", onAbort, { once: true });
+      });
+    });
+
+    const timedOut = await resolveExpirationLedger("https://soroban-testnet.stellar.org", {
+      timeoutMs: 15,
+    });
+    expect(timedOut).toBe(60_000);
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32000, message: "boom" } }),
+        {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        },
+      ),
+    );
+    const rpcErrFallback = await resolveExpirationLedger("https://soroban-testnet.stellar.org");
+    expect(rpcErrFallback).toBe(60_000);
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response("Service Unavailable", { status: 503 }),
+    );
+    const httpErrFallback = await resolveExpirationLedger("https://soroban-testnet.stellar.org");
+    expect(httpErrFallback).toBe(60_000);
+  });
+
+  it("re-throws AbortError when cancelled by caller signal", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementationOnce((_input, init) => {
+      return new Promise<Response>((_resolve, reject) => {
+        const onAbort = () => {
+          reject(init?.signal?.reason ?? new DOMException("Aborted", "AbortError"));
+        };
+        if (init?.signal?.aborted) {
+          onAbort();
+          return;
+        }
+        init?.signal?.addEventListener("abort", onAbort, { once: true });
+      });
+    });
+
+    const controller = new AbortController();
+    const pending = resolveExpirationLedger("https://soroban-testnet.stellar.org", {
+      signal: controller.signal,
+    });
+    controller.abort();
+
+    let caught: unknown;
+    try {
+      await pending;
+    } catch (err) {
+      caught = err;
+    }
+    expect(isAbortError(caught)).toBe(true);
+    expect(isTimeoutError(caught)).toBe(false);
   });
 });

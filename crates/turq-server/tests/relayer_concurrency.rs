@@ -19,11 +19,8 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use serde::Deserialize;
 use serde_json::{json, Value};
-use stellar_xdr::{
-    LedgerKey, Limits, ReadXdr, ScVal, SorobanTransactionData, TransactionEnvelope, WriteXdr,
-};
+use stellar_xdr::{Limits, ScVal, SorobanTransactionData, WriteXdr};
 use tokio::sync::{Barrier, RwLock};
 
 #[derive(Clone, Debug)]
@@ -64,8 +61,7 @@ struct MockRelayerRpcState {
     simulate_calls: AtomicUsize,
     friendbot_calls: AtomicUsize,
     send_tx_calls: AtomicUsize,
-    in_flight: Arc<AtomicUsize>,
-    max_in_flight: AtomicUsize,
+    metrics: common::RpcCallMetrics,
 }
 
 impl MockRelayerRpcState {
@@ -77,8 +73,7 @@ impl MockRelayerRpcState {
             simulate_calls: AtomicUsize::new(0),
             friendbot_calls: AtomicUsize::new(0),
             send_tx_calls: AtomicUsize::new(0),
-            in_flight: Arc::new(AtomicUsize::new(0)),
-            max_in_flight: AtomicUsize::new(0),
+            metrics: common::RpcCallMetrics::new(),
         }
     }
 
@@ -87,19 +82,13 @@ impl MockRelayerRpcState {
         self.simulate_calls.store(0, Ordering::SeqCst);
         self.friendbot_calls.store(0, Ordering::SeqCst);
         self.send_tx_calls.store(0, Ordering::SeqCst);
-        self.in_flight.store(0, Ordering::SeqCst);
-        self.max_in_flight.store(0, Ordering::SeqCst);
+        self.metrics.reset();
     }
-}
-
-#[derive(Deserialize)]
-struct FriendbotQuery {
-    addr: String,
 }
 
 async fn mock_friendbot_handler(
     State(rpc_state): State<Arc<MockRelayerRpcState>>,
-    Query(q): Query<FriendbotQuery>,
+    Query(q): Query<common::FriendbotQuery>,
 ) -> impl IntoResponse {
     rpc_state.friendbot_calls.fetch_add(1, Ordering::SeqCst);
     rpc_state
@@ -119,8 +108,7 @@ async fn mock_relayer_rpc_handler(
 
     let result: Result<Value, (i64, String)> = match req.method.as_str() {
         "getLedgerEntries" => {
-            let _guard =
-                common::InFlightGuard::enter(rpc_state.in_flight.clone(), &rpc_state.max_in_flight);
+            let _guard = rpc_state.metrics.enter_call();
             rpc_state
                 .get_ledger_entries_calls
                 .fetch_add(1, Ordering::SeqCst);
@@ -132,45 +120,15 @@ async fn mock_relayer_rpc_handler(
                 tokio::time::sleep(cfg.phase1_delay).await;
             }
 
-            let keys = req
-                .params
-                .get("keys")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default();
             let accounts = rpc_state.classic_accounts.read().await;
-            let mut entries = Vec::new();
-            for key_val in keys {
-                let Some(key_b64) = key_val.as_str() else {
-                    continue;
-                };
-                if let Ok(LedgerKey::Account(acct_key)) =
-                    LedgerKey::from_xdr_base64(key_b64, Limits::none())
-                {
-                    let g_addr = common::account_id_to_g(&acct_key.account_id);
-                    if let Some(&seq) = accounts.get(&g_addr) {
-                        let xdr = common::encode_account_entry_xdr(
-                            acct_key.account_id,
-                            100_000_000_000,
-                            seq,
-                        )
-                        .expect("entry xdr");
-                        entries.push(json!({
-                            "key": key_b64,
-                            "xdr": xdr,
-                            "lastModifiedLedgerSeq": 50_000
-                        }));
-                    }
-                }
-            }
-            Ok(json!({
-                "entries": entries,
-                "latestLedger": 50_000
-            }))
+            Ok(common::get_ledger_account_entries_response(
+                &req.params,
+                50_000,
+                |g_addr| accounts.get(g_addr).map(|&seq| (100_000_000_000, seq)),
+            ))
         }
         "simulateTransaction" => {
-            let _guard =
-                common::InFlightGuard::enter(rpc_state.in_flight.clone(), &rpc_state.max_in_flight);
+            let _guard = rpc_state.metrics.enter_call();
             rpc_state.simulate_calls.fetch_add(1, Ordering::SeqCst);
 
             if let Some(barrier) = &cfg.phase1_barrier {
@@ -180,16 +138,7 @@ async fn mock_relayer_rpc_handler(
                 tokio::time::sleep(cfg.phase1_delay).await;
             }
 
-            let tx_b64 = req
-                .params
-                .get("transaction")
-                .and_then(Value::as_str)
-                .expect("transaction xdr");
-            let env = TransactionEnvelope::from_xdr_base64(tx_b64, Limits::none())
-                .expect("decode envelope");
-            let TransactionEnvelope::Tx(v1) = env else {
-                panic!("expected v1 envelope");
-            };
+            let v1 = common::decode_v1_envelope_from_params(&req.params);
             let source_g = common::muxed_to_g(&v1.tx.source_account);
             let account_present = rpc_state
                 .classic_accounts
@@ -229,18 +178,10 @@ async fn mock_relayer_rpc_handler(
         }
         "sendTransaction" => {
             let n = rpc_state.send_tx_calls.fetch_add(1, Ordering::SeqCst) + 1;
-            let tx_b64 = req
-                .params
-                .get("transaction")
-                .and_then(Value::as_str)
-                .expect("transaction xdr");
-            let env = TransactionEnvelope::from_xdr_base64(tx_b64, Limits::none())
-                .expect("decode envelope");
-            if let TransactionEnvelope::Tx(v1) = env {
-                let source_g = common::muxed_to_g(&v1.tx.source_account);
-                if let Some(seq) = rpc_state.classic_accounts.write().await.get_mut(&source_g) {
-                    *seq = v1.tx.seq_num.0;
-                }
+            let v1 = common::decode_v1_envelope_from_params(&req.params);
+            let source_g = common::muxed_to_g(&v1.tx.source_account);
+            if let Some(seq) = rpc_state.classic_accounts.write().await.get_mut(&source_g) {
+                *seq = v1.tx.seq_num.0;
             }
             Ok(json!({
                 "status": "PENDING",
@@ -317,9 +258,9 @@ async fn steady_state_overlaps_sequence_lookup_and_simulation_with_barrier() {
     assert_eq!(harness.rpc_state.simulate_calls.load(Ordering::SeqCst), 1);
     assert_eq!(harness.rpc_state.friendbot_calls.load(Ordering::SeqCst), 0);
     assert!(
-        harness.rpc_state.max_in_flight.load(Ordering::SeqCst) >= 2,
+        harness.rpc_state.metrics.max_in_flight() >= 2,
         "expected getLedgerEntries and simulateTransaction to overlap in flight, observed max_in_flight={}",
-        harness.rpc_state.max_in_flight.load(Ordering::SeqCst)
+        harness.rpc_state.metrics.max_in_flight()
     );
 }
 

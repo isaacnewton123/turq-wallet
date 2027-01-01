@@ -17,7 +17,6 @@ export interface RecoveryPhraseGridProps {
   testId: string;
   copyLabel?: string;
   copiedNotice?: string;
-  copyErrorNotice?: string;
   announceNotice?: (kind: ToastKind, text: string, options?: AnnounceNoticeOptions) => void;
   leadingActions?: ReactNode;
   trailingActions?: ReactNode;
@@ -42,7 +41,7 @@ const RESPONSIVE_CLASSES: Record<
   viewport: {
     wrapper: "space-y-4",
     copyButton:
-      "inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high sm:px-3.5",
+      "inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50 sm:px-3.5",
     grid: INTRINSIC_GRID_CLASS,
     item: "flex min-w-0 items-center gap-1 rounded-xl bg-well px-2 py-1.5 font-mono text-caption sm:gap-1.5 sm:px-2.5 sm:py-2 sm:text-xs",
     index: "shrink-0 text-2xs text-muted sm:text-caption",
@@ -50,7 +49,7 @@ const RESPONSIVE_CLASSES: Record<
   container: {
     wrapper: "space-y-4 @sm/wallet:space-y-5",
     copyButton:
-      "inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:px-3.5",
+      "inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50 @sm/wallet:px-3.5",
     grid: INTRINSIC_GRID_CLASS,
     item: "flex min-w-0 items-center gap-1 rounded-xl bg-well px-2 py-1.5 font-mono text-caption @sm/wallet:gap-1.5 @sm/wallet:px-2.5 @sm/wallet:py-2 @sm/wallet:text-xs",
     index: "shrink-0 text-2xs text-muted @sm/wallet:text-caption",
@@ -58,7 +57,7 @@ const RESPONSIVE_CLASSES: Record<
   dialog: {
     wrapper: "space-y-4",
     copyButton:
-      "inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/dialog:px-3.5",
+      "inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50 @sm/dialog:px-3.5",
     grid: INTRINSIC_GRID_CLASS,
     item: "flex min-w-0 items-center gap-1 rounded-xl bg-well px-2 py-1.5 font-mono text-caption @sm/dialog:gap-1.5 @sm/dialog:px-2.5 @sm/dialog:py-2 @sm/dialog:text-xs",
     index: "shrink-0 text-2xs text-muted @sm/dialog:text-caption",
@@ -70,7 +69,6 @@ export function RecoveryPhraseGrid({
   testId,
   copyLabel = DEFAULT_COPY_LABEL,
   copiedNotice = DEFAULT_COPIED_NOTICE,
-  copyErrorNotice = DEFAULT_COPY_ERROR_NOTICE,
   announceNotice,
   leadingActions,
   trailingActions,
@@ -79,11 +77,13 @@ export function RecoveryPhraseGrid({
   responsiveMode = "viewport",
 }: RecoveryPhraseGridProps) {
   const words = useMemo(() => mnemonic.trim().split(/\s+/).filter(Boolean), [mnemonic]);
+  const isCopyDisabled = loading || words.length === 0;
   const classes = RESPONSIVE_CLASSES[responsiveMode];
 
   const copyButton = (
     <CopyButton
       text={mnemonic}
+      disabled={isCopyDisabled}
       label={copyLabel}
       copiedLabel="Copied"
       errorLabel="Copy failed"
@@ -93,10 +93,10 @@ export function RecoveryPhraseGrid({
       errorIconClassName="text-danger"
       errorClassName="text-danger"
       onCopySuccess={() => announceNotice?.("success", copiedNotice, { durationMs: 2400 })}
-      onCopyError={() => announceNotice?.("error", copyErrorNotice)}
+      onCopyError={() => announceNotice?.("error", DEFAULT_COPY_ERROR_NOTICE)}
       liveStatus={{
         copiedMessage: copiedNotice,
-        errorMessage: copyErrorNotice,
+        errorMessage: DEFAULT_COPY_ERROR_NOTICE,
       }}
       className={classes.copyButton}
     />

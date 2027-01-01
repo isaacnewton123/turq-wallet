@@ -270,6 +270,33 @@ impl AuthenticatedToken {
     }
 }
 
+/// Authoritative server-computed lifecycle status for a scoped agent token.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TokenLifecycleStatus {
+    /// Token is not revoked and has not reached its expiration timestamp.
+    Active,
+    /// Token has reached or passed its expiration timestamp without being revoked.
+    Expired,
+    /// Token has been explicitly revoked by the wallet owner.
+    Revoked,
+}
+
+impl TokenLifecycleStatus {
+    /// Classifies token lifecycle status using the same precedence as
+    /// [`AuthenticatedToken::check_access`].
+    #[must_use]
+    pub fn classify(revoked_at: Option<&str>, expires_at: &str, now: DateTime<Utc>) -> Self {
+        if revoked_at.is_some() {
+            Self::Revoked
+        } else if parse_rfc3339(expires_at).is_none_or(|exp| now >= exp) {
+            Self::Expired
+        } else {
+            Self::Active
+        }
+    }
+}
+
 /// Public summary of a scoped agent token (never contains bearer secrets or hashes).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScopedTokenSummary {
@@ -295,6 +322,8 @@ pub struct ScopedTokenSummary {
     pub expires_at: String,
     /// RFC-3339 revocation timestamp, if revoked.
     pub revoked_at: Option<String>,
+    /// Authoritative server-computed lifecycle status (`active`, `expired`, or `revoked`).
+    pub status: TokenLifecycleStatus,
     /// RFC-3339 creation timestamp.
     pub created_at: String,
 }
@@ -1062,6 +1091,8 @@ impl TurqDb {
         )
         .await?;
 
+        let status = TokenLifecycleStatus::classify(None, &exp_str, now);
+
         Ok(ScopedTokenSummary {
             token_id,
             c_address: params.c_address,
@@ -1074,6 +1105,7 @@ impl TurqDb {
             allowed_contracts: params.allowed_contracts,
             expires_at: exp_str,
             revoked_at: None,
+            status,
             created_at: now_str,
         })
     }
@@ -1144,7 +1176,7 @@ impl TurqDb {
             let daily_used = usage_by_token
                 .remove(&token_id)
                 .unwrap_or(StroopAmount::ZERO);
-            out.push(Self::decode_token_summary(row, daily_used)?);
+            out.push(Self::decode_token_summary(row, daily_used, now)?);
         }
         Ok(out)
     }
@@ -1152,9 +1184,13 @@ impl TurqDb {
     fn decode_token_summary(
         row: sqlx::sqlite::SqliteRow,
         daily_used: StroopAmount,
+        now: DateTime<Utc>,
     ) -> Result<ScopedTokenSummary, AppError> {
         let token_id: String = row.try_get("token_id")?;
         let decoded = decode_token_policy(&row)?;
+        let expires_at: String = row.try_get("expires_at")?;
+        let revoked_at: Option<String> = row.try_get("revoked_at")?;
+        let status = TokenLifecycleStatus::classify(revoked_at.as_deref(), &expires_at, now);
         Ok(ScopedTokenSummary {
             token_id,
             c_address: row.try_get("c_address")?,
@@ -1165,8 +1201,9 @@ impl TurqDb {
             daily_spent_or_pending_stroops: daily_used,
             allowed_recipients: decoded.allowed_recipients,
             allowed_contracts: decoded.allowed_contracts,
-            expires_at: row.try_get("expires_at")?,
-            revoked_at: row.try_get("revoked_at")?,
+            expires_at,
+            revoked_at,
+            status,
             created_at: row.try_get("created_at")?,
         })
     }
@@ -1189,7 +1226,7 @@ impl TurqDb {
         match row {
             Some(r) => {
                 let daily_used = self.compute_rolling_24h_used(token_id, now).await?;
-                Ok(Some(Self::decode_token_summary(r, daily_used)?))
+                Ok(Some(Self::decode_token_summary(r, daily_used, now)?))
             }
             None => Ok(None),
         }
@@ -3638,5 +3675,144 @@ mod tests {
             Ok(true)
         );
         assert_eq!(db.recipient_lookup_query_count() - q_second_chunk, 2);
+    }
+
+    #[test]
+    fn token_lifecycle_status_classify_and_serialize() {
+        let now = parse_rfc3339("2026-06-15T12:00:00Z").expect("valid now");
+        let future = "2026-06-15T12:00:01Z";
+        let exact = "2026-06-15T12:00:00Z";
+        let past = "2026-06-15T11:59:59Z";
+
+        assert_eq!(
+            TokenLifecycleStatus::classify(None, future, now),
+            TokenLifecycleStatus::Active
+        );
+        assert_eq!(
+            TokenLifecycleStatus::classify(None, exact, now),
+            TokenLifecycleStatus::Expired
+        );
+        assert_eq!(
+            TokenLifecycleStatus::classify(None, past, now),
+            TokenLifecycleStatus::Expired
+        );
+        assert_eq!(
+            TokenLifecycleStatus::classify(None, "not-a-timestamp", now),
+            TokenLifecycleStatus::Expired
+        );
+        // Revoked takes precedence over both active and expired timestamps.
+        assert_eq!(
+            TokenLifecycleStatus::classify(Some("2026-06-15T10:00:00Z"), future, now),
+            TokenLifecycleStatus::Revoked
+        );
+        assert_eq!(
+            TokenLifecycleStatus::classify(Some("2026-06-15T10:00:00Z"), past, now),
+            TokenLifecycleStatus::Revoked
+        );
+
+        assert_eq!(
+            serde_json::to_string(&TokenLifecycleStatus::Active).expect("serialize active"),
+            "\"active\""
+        );
+        assert_eq!(
+            serde_json::to_string(&TokenLifecycleStatus::Expired).expect("serialize expired"),
+            "\"expired\""
+        );
+        assert_eq!(
+            serde_json::to_string(&TokenLifecycleStatus::Revoked).expect("serialize revoked"),
+            "\"revoked\""
+        );
+    }
+
+    #[tokio::test]
+    async fn list_tokens_for_wallet_reports_active_expired_and_revoked_statuses() {
+        let db = TurqDb::connect(":memory:").await.expect("connect memory");
+        let c_address = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
+        let pk_hex = hex::encode([0x44u8; ML_DSA_65_PK_LEN]);
+        db.upsert_wallet(c_address, &pk_hex)
+            .await
+            .expect("upsert wallet");
+
+        let make_params = |label: &str| NewScopedTokenParams {
+            c_address: c_address.to_owned(),
+            label: label.to_owned(),
+            scopes: vec![TokenScope::ReadBalances],
+            per_tx_limit_stroops: StroopAmount(10_000_000),
+            daily_limit_stroops: StroopAmount(50_000_000),
+            allowed_recipients: vec![],
+            allowed_contracts: vec![],
+            ttl_seconds: 3_600,
+        };
+
+        let active_summary = db
+            .create_scoped_token(make_params("active-agent"), &hex::encode([0x11u8; 32]))
+            .await
+            .expect("create active token");
+        assert_eq!(active_summary.status, TokenLifecycleStatus::Active);
+
+        let expired_summary = db
+            .create_scoped_token(make_params("expired-agent"), &hex::encode([0x22u8; 32]))
+            .await
+            .expect("create expired token");
+
+        let revoked_summary = db
+            .create_scoped_token(make_params("revoked-agent"), &hex::encode([0x33u8; 32]))
+            .await
+            .expect("create revoked token");
+
+        let revoked_and_expired_summary = db
+            .create_scoped_token(
+                make_params("revoked-expired-agent"),
+                &hex::encode([0x44u8; 32]),
+            )
+            .await
+            .expect("create revoked+expired token");
+
+        let past_exp = format_rfc3339(Utc::now() - chrono::TimeDelta::seconds(60));
+        sqlx::query("UPDATE scoped_tokens SET expires_at = ? WHERE token_id IN (?, ?)")
+            .bind(&past_exp)
+            .bind(&expired_summary.token_id)
+            .bind(&revoked_and_expired_summary.token_id)
+            .execute(&db.pool)
+            .await
+            .expect("backdate expires_at");
+
+        db.revoke_token(c_address, &revoked_summary.token_id)
+            .await
+            .expect("revoke active token");
+        db.revoke_token(c_address, &revoked_and_expired_summary.token_id)
+            .await
+            .expect("revoke expired token");
+
+        let listed = db
+            .list_tokens_for_wallet(c_address)
+            .await
+            .expect("list tokens");
+        let by_id: HashMap<&str, &ScopedTokenSummary> = listed
+            .iter()
+            .map(|tok| (tok.token_id.as_str(), tok))
+            .collect();
+
+        assert_eq!(
+            by_id[active_summary.token_id.as_str()].status,
+            TokenLifecycleStatus::Active
+        );
+        assert_eq!(
+            by_id[expired_summary.token_id.as_str()].status,
+            TokenLifecycleStatus::Expired
+        );
+        assert_eq!(
+            by_id[revoked_summary.token_id.as_str()].status,
+            TokenLifecycleStatus::Revoked
+        );
+        assert_eq!(
+            by_id[revoked_and_expired_summary.token_id.as_str()].status,
+            TokenLifecycleStatus::Revoked
+        );
+
+        // Verify JSON serialization includes the expected snake_case status strings.
+        let expired_json =
+            serde_json::to_value(by_id[expired_summary.token_id.as_str()]).expect("json value");
+        assert_eq!(expired_json["status"], serde_json::json!("expired"));
     }
 }

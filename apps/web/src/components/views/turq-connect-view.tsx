@@ -256,6 +256,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
               ? "Your response is ready to return to the app."
               : "Your request has been approved and signed.",
           message: "Approved & Signed",
+          announceApproval: false,
           resultTestId: "turq-connect-result",
           signedOutput,
           returnUrl: redirectUrl,

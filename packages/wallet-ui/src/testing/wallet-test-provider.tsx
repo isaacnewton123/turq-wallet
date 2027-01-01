@@ -1,6 +1,7 @@
 import React, { useMemo } from "react";
 import { LiveAnnouncerContext, type LiveAnnouncerContextValue } from "../context/live-announcer";
 import {
+  INITIAL_RESOURCE_STATUS,
   WalletActionsContext,
   WalletAuthContext,
   WalletDataContext,
@@ -45,6 +46,9 @@ export function createWalletTestSlices(overrides?: WalletTestSlices): WalletTest
     approvals: [],
     pendingCount: 0,
     activity: [],
+    accountStatus: INITIAL_RESOURCE_STATUS,
+    activityStatus: INITIAL_RESOURCE_STATUS,
+    approvalsStatus: INITIAL_RESOURCE_STATUS,
     modalTarget: null,
     freezeModalOpen: false,
     receiveModalOpen: false,
