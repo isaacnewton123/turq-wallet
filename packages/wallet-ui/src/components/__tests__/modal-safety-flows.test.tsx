@@ -314,7 +314,7 @@ describe("Modal safety flows & guided key rotation", () => {
       (el) => el.getAttribute("data-testid") === "recovery-phrase-timer-status",
     );
     expect(pauseBtn).not.toBeNull();
-    expect(pauseBtn?.getAttribute("aria-pressed")).toBe("false");
+    expect(pauseBtn?.getAttribute("aria-pressed")).toBeNull();
     expect(pauseBtn?.textContent).toContain("Pause timer");
 
     // Advance 15s -> 45s left, then pause
@@ -325,7 +325,7 @@ describe("Modal safety flows & guided key rotation", () => {
     await act(async () => {
       pauseBtn?.dispatchEvent(new FakeEvent("click"));
     });
-    expect(pauseBtn?.getAttribute("aria-pressed")).toBe("true");
+    expect(pauseBtn?.getAttribute("aria-pressed")).toBeNull();
     expect(pauseBtn?.textContent).toContain("Resume timer");
     expect(countdown?.textContent).toContain("Auto-hide paused (45s left)");
     expect(statusRegion?.textContent).toContain("paused with 45 seconds remaining");
@@ -342,7 +342,7 @@ describe("Modal safety flows & guided key rotation", () => {
     await act(async () => {
       pauseBtn?.dispatchEvent(new FakeEvent("click"));
     });
-    expect(pauseBtn?.getAttribute("aria-pressed")).toBe("false");
+    expect(pauseBtn?.getAttribute("aria-pressed")).toBeNull();
     expect(pauseBtn?.textContent).toContain("Pause timer");
     expect(countdown?.textContent).toContain("Auto-hides in 45s");
     expect(statusRegion?.textContent).toContain("resumed with 45 seconds remaining");
@@ -355,7 +355,7 @@ describe("Modal safety flows & guided key rotation", () => {
     await act(async () => {
       pauseBtn?.dispatchEvent(new FakeEvent("click"));
     });
-    expect(pauseBtn?.getAttribute("aria-pressed")).toBe("true");
+    expect(pauseBtn?.getAttribute("aria-pressed")).toBeNull();
 
     dom.doc.visibilityState = "hidden";
     await act(async () => {

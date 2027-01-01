@@ -858,7 +858,7 @@ export function AgentsView() {
                           className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
                         >
                           <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-                          Manage
+                          Manage<span className="sr-only">{` ${tok.label}`}</span>
                         </button>
                       </div>
 

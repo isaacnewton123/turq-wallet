@@ -37,7 +37,6 @@ export function AddressPill({
     <button
       type="button"
       onClick={() => void copy(address)}
-      title={address}
       translate="no"
       data-copy-status={status}
       className={`inline-flex ${fluidButtonSizeClassName("sm-to-md")} items-center gap-1.5 rounded-full border border-hairline bg-well px-2.5 font-mono text-xs text-ink transition-colors duration-150 ease-out hover:border-primary/40 hover:bg-container-high sm:px-3 ${

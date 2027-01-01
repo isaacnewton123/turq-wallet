@@ -258,7 +258,6 @@ function RecoveryPhraseDialog({
                     <button
                       type="button"
                       data-testid="recovery-phrase-pause-btn"
-                      aria-pressed={isPaused}
                       onClick={handleTogglePause}
                       className={fluidButtonClassName(
                         "sm",
