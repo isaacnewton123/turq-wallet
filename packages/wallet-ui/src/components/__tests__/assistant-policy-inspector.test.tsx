@@ -362,6 +362,117 @@ describe("Shared AssistantPolicySummary, AgentsView inspector, and AgentSetupCar
     expect(revokeToken).toHaveBeenCalledWith(activeToken.token_id, expect.any(Function));
   });
 
+  it("AgentsView disconnect confirmation restores focus to Disconnect on Cancel and preserves AccessibleDialog focus restoration on close", async () => {
+    const activeToken = makeToken();
+    const listTokens = vi.fn(async () => [activeToken]);
+
+    const adapter = createMockPlatformAdapter({
+      navigation: {
+        pathname: "/agents",
+        searchParams: new URLSearchParams("tab=connected"),
+      },
+      services: {
+        api: {
+          listTokens,
+        },
+      },
+    });
+
+    mount(
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider value={createWalletTestSlices(BASE_WALLET_OVERRIDES)}>
+          <AgentsView />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const manageBtn = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === `manage-token-${activeToken.token_id}`,
+    );
+    expect(manageBtn).not.toBeNull();
+    manageBtn!.focus();
+
+    await act(async () => {
+      manageBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    const dialog = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "assistant-inspector-dialog",
+    );
+    expect(dialog).not.toBeNull();
+
+    // Focus and click Disconnect -> moves focus to Cancel
+    const disconnectBtn = findElement(
+      dialog!,
+      (el) => el.getAttribute("data-testid") === "inspector-disconnect-btn",
+    );
+    expect(disconnectBtn).not.toBeNull();
+    disconnectBtn!.focus();
+
+    await act(async () => {
+      disconnectBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    const cancelBtn = findElement(
+      dialog!,
+      (el) => el.getAttribute("data-testid") === "inspector-cancel-disconnect-btn",
+    );
+    expect(cancelBtn).not.toBeNull();
+    expect(dom.doc.activeElement).toBe(cancelBtn);
+    expect(dom.doc.activeElement?.isConnected).toBe(true);
+
+    // Focus and click Cancel -> restores focus to remounted Disconnect button
+    cancelBtn!.focus();
+    await act(async () => {
+      cancelBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    const disconnectBtnAfterCancel = findElement(
+      dialog!,
+      (el) => el.getAttribute("data-testid") === "inspector-disconnect-btn",
+    );
+    expect(disconnectBtnAfterCancel).not.toBeNull();
+    expect(dom.doc.activeElement).toBe(disconnectBtnAfterCancel);
+    expect(dom.doc.activeElement?.isConnected).toBe(true);
+
+    // Re-enter disconnect confirmation, then close dialog -> AccessibleDialog restores focus to Manage trigger
+    disconnectBtnAfterCancel!.focus();
+    await act(async () => {
+      disconnectBtnAfterCancel?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    const cancelBtnAgain = findElement(
+      dialog!,
+      (el) => el.getAttribute("data-testid") === "inspector-cancel-disconnect-btn",
+    );
+    expect(dom.doc.activeElement).toBe(cancelBtnAgain);
+
+    const closeBtn = findElement(
+      dialog!,
+      (el) => el.getAttribute("aria-label") === "Close assistant inspector",
+    );
+    expect(closeBtn).not.toBeNull();
+    await act(async () => {
+      closeBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    expect(
+      findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "assistant-inspector-dialog",
+      ),
+    ).toBeNull();
+    expect(dom.doc.activeElement).toBe(manageBtn);
+    expect(dom.doc.activeElement?.isConnected).toBe(true);
+  });
+
   it("AgentSetupCard renders built-in pairing input on web and navigates for both links and session IDs", async () => {
     const push = vi.fn();
     const adapter = createMockPlatformAdapter({
