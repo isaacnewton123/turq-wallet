@@ -183,7 +183,7 @@ describe("RecoveryPhraseGrid and unified backup copy wiring", () => {
     expect(wordSpan?.className).toContain("text-ink");
     expect(wordSpan?.className).not.toContain("truncate");
 
-    // Empty / whitespace-only mnemonic renders 0 items
+    // Empty / whitespace-only mnemonic renders 0 items and disables CopyButton
     await act(async () => {
       dom.root.render(
         <RecoveryPhraseGrid mnemonic={"   \n\t  "} testId="empty-grid" responsiveMode="viewport" />,
@@ -198,6 +198,12 @@ describe("RecoveryPhraseGrid and unified backup copy wiring", () => {
     );
     expect(viewportGrid?.className).not.toContain("md:grid-cols-4");
     expect(findElements(viewportGrid!, (el) => el.tagName === "LI").length).toBe(0);
+    const emptyCopyBtn = findElement(
+      dom.container,
+      (el) => el.tagName === "BUTTON" && el.textContent.includes("Copy phrase"),
+    );
+    expect(emptyCopyBtn?.hasAttribute("disabled")).toBe(true);
+    expect(emptyCopyBtn?.className).toContain("disabled:opacity-50");
 
     // Dialog responsive mode keeps @sm/dialog item classes while using the intrinsic auto-fit grid
     await act(async () => {
@@ -224,12 +230,18 @@ describe("RecoveryPhraseGrid and unified backup copy wiring", () => {
     expect(findElements(dialogItems[0]!, (el) => el.tagName === "SPAN")[0]?.className).toContain(
       "@sm/dialog:text-caption",
     );
+    const dialogCopyBtn = findElement(
+      dom.container,
+      (el) => el.tagName === "BUTTON" && el.textContent.includes("Copy phrase"),
+    );
+    expect(dialogCopyBtn?.hasAttribute("disabled")).toBe(false);
+    expect(dialogCopyBtn?.className).toContain("disabled:opacity-50");
 
-    // Loading state replaces grid with message while keeping action slots
+    // Loading state replaces grid with message while keeping action slots and disabling CopyButton
     await act(async () => {
       dom.root.render(
         <RecoveryPhraseGrid
-          mnemonic=""
+          mnemonic={VALID_24_WORDS}
           testId="loading-grid"
           loading={true}
           loadingMessage="Generating words…"
@@ -246,6 +258,11 @@ describe("RecoveryPhraseGrid and unified backup copy wiring", () => {
       findElement(dom.container, (el) => el.getAttribute("data-testid") === "lead-slot"),
     ).not.toBeNull();
     expect(dom.container.textContent).toContain("New phrase");
+    const loadingCopyBtn = findElement(
+      dom.container,
+      (el) => el.tagName === "BUTTON" && el.textContent.includes("Copy phrase"),
+    );
+    expect(loadingCopyBtn?.hasAttribute("disabled")).toBe(true);
   });
 
   it("wires clipboard error handling and liveStatus in RecoveryPhraseModal", async () => {

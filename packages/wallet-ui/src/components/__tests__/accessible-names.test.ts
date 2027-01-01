@@ -169,7 +169,7 @@ describe("WCAG 2.5.3 Label in Name for AddressPill and AccountMenu", () => {
     vi.unstubAllGlobals();
   });
 
-  it("computes AddressPill accessible name containing the visible truncated address and copy action", () => {
+  it("computes AddressPill accessible name containing the visible truncated address and copy action without a hover-only title", () => {
     const markup = renderWithWallet(
       createElement(AddressPill, {
         address: TEST_C_ADDRESS,
@@ -182,6 +182,7 @@ describe("WCAG 2.5.3 Label in Name for AddressPill and AccountMenu", () => {
 
     expect(button.ariaLabel).toBeNull();
     expect(button.title).toBeNull();
+    expect(markup).not.toContain(`title="${TEST_C_ADDRESS}"`);
     expect(button.visibleLabel).toBe(expectedVisible);
     expect(button.accessibleName).toBe(`${expectedVisible} Copy Wallet address`);
     expect(button.accessibleName).toContain(button.visibleLabel);
@@ -195,9 +196,159 @@ describe("WCAG 2.5.3 Label in Name for AddressPill and AccountMenu", () => {
     const button = inspectButton(markup);
 
     expect(button.ariaLabel).toBeNull();
+    expect(button.title).toBeNull();
     expect(button.visibleLabel).toBe(expectedVisible);
     expect(button.accessibleName).toBe(`${expectedVisible} Copy Address`);
     expect(button.accessibleName).toContain(button.visibleLabel);
+    expect(markup).toContain('aria-label="Show full Address"');
+  });
+
+  it("toggles an inline full-address disclosure panel with aria-expanded and aria-controls on AddressPill", async () => {
+    const dom = setupFakeDom();
+    let root: Root | null = null;
+    try {
+      await act(async () => {
+        root = createRoot(dom.container as unknown as Element);
+        root.render(
+          createElement(
+            PlatformAdapterProvider,
+            { adapter: mockAdapter },
+            createElement(
+              WalletTestProvider,
+              { value: mockWallet },
+              createElement(AddressPill, {
+                address: TEST_C_ADDRESS,
+                labelPrefix: "Wallet address",
+              }),
+            ),
+          ),
+        );
+      });
+
+      const buttons = dom.container.findAll((el) => el.tagName === "BUTTON");
+      expect(buttons).toHaveLength(2);
+
+      const copyButton = buttons[0]!;
+      const disclosureButton = buttons[1]!;
+
+      expect(copyButton.getAttribute("title")).toBeNull();
+      expect(disclosureButton.getAttribute("type")).toBe("button");
+      expect(disclosureButton.getAttribute("aria-expanded")).toBe("false");
+      expect(disclosureButton.getAttribute("aria-controls")).toBeNull();
+      expect(disclosureButton.getAttribute("aria-label")).toBe("Show full Wallet address");
+      expect(dom.container.textContent).not.toContain(TEST_C_ADDRESS);
+
+      await act(async () => {
+        disclosureButton.click();
+      });
+
+      const panelId = disclosureButton.getAttribute("aria-controls");
+      expect(disclosureButton.getAttribute("aria-expanded")).toBe("true");
+      expect(disclosureButton.getAttribute("aria-label")).toBe("Hide full Wallet address");
+      expect(panelId).not.toBeNull();
+
+      const panel = findElement(dom.container, (el) => el.id === panelId);
+      expect(panel).not.toBeNull();
+      expect(panel?.textContent).toBe(TEST_C_ADDRESS);
+
+      const addressSpan = findElement(
+        panel!,
+        (el) => el !== panel && el.tagName === "SPAN" && el.textContent === TEST_C_ADDRESS,
+      );
+      expect(addressSpan).not.toBeNull();
+      expect(addressSpan?.getAttribute("translate")).toBe("no");
+      expect(addressSpan?.className).toContain("select-text");
+      expect(addressSpan?.className).toContain("break-all");
+      expect(addressSpan?.className).toContain("font-mono");
+
+      await act(async () => {
+        disclosureButton.click();
+      });
+
+      expect(disclosureButton.getAttribute("aria-expanded")).toBe("false");
+      expect(disclosureButton.getAttribute("aria-controls")).toBeNull();
+      expect(disclosureButton.getAttribute("aria-label")).toBe("Show full Wallet address");
+      expect(dom.container.textContent).not.toContain(TEST_C_ADDRESS);
+    } finally {
+      if (root) {
+        await act(async () => {
+          root?.unmount();
+        });
+      }
+      dom.cleanup();
+    }
+  });
+
+  it("supports popover placement on AddressPill with native toggle syncing and focus restoration on close", async () => {
+    const dom = setupFakeDom();
+    let root: Root | null = null;
+    try {
+      await act(async () => {
+        root = createRoot(dom.container as unknown as Element);
+        root.render(
+          createElement(
+            PlatformAdapterProvider,
+            { adapter: mockAdapter },
+            createElement(
+              WalletTestProvider,
+              { value: mockWallet },
+              createElement(AddressPill, {
+                address: TEST_C_ADDRESS,
+                labelPrefix: "Wallet address",
+                panelPlacement: "popover",
+                className: "hidden sm:inline-flex",
+              }),
+            ),
+          ),
+        );
+      });
+
+      const buttons = dom.container.findAll((el) => el.tagName === "BUTTON");
+      expect(buttons).toHaveLength(2);
+
+      const disclosureButton = buttons[1]!;
+      const panelId = disclosureButton.getAttribute("aria-controls");
+      expect(panelId).not.toBeNull();
+      expect(disclosureButton.getAttribute("popovertarget")).toBe(panelId);
+      expect(disclosureButton.getAttribute("aria-expanded")).toBe("false");
+      expect(disclosureButton.getAttribute("aria-label")).toBe("Show full Wallet address");
+
+      const popover = findElement(dom.container, (el) => el.id === panelId);
+      expect(popover).not.toBeNull();
+      expect(popover?.getAttribute("popover")).toBe("auto");
+      expect(popover?.className).toContain("turq-disclosure-popover");
+      expect(popover?.textContent).toContain(TEST_C_ADDRESS);
+
+      const focusSpy = vi.spyOn(disclosureButton, "focus");
+
+      await act(async () => {
+        popover?.dispatchEvent({
+          type: "toggle",
+          newState: "open",
+        } as unknown as Parameters<FakeElement["dispatchEvent"]>[0]);
+      });
+
+      expect(disclosureButton.getAttribute("aria-expanded")).toBe("true");
+      expect(disclosureButton.getAttribute("aria-label")).toBe("Hide full Wallet address");
+
+      await act(async () => {
+        popover?.dispatchEvent({
+          type: "toggle",
+          newState: "closed",
+        } as unknown as Parameters<FakeElement["dispatchEvent"]>[0]);
+      });
+
+      expect(disclosureButton.getAttribute("aria-expanded")).toBe("false");
+      expect(disclosureButton.getAttribute("aria-label")).toBe("Show full Wallet address");
+      expect(focusSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      if (root) {
+        await act(async () => {
+          root?.unmount();
+        });
+      }
+      dom.cleanup();
+    }
   });
 
   it("hides decorative avatar initials and includes Main Wallet and Account menu in AccountMenu trigger", () => {

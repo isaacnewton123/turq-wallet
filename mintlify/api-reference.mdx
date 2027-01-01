@@ -15,7 +15,7 @@ Explore Turq Wallet's REST/SSE endpoints interactively under **REST Endpoints** 
 
 ## Administrative proof headers
 
-Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{target}`, `GET /api/v1/approvals/{target}`, `GET /api/v1/approvals/{target}/stream`, `GET /api/v1/approvals/item/{approval_id}`, `POST /api/v1/approvals/{target}/reject`, `POST /api/v1/wallets/{c_address}/freeze`, `POST /api/v1/pairing/{pairing_id}/approve`, `POST /api/v1/pairing/{pairing_id}/reject`, and `POST /api/v1/tx/sponsor` when sponsoring footprint-only `ExtendFootprintTtl` or `RestoreFootprint` transactions) require single-use, replay-protected ML-DSA-65 headers signed client-side in the Web Worker under `CONTEXT_ADMIN_PROOF = b"turq:admin-proof:v1"` (`ADMIN_PROOF_DOMAIN = "turq-admin:v1"`). Signatures are verified against the wallet's live on-chain `OwnerPk` before the nonce is consumed:
+Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{target}`, `GET /api/v1/approvals/{target}`, `GET /api/v1/approvals/{target}/stream`, `GET /api/v1/approvals/item/{approval_id}`, `POST /api/v1/approvals/{target}/reject`, `POST /api/v1/wallets/{c_address}/freeze`, `POST /api/v1/pairing/{pairing_id}/approve`, `POST /api/v1/pairing/{pairing_id}/reject`, and `POST /api/v1/tx/sponsor` when sponsoring footprint-only `ExtendFootprintTtl` or `RestoreFootprint` transactions) require single-use, replay-protected ML-DSA-65 headers signed client-side in the Web Worker under `CONTEXT_ADMIN_PROOF = b"turq:admin-proof:v1"` (`ADMIN_PROOF_DOMAIN = "turq-admin:v1"`). All 10 admin routes plus `POST /api/v1/tx/sponsor` and `POST /api/v1/approvals/{target}/submit` enforce pre-authentication `check_admin_auth` sliding-window rate limits (`300/h` per IP, `3000/h` global; HTTP `429 RATE_LIMITED` with `Retry-After`) before any outbound Soroban RPC `OwnerPk` lookup. Signatures are verified against the wallet's live on-chain `OwnerPk` before the nonce is consumed:
 
 | Header | Format & Constraints |
 | :--- | :--- |
@@ -44,23 +44,23 @@ Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{t
 | `GET /api/v1/accounts/{c_address}` | Public (rate-limited: `300/h` per IP, `3000/h` global) | Reads on-chain deployment state, SAC balances, `is_frozen`, and `max_per_tx_stroops` |
 | `GET /api/v1/accounts/{c_address}/activity` | Public (rate-limited: `300/h` per IP, `3000/h` global) | Returns unified blockchain-first Activity history merged from StellarExpert, Soroban RPC `getEvents`, owner `activity_log`, and AI approval records |
 | `POST /api/v1/tx/prepare` | Public (rate-limited: `60/h` per IP, `300/h` global) | Runs Recording Mode simulation for a single Soroban contract call and returns validated unsigned XDR (supports typed args including `void` and `bytes_n_32`; enforces max `16` args, depth `8`, `vec` length `128`, and `256` total nodes) |
-| `POST /api/v1/tx/sponsor` | Validated XDR + ML-DSA auth (or admin proof for footprint ops) | Validates `InvokeHostFunction` (`InvokeContract`), `ExtendFootprintTtl`, or `RestoreFootprint` XDR (accepts `signed_tx_xdr` or `signed_xdr` alias; footprint-only operations require the 4 ML-DSA-65 admin proof headers and reject frozen wallets with `403 WALLET_FROZEN`), runs Enforcing simulation, sponsors fee, submits to RPC, and returns `stellar_lab_url` pointing to StellarExpert Testnet |
+| `POST /api/v1/tx/sponsor` | Validated XDR + ML-DSA auth (or admin proof for footprint ops; pre-auth `check_admin_auth`: `300/h` per IP, `3000/h` global + sponsorship cap) | Validates `InvokeHostFunction` (`InvokeContract`), `ExtendFootprintTtl`, or `RestoreFootprint` XDR (accepts `signed_tx_xdr` or `signed_xdr` alias; footprint-only operations require the 4 ML-DSA-65 admin proof headers and reject frozen wallets with `403 WALLET_FROZEN`), runs Enforcing simulation, sponsors fee, submits to RPC, and returns `stellar_lab_url` pointing to StellarExpert Testnet |
 | `GET /api/v1/audit/{g_address}` | Public (rate-limited: `300/h` per IP, `3000/h` global) | Runs classic `G...` Ed25519 exposure, multisig, and issuer compliance flag audit |
 | `GET /api/v1/dapps` | Public | Lists curated Stellar ecosystem dApps and live Testnet `TurqPulse` contract metadata (including `app_url`) |
 | `POST /api/v1/pairing/start` | Public (rate-limited) | Initiates a short-lived browser pairing session (`pair_...`, `TRQ-XXXX`, `poll_secret`) |
 | `GET /api/v1/pairing/{pairing_id}` | Public | Fetches pairing prompt metadata (`poll_secret` never returned) |
-| `POST /api/v1/pairing/{pairing_id}/approve` | Admin proof | Approves pairing with chosen spending limits and scopes |
-| `POST /api/v1/pairing/{pairing_id}/reject` | Admin proof | Declines a pairing request |
+| `POST /api/v1/pairing/{pairing_id}/approve` | Admin proof (pre-auth `check_admin_auth`: `300/h` per IP, `3000/h` global) | Approves pairing with chosen spending limits and scopes |
+| `POST /api/v1/pairing/{pairing_id}/reject` | Admin proof (pre-auth `check_admin_auth`: `300/h` per IP, `3000/h` global) | Declines a pairing request |
 | `POST /api/v1/pairing/{pairing_id}/poll` | `poll_secret` | Claims single-use `raw_token` once upon `APPROVED` status |
-| `POST /api/v1/tokens` | Admin proof | Issues a scoped `turq_tok_...` bearer token (plaintext returned once, SHA-256 stored) |
-| `GET /api/v1/tokens/{target}` | Admin proof | Lists active and revoked scoped tokens with rolling 24h spend (`target` = `c_address`) |
-| `DELETE /api/v1/tokens/{target}` | Admin proof | Immediately revokes a `tok_...` scoped agent token (`target` = `token_id`) |
-| `GET /api/v1/approvals/{target}` | Admin proof | Lists pending and settled agent approval requests as projected summaries omitting `unsigned_xdr` and `args_json` (`target` = `c_address`) |
-| `GET /api/v1/approvals/{target}/stream` | Admin proof (SSE) | Real-time Server-Sent Events stream (`connected` + `approval` events) |
-| `GET /api/v1/approvals/item/{approval_id}` | Admin proof | Fetches proposal summary, risk flags, and unsigned XDR for `/approve/[id]` |
-| `POST /api/v1/approvals/{target}/submit` | Signed ML-DSA auth XDR | Submits browser-signed XDR for `APPROVED_SETTLED` execution (`target` = `approval_id`) |
-| `POST /api/v1/approvals/{target}/reject` | Admin proof | Marks a pending request `REJECTED` (`target` = `approval_id`) |
-| `POST /api/v1/wallets/{c_address}/freeze` | Admin proof | Activates or lifts off-chain Emergency pause lock and cancels pending requests |
+| `POST /api/v1/tokens` | Admin proof (pre-auth `check_admin_auth`: `300/h` per IP, `3000/h` global) | Issues a scoped `turq_tok_...` bearer token (plaintext returned once, SHA-256 stored) |
+| `GET /api/v1/tokens/{target}` | Admin proof (pre-auth `check_admin_auth`: `300/h` per IP, `3000/h` global) | Lists active and revoked scoped tokens with rolling 24h spend (`target` = `c_address`) |
+| `DELETE /api/v1/tokens/{target}` | Admin proof (pre-auth `check_admin_auth`: `300/h` per IP, `3000/h` global) | Immediately revokes a `tok_...` scoped agent token (`target` = `token_id`) |
+| `GET /api/v1/approvals/{target}` | Admin proof (pre-auth `check_admin_auth`: `300/h` per IP, `3000/h` global) | Lists pending and settled agent approval requests as projected summaries omitting `unsigned_xdr` and `args_json` (`target` = `c_address`) |
+| `GET /api/v1/approvals/{target}/stream` | Admin proof (SSE; pre-auth `check_admin_auth`: `300/h` per IP, `3000/h` global) | Real-time Server-Sent Events stream (`connected` + `approval` events) |
+| `GET /api/v1/approvals/item/{approval_id}` | Admin proof (pre-auth `check_admin_auth`: `300/h` per IP, `3000/h` global) | Fetches proposal summary, risk flags, and unsigned XDR for `/approve/[id]` |
+| `POST /api/v1/approvals/{target}/submit` | Signed ML-DSA auth XDR (pre-auth `check_admin_auth`: `300/h` per IP, `3000/h` global + sponsorship cap) | Submits browser-signed XDR for `APPROVED_SETTLED` execution (`target` = `approval_id`) |
+| `POST /api/v1/approvals/{target}/reject` | Admin proof (pre-auth `check_admin_auth`: `300/h` per IP, `3000/h` global) | Marks a pending request `REJECTED` (`target` = `approval_id`) |
+| `POST /api/v1/wallets/{c_address}/freeze` | Admin proof (pre-auth `check_admin_auth`: `300/h` per IP, `3000/h` global) | Activates or lifts off-chain Emergency pause lock and cancels pending requests |
 | `POST / GET / DELETE /mcp` | `Bearer turq_tok_...` (rate-limited & session-bounded) | Streamable HTTP endpoint for Turq MCP (`600/h` per IP, `3000/h` global, `256 KiB` body cap, `32` per-token / `128` global concurrent sessions, `60s` idle `keep_alive`) |
 
 ## Streamable HTTP `/mcp` transport guards

@@ -24,10 +24,30 @@ describe("Native disclosure popover (pulse)", () => {
     expect(triggerIndex).toBeGreaterThan(-1);
     expect(popoverIndex).toBeGreaterThan(triggerIndex);
 
-    // Header uses CSS container query and keeps brand title non-truncating.
+    // Header uses CSS container query, flex-wrap, decorative logo alt, and keeps brand title non-truncating.
     expect(html).toContain("@container/pulse-header");
+    expect(html).toContain("flex-wrap");
+    expect(html).toContain('alt=""');
     expect(html).toContain(
       '<span class="whitespace-nowrap text-sm font-semibold text-ink">TurqPulse</span>',
+    );
+
+    // When extension is not ready on SSR, Turq Web Wallet appears before Browser Extension in the popover.
+    const webBtnIndex = html.indexOf('data-testid="pulse-connect-web-btn"');
+    const extBtnIndex = html.indexOf('data-testid="pulse-connect-extension-btn"');
+    expect(webBtnIndex).toBeGreaterThan(-1);
+    expect(extBtnIndex).toBeGreaterThan(webBtnIndex);
+
+    // Bottom CTA is rendered and modal dialog is closed by default.
+    expect(html).toContain('data-testid="pulse-bottom-connect-btn"');
+    expect(html).not.toContain('data-testid="pulse-connect-dialog"');
+
+    // Footer Technical details summary and contract link include 24px minimum target sizing.
+    expect(html).toMatch(
+      /<summary[^>]*class="[^"]*\binline-flex\b[^"]*\bitems-center\b[^"]*\btouch-target-24\b[^"]*"[^>]*>Technical details<\/summary>/,
+    );
+    expect(html).toMatch(
+      /<a[^>]*class="[^"]*\btouch-target-24\b[^"]*"[^>]*href="https:\/\/stellar\.expert\/explorer\/testnet\/contract\//,
     );
   });
 });

@@ -1,7 +1,8 @@
 "use client";
 
-import { AlertTriangle, Clock, EyeOff, KeyRound, Pause, Play, Plus, X } from "lucide-react";
+import { AlertTriangle, Clock, EyeOff, KeyRound, Pause, Plus, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { getToggleButtonProps } from "../lib/a11y-controls";
 import type { AnnounceNoticeOptions, ToastKind } from "../types";
 import { AccessibleDialog } from "./accessible-dialog";
 import { fluidButtonClassName } from "./fluid-button";
@@ -258,6 +259,7 @@ function RecoveryPhraseDialog({
                     <button
                       type="button"
                       data-testid="recovery-phrase-pause-btn"
+                      {...getToggleButtonProps(isPaused)}
                       onClick={handleTogglePause}
                       className={fluidButtonClassName(
                         "sm",
@@ -268,12 +270,8 @@ function RecoveryPhraseDialog({
                         }`,
                       )}
                     >
-                      {isPaused ? (
-                        <Play className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      ) : (
-                        <Pause className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      )}
-                      {isPaused ? "Resume timer" : "Pause timer"}
+                      <Pause className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      Pause timer
                     </button>
                   </>
                 ) : null}

@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AgentsView,
+  INITIAL_RESOURCE_STATUS,
   PlatformAdapterProvider,
   WalletActionsContext,
   WalletAuthContext,
@@ -172,6 +173,9 @@ describe("hot view memoization", () => {
       approvals,
       pendingCount: approvals.filter((a) => a.status === "PENDING_APPROVAL").length,
       activity: [],
+      accountStatus: INITIAL_RESOURCE_STATUS,
+      activityStatus: INITIAL_RESOURCE_STATUS,
+      approvalsStatus: INITIAL_RESOURCE_STATUS,
     });
 
     const initialData = makeData(initialApprovals);
@@ -217,6 +221,9 @@ describe("hot view memoization", () => {
       approvals: nextApprovals,
       pendingCount: 2,
       activity: [],
+      accountStatus: INITIAL_RESOURCE_STATUS,
+      activityStatus: INITIAL_RESOURCE_STATUS,
+      approvalsStatus: INITIAL_RESOURCE_STATUS,
     };
 
     await renderWith(makeAuth(true), nextData);
