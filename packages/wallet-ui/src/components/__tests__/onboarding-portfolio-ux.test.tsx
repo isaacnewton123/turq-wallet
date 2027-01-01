@@ -448,6 +448,131 @@ describe("PortfolioView activation split, plain copy, and controls", () => {
       ),
     ).toBeNull();
   });
+
+  it("keeps real balances visible while showing an inline Retry banner in Activity tab on partial activity failure", async () => {
+    const refreshWalletState = vi.fn(async () => {});
+    dom = createFakeDomMount({ createRoot, act });
+
+    await act(async () => {
+      dom?.root.render(
+        React.createElement(
+          PlatformAdapterProvider,
+          { adapter: createMockPlatformAdapter() },
+          React.createElement(
+            WalletTestProvider,
+            {
+              value: createWalletTestSlices({
+                ...DEFAULT_WALLET_OVERRIDES,
+                activity: [],
+                accountStatus: { loading: false, error: null, lastUpdatedAt: 1_700_000_000_000 },
+                activityStatus: {
+                  loading: false,
+                  error: "Activity service temporarily unavailable.",
+                  lastUpdatedAt: null,
+                },
+                refreshWalletState,
+              }),
+            },
+            React.createElement(PortfolioView),
+          ),
+        ),
+      );
+    });
+
+    const balanceHeading = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "portfolio-xlm-balance",
+    );
+    expect(balanceHeading?.textContent).toContain("100");
+    expect(balanceHeading?.textContent).toContain("XLM");
+    expect(
+      findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "portfolio-account-error",
+      ),
+    ).toBeNull();
+
+    const activityError = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "portfolio-activity-error",
+    );
+    expect(activityError).not.toBeNull();
+    expect(activityError?.textContent).toContain("Activity service temporarily unavailable.");
+    expect(dom.container.textContent).not.toContain("No activity yet");
+
+    const retryBtn = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "portfolio-activity-retry-btn",
+    );
+    expect(retryBtn?.textContent).toContain("Retry");
+
+    await act(async () => {
+      retryBtn?.click();
+    });
+    expect(refreshWalletState).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides 0.00 XLM and test funds prompt when accountInfo is null during loading or account error, and renders inline account Retry banner", async () => {
+    const loadingHtml = renderHtml(React.createElement(PortfolioView), {
+      accountInfo: null,
+      accountStatus: { loading: true, error: null, lastUpdatedAt: null },
+      activityStatus: { loading: true, error: null, lastUpdatedAt: null },
+    });
+
+    expect(loadingHtml).not.toContain("0.00 XLM");
+    expect(loadingHtml).not.toContain("Tap Free XLM to add free test funds.");
+    expect(loadingHtml).toContain("Loading balances…");
+    expect(loadingHtml).toContain("Loading activity…");
+    expect(loadingHtml).not.toContain("No activity yet");
+    expect(loadingHtml).not.toContain('data-testid="balance-card-');
+
+    const refreshWalletState = vi.fn(async () => {});
+    dom = createFakeDomMount({ createRoot, act });
+
+    await act(async () => {
+      dom?.root.render(
+        React.createElement(
+          PlatformAdapterProvider,
+          { adapter: createMockPlatformAdapter() },
+          React.createElement(
+            WalletTestProvider,
+            {
+              value: createWalletTestSlices({
+                ...DEFAULT_WALLET_OVERRIDES,
+                accountInfo: null,
+                accountStatus: {
+                  loading: false,
+                  error: "Unable to load balances right now.",
+                  lastUpdatedAt: null,
+                },
+                refreshWalletState,
+              }),
+            },
+            React.createElement(PortfolioView),
+          ),
+        ),
+      );
+    });
+
+    expect(dom.container.textContent).not.toContain("0.00");
+    expect(dom.container.textContent).not.toContain("Tap Free XLM to add free test funds.");
+    const accountError = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "portfolio-account-error",
+    );
+    expect(accountError?.textContent).toContain("Unable to load balances right now.");
+
+    const retryBtn = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "portfolio-account-retry-btn",
+    );
+    expect(retryBtn?.textContent).toContain("Retry");
+
+    await act(async () => {
+      retryBtn?.click();
+    });
+    expect(refreshWalletState).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("OnboardingStudio and UnlockScreen deduplication and validation copy", () => {

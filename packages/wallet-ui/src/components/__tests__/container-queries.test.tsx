@@ -1,12 +1,14 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import { createElement, type ReactNode } from "react";
+import { act, createElement, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import * as stroops from "@turq/wallet-core/stroops-format";
 import {
   AccessibleDialog,
   AccountMenu,
+  AgentsView,
   ApprovalReviewShell,
   FullReviewScaffold,
   KeyRotationModal,
@@ -15,6 +17,7 @@ import {
   PortfolioView,
   ReceiveModal,
   RecoveryPhraseModal,
+  ResetWalletModal,
   ReviewCard,
   ReviewErrorBox,
   ReviewRow,
@@ -25,8 +28,11 @@ import {
   UnlockScreen,
   WalletShell,
   WalletTour,
+  type ScopedTokenSummary,
   type WalletSurface,
 } from "../../index";
+import { FakeEvent, findElement, findElements } from "../../testing/dom-shim";
+import { createFakeDomMount } from "../../testing/mount-harness";
 import {
   createMockPlatformAdapter,
   makeAccountInfo,
@@ -364,6 +370,130 @@ describe("Named @container/wallet queries and 100dvw overlays", () => {
     expect(recoverySource).toContain('responsiveMode="dialog"');
     expect(recoverySource).not.toContain('responsiveMode="viewport"');
     expect(recoverySource.replaceAll("sm:w-[calc(100dvw-2rem)]", "")).not.toMatch(
+      /(?:^|[\s"'`])(?:sm|md):/,
+    );
+  });
+
+  it("uses @container/dialog with inner padding wrapper and @sm/dialog: in ResetWalletModal and assistant-inspector-dialog", async () => {
+    const resetHtml = renderInSurface(
+      <ResetWalletModal open={true} onClose={vi.fn()} onConfirm={vi.fn(async () => {})} />,
+      "web",
+    );
+    const resetDialogTag = resetHtml.match(/<dialog\b[^>]*>/)?.[0] ?? "";
+    expect(resetDialogTag).toContain("@container/dialog");
+    expect(resetDialogTag).toContain("sm:w-[calc(100dvw-2rem)]");
+    expect(resetDialogTag).not.toContain("@sm/dialog:");
+    expect(resetDialogTag).not.toContain("p-5");
+    expect(resetHtml).toContain("p-5 @sm/dialog:p-7");
+    expect(resetHtml).toContain("@sm/dialog:text-lg");
+    const resetInnerHtml = resetHtml.replace(resetDialogTag, "");
+    expect(resetInnerHtml).not.toMatch(/(?:^|[\s"'])(?:sm|md):/);
+
+    const sampleToken: ScopedTokenSummary = {
+      token_id: "tok_inspector_cq_1",
+      c_address: TEST_C_ADDRESS,
+      label: "Claude Desktop",
+      scopes: ["read:balances", "propose:transfer"],
+      per_tx_limit_stroops: "250000000",
+      daily_limit_stroops: "1000000000",
+      daily_spent_or_pending_stroops: "200000000",
+      allowed_recipients: [],
+      allowed_contracts: [],
+      expires_at: "2027-03-15T12:00:00Z",
+      revoked_at: null,
+      created_at: "2026-12-30T00:00:00Z",
+    };
+
+    const env = createFakeDomMount({ act, createRoot });
+    try {
+      const adapter = createMockPlatformAdapter({
+        navigation: { searchParams: new URLSearchParams("tab=connected") },
+        services: {
+          api: {
+            listTokens: vi.fn(async () => [sampleToken]),
+          },
+        },
+      });
+      const wallet = createWalletTestSlices({
+        identity: makeIdentity(TEST_C_ADDRESS),
+        accountInfo: makeAccountInfo({ c_address: TEST_C_ADDRESS, balances: [] }),
+      });
+
+      await act(async () => {
+        env.root.render(
+          <PlatformAdapterProvider adapter={adapter}>
+            <WalletTestProvider value={wallet}>
+              <AgentsView />
+            </WalletTestProvider>
+          </PlatformAdapterProvider>,
+        );
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const manageBtn = findElement(
+        env.container,
+        (el) => el.getAttribute("data-testid") === `manage-token-${sampleToken.token_id}`,
+      );
+      expect(manageBtn).not.toBeNull();
+
+      await act(async () => {
+        manageBtn?.dispatchEvent(new FakeEvent("click"));
+      });
+
+      const inspectorDialog = findElement(
+        env.container,
+        (el) => el.getAttribute("data-testid") === "assistant-inspector-dialog",
+      );
+      expect(inspectorDialog).not.toBeNull();
+      const inspectorDialogClass = inspectorDialog?.getAttribute("class") ?? "";
+      expect(inspectorDialogClass).toContain("@container/dialog");
+      expect(inspectorDialogClass).toContain("sm:w-[calc(100dvw-2rem)]");
+      expect(inspectorDialogClass).not.toContain("@sm/dialog:");
+      expect(inspectorDialogClass).not.toContain("p-5");
+
+      const descendantClasses = findElements(inspectorDialog!, (el) => el !== inspectorDialog)
+        .map((el) => el.getAttribute("class") ?? "")
+        .join(" ");
+      expect(descendantClasses).toContain("p-5 @sm/dialog:p-6");
+      expect(descendantClasses).toContain("@sm/dialog:text-lg");
+      expect(descendantClasses).toContain("@sm/dialog:p-2");
+      expect(descendantClasses).not.toMatch(/(?:^|\s)(?:sm|md):/);
+    } finally {
+      await env.cleanup();
+    }
+
+    const resetSource = readFileSync(
+      resolve(REPO_ROOT, "packages/wallet-ui/src/components/reset-wallet-modal.tsx"),
+      "utf8",
+    );
+    expect(resetSource).toContain("sm:w-[calc(100dvw-2rem)]");
+    expect(resetSource).toContain("p-5 @sm/dialog:p-7");
+    expect(resetSource).toContain("@sm/dialog:text-lg");
+    expect(resetSource.replaceAll("sm:w-[calc(100dvw-2rem)]", "")).not.toMatch(
+      /(?:^|[\s"'`])(?:sm|md):/,
+    );
+
+    const agentsViewSource = readFileSync(
+      resolve(REPO_ROOT, "packages/wallet-ui/src/components/views/agents-view.tsx"),
+      "utf8",
+    );
+    const inspectorDialogMatch = agentsViewSource.match(
+      /<AccessibleDialog\b[\s\S]*?testId="assistant-inspector-dialog"[\s\S]*?<\/AccessibleDialog>/,
+    );
+    expect(inspectorDialogMatch?.[0]).toBeDefined();
+    const inspectorDialogSource = inspectorDialogMatch![0];
+    const inspectorOpeningTag =
+      inspectorDialogSource.match(/<AccessibleDialog\b[\s\S]*?>/)?.[0] ?? "";
+    expect(inspectorOpeningTag).toContain("sm:w-[calc(100dvw-2rem)]");
+    expect(inspectorOpeningTag).not.toContain("@sm/dialog:");
+    expect(inspectorOpeningTag).not.toContain("p-5");
+    expect(inspectorDialogSource).toContain("p-5 @sm/dialog:p-6");
+    expect(inspectorDialogSource).toContain("@sm/dialog:text-lg");
+    expect(inspectorDialogSource).toContain("@sm/dialog:p-2");
+    expect(inspectorDialogSource.replaceAll("sm:w-[calc(100dvw-2rem)]", "")).not.toMatch(
       /(?:^|[\s"'`])(?:sm|md):/,
     );
   });

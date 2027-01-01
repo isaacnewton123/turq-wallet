@@ -9,7 +9,8 @@ import {
 
 export const SEGMENTED_TRACK_BASE_CLASS = "items-center border border-hairline bg-well";
 export const SEGMENTED_TRACK_DEFAULT_LAYOUT_CLASS = "inline-flex gap-1 rounded-full p-1";
-export const SEGMENTED_TABLIST_SCROLL_CLASS = "max-w-full flex-nowrap overflow-x-auto";
+export const SEGMENTED_TABLIST_SCROLL_CLASS =
+  "max-w-full flex-nowrap overflow-x-auto overscroll-x-contain";
 export const SEGMENTED_TAB_ITEM_CLASS = "shrink-0 whitespace-nowrap";
 export const SEGMENTED_ITEM_BASE_CLASS = "rounded-full border-2 transition-colors duration-150";
 export const SEGMENTED_ITEM_ACTIVE_CLASS =
