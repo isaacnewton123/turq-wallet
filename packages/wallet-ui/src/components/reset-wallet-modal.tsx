@@ -97,9 +97,9 @@ function ResetWalletDialog({
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-danger-container text-on-danger-container">
             <AlertTriangle className="h-4 w-4" aria-hidden="true" />
           </div>
-          <h2 id={titleId} className="text-base font-semibold text-ink sm:text-lg">
+          <h1 id={titleId} className="text-base font-semibold text-ink sm:text-lg">
             {title}
-          </h2>
+          </h1>
         </div>
         <button
           type="button"

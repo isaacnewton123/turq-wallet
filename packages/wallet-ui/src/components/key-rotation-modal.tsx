@@ -245,9 +245,9 @@ function KeyRotationDialog({ cAddress, onClose }: { cAddress: string; onClose: (
               <KeyRound className="h-4 w-4 @sm/dialog:h-5 @sm/dialog:w-5" aria-hidden="true" />
             </div>
             <div>
-              <h2 id={titleId} className="text-base font-semibold text-ink @sm/dialog:text-lg">
+              <h1 id={titleId} className="text-base font-semibold text-ink @sm/dialog:text-lg">
                 Rotate signing key
-              </h2>
+              </h1>
               <p id={descId} className="text-xs text-muted">
                 Replace your wallet&apos;s signing key with a new 24-word recovery phrase.
               </p>

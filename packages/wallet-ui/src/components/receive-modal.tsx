@@ -89,12 +89,12 @@ function ReceiveModalDialog({
               <QrCode className="h-4 w-4 @sm/dialog:h-5 @sm/dialog:w-5" aria-hidden="true" />
             </div>
             <div>
-              <h2
+              <h1
                 id="receive-modal-title"
                 className="text-base font-semibold text-ink @sm/dialog:text-lg"
               >
                 Receive tokens
-              </h2>
+              </h1>
               <p className="text-xs text-muted">Stellar Testnet address</p>
             </div>
           </div>

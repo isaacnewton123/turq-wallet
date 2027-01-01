@@ -191,9 +191,9 @@ function RecoveryPhraseDialog({
               <KeyRound className="h-4 w-4 @sm/dialog:h-5 @sm/dialog:w-5" aria-hidden="true" />
             </div>
             <div>
-              <h2 id={titleId} className="text-base font-semibold text-ink @sm/dialog:text-lg">
+              <h1 id={titleId} className="text-base font-semibold text-ink @sm/dialog:text-lg">
                 Your recovery phrase
-              </h2>
+              </h1>
               <p className="text-xs text-muted">24-word backup key</p>
             </div>
           </div>
