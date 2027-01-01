@@ -6,8 +6,8 @@ use chrono::{DateTime, Utc};
 use futures::stream::{self, StreamExt};
 use serde_json::json;
 use stellar_xdr::{
-    ScAddress, ScVal, SorobanAuthorizationEntry, SorobanAuthorizedFunction,
-    SorobanAuthorizedInvocation, SorobanCredentials, SorobanDelegateSignature,
+    ScVal, SorobanAuthorizationEntry, SorobanAuthorizedFunction, SorobanAuthorizedInvocation,
+    SorobanCredentials,
 };
 use tokio::sync::broadcast;
 use turq_types::{
@@ -31,6 +31,7 @@ use crate::{
         encode_contract_call_args, i128_to_scval, sc_address_to_strkey, scval_to_i128,
         scval_to_recipient_strkey, strkey_to_sc_address,
     },
+    xdr_guard::find_address_in_credentials,
 };
 
 const MAX_AUTH_INVOCATION_DEPTH: usize = 16;
@@ -1085,7 +1086,14 @@ fn inspect_recorded_auth_entries(
 
     let mut result = RecordedAuthInspection::default();
     for entry in entries {
-        if !credentials_reference_address(&entry.credentials, &wallet_sc)? {
+        let matched =
+            find_address_in_credentials(&entry.credentials, &wallet_sc).map_err(|_| {
+                (
+                    McpErrorCode::InvalidInput,
+                    "authorization delegate nesting exceeds maximum allowed depth".to_owned(),
+                )
+            })?;
+        if matched.is_none() {
             continue;
         }
         let entry_total = inspect_authorized_invocation(
@@ -1100,51 +1108,6 @@ fn inspect_recorded_auth_entries(
         result.total_amount = result.total_amount.saturating_add(entry_total);
     }
     Ok(result)
-}
-
-fn credentials_reference_address(
-    creds: &SorobanCredentials,
-    target: &ScAddress,
-) -> Result<bool, (McpErrorCode, String)> {
-    match creds {
-        SorobanCredentials::SourceAccount => Ok(false),
-        SorobanCredentials::Address(c) | SorobanCredentials::AddressV2(c) => {
-            Ok(&c.address == target)
-        }
-        SorobanCredentials::AddressWithDelegates(d) => {
-            if &d.address_credentials.address == target {
-                return Ok(true);
-            }
-            for delegate in d.delegates.iter() {
-                if delegate_references_address(delegate, target, 0)? {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        }
-    }
-}
-
-fn delegate_references_address(
-    delegate: &SorobanDelegateSignature,
-    target: &ScAddress,
-    depth: usize,
-) -> Result<bool, (McpErrorCode, String)> {
-    if depth >= MAX_AUTH_INVOCATION_DEPTH {
-        return Err((
-            McpErrorCode::InvalidInput,
-            "authorization delegate nesting exceeds maximum allowed depth".to_owned(),
-        ));
-    }
-    if &delegate.address == target {
-        return Ok(true);
-    }
-    for nested in delegate.nested_delegates.iter() {
-        if delegate_references_address(nested, target, depth + 1)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
 }
 
 fn inspect_authorized_invocation(
@@ -1260,10 +1223,15 @@ fn format_policy_rejection(code: McpErrorCode) -> String {
 
 #[cfg(test)]
 mod tests {
+    use stellar_xdr::ScAddress;
+
     use super::*;
-    use crate::test_fixtures::{
-        address_v2_auth_entry, contract_invocation, delegate_signature, invocation_from_args,
-        sc_addr, AuthEntryBuilder,
+    use crate::{
+        test_fixtures::{
+            address_v2_auth_entry, contract_invocation, delegate_signature, invocation_from_args,
+            sc_addr, AuthEntryBuilder,
+        },
+        xdr_guard::MAX_DELEGATE_DEPTH,
     };
 
     fn c_addr(seed: u8) -> String {
@@ -1695,6 +1663,56 @@ mod tests {
                 .unwrap()
                 .total_amount,
             8_000_000
+        );
+    }
+
+    #[test]
+    fn inspect_recorded_auth_enforces_shared_max_delegate_depth() {
+        let wallet = c_addr(34);
+        let other = c_addr(35);
+        let token = c_addr(36);
+        let burn_invocation = contract_invocation(
+            &token,
+            "burn",
+            vec![sc_addr(&wallet), i128_to_scval(4_000_000)],
+            vec![],
+        );
+
+        // Exactly MAX_DELEGATE_DEPTH levels (depths 0..=7) referencing wallet at the leaf succeeds.
+        let mut allowed_delegate = delegate_signature(&wallet, vec![]);
+        for _ in 1..MAX_DELEGATE_DEPTH {
+            allowed_delegate = delegate_signature(&other, vec![allowed_delegate]);
+        }
+        let allowed_entry = AuthEntryBuilder::address_with_delegates(
+            &other,
+            vec![allowed_delegate],
+            burn_invocation.clone(),
+        )
+        .build();
+        assert_eq!(
+            inspect_recorded_auth_entries(&[allowed_entry], &wallet, &[], &[])
+                .unwrap()
+                .total_amount,
+            4_000_000
+        );
+
+        // MAX_DELEGATE_DEPTH + 1 levels (reaches depth 8) must be rejected even though
+        // MAX_AUTH_INVOCATION_DEPTH is 16.
+        let mut too_deep_delegate = delegate_signature(&wallet, vec![]);
+        for _ in 0..MAX_DELEGATE_DEPTH {
+            too_deep_delegate = delegate_signature(&other, vec![too_deep_delegate]);
+        }
+        let too_deep_entry = AuthEntryBuilder::address_with_delegates(
+            &other,
+            vec![too_deep_delegate],
+            burn_invocation,
+        )
+        .build();
+        let err = inspect_recorded_auth_entries(&[too_deep_entry], &wallet, &[], &[]).unwrap_err();
+        assert_eq!(err.0, McpErrorCode::InvalidInput);
+        assert_eq!(
+            err.1,
+            "authorization delegate nesting exceeds maximum allowed depth"
         );
     }
 

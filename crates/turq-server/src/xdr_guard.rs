@@ -18,7 +18,67 @@ use crate::{
     tx_builder::{contract_strkey, sc_address_to_strkey},
 };
 
-const MAX_DELEGATE_DEPTH: usize = 8;
+pub(crate) const MAX_DELEGATE_DEPTH: usize = 8;
+
+/// Location where a target `ScAddress` was matched within [`SorobanCredentials`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CredentialAddressMatch {
+    /// Matched `SorobanCredentials::Address` or `SorobanCredentials::AddressV2`.
+    PrimaryAddress,
+    /// Matched `SorobanCredentials::AddressWithDelegates::address_credentials.address`.
+    DelegatedPrimaryAddress,
+    /// Matched a `SorobanDelegateSignature::address` at the given 0-based nesting `depth`.
+    Delegate { depth: usize },
+}
+
+/// Error returned when `SorobanDelegateSignature::nested_delegates` reaches [`MAX_DELEGATE_DEPTH`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DelegateDepthExceeded {
+    pub(crate) depth: usize,
+}
+
+/// Checks whether `creds` or any nested delegate references `target`, enforcing [`MAX_DELEGATE_DEPTH`].
+pub(crate) fn find_address_in_credentials(
+    creds: &SorobanCredentials,
+    target: &ScAddress,
+) -> Result<Option<CredentialAddressMatch>, DelegateDepthExceeded> {
+    match creds {
+        SorobanCredentials::SourceAccount => Ok(None),
+        SorobanCredentials::Address(c) | SorobanCredentials::AddressV2(c) => {
+            Ok((&c.address == target).then_some(CredentialAddressMatch::PrimaryAddress))
+        }
+        SorobanCredentials::AddressWithDelegates(delegated) => {
+            if &delegated.address_credentials.address == target {
+                return Ok(Some(CredentialAddressMatch::DelegatedPrimaryAddress));
+            }
+            for delegate in delegated.delegates.iter() {
+                if let Some(depth) = find_address_in_delegate(delegate, target, 0)? {
+                    return Ok(Some(CredentialAddressMatch::Delegate { depth }));
+                }
+            }
+            Ok(None)
+        }
+    }
+}
+
+fn find_address_in_delegate(
+    delegate: &SorobanDelegateSignature,
+    target: &ScAddress,
+    depth: usize,
+) -> Result<Option<usize>, DelegateDepthExceeded> {
+    if depth >= MAX_DELEGATE_DEPTH {
+        return Err(DelegateDepthExceeded { depth });
+    }
+    if &delegate.address == target {
+        return Ok(Some(depth));
+    }
+    for nested in delegate.nested_delegates.iter() {
+        if let Some(matched_depth) = find_address_in_delegate(nested, target, depth + 1)? {
+            return Ok(Some(matched_depth));
+        }
+    }
+    Ok(None)
+}
 
 /// Bounded XDR decoding limits for client-supplied payloads (matches the 256 KiB HTTP body cap).
 pub const CLIENT_XDR_LIMITS: Limits = Limits {
@@ -126,79 +186,49 @@ pub fn validate_sponsored_xdr(
     Ok(tx)
 }
 
+fn relayer_auth_forbidden(detail: &'static str, depth: Option<usize>) -> AppError {
+    if let Some(depth) = depth {
+        tracing::warn!(code = "RELAYER_AUTH_FORBIDDEN", depth, "{detail}");
+    } else {
+        tracing::warn!(code = "RELAYER_AUTH_FORBIDDEN", "{detail}");
+    }
+    AppError::forbidden_with_detail(
+        "RELAYER_AUTH_FORBIDDEN",
+        "This transaction uses an unsupported authorization setup.",
+        detail,
+    )
+}
+
 fn check_auth_entry_no_relayer(
     entry: &SorobanAuthorizationEntry,
     relayer_sc_address: &ScAddress,
 ) -> Result<(), AppError> {
-    match &entry.credentials {
-        SorobanCredentials::SourceAccount => {
-            let detail =
-                "SorobanCredentials::SourceAccount is prohibited on externally sponsored transactions";
-            tracing::warn!(code = "RELAYER_AUTH_FORBIDDEN", "{detail}");
-            Err(AppError::forbidden_with_detail(
-                "RELAYER_AUTH_FORBIDDEN",
-                "This transaction uses an unsupported authorization setup.",
-                detail,
-            ))
-        }
-        SorobanCredentials::Address(creds) | SorobanCredentials::AddressV2(creds) => {
-            if &creds.address == relayer_sc_address {
-                let detail = "authorization credentials must not reference the relayer account";
-                tracing::warn!(code = "RELAYER_AUTH_FORBIDDEN", "{detail}");
-                return Err(AppError::forbidden_with_detail(
-                    "RELAYER_AUTH_FORBIDDEN",
-                    "This transaction uses an unsupported authorization setup.",
-                    detail,
-                ));
-            }
-            Ok(())
-        }
-        SorobanCredentials::AddressWithDelegates(delegated) => {
-            if &delegated.address_credentials.address == relayer_sc_address {
-                let detail =
-                    "delegated authorization credentials must not reference the relayer account";
-                tracing::warn!(code = "RELAYER_AUTH_FORBIDDEN", "{detail}");
-                return Err(AppError::forbidden_with_detail(
-                    "RELAYER_AUTH_FORBIDDEN",
-                    "This transaction uses an unsupported authorization setup.",
-                    detail,
-                ));
-            }
-            for delegate in delegated.delegates.iter() {
-                check_delegate_no_relayer(delegate, relayer_sc_address, 0)?;
-            }
-            Ok(())
-        }
+    if matches!(entry.credentials, SorobanCredentials::SourceAccount) {
+        return Err(relayer_auth_forbidden(
+            "SorobanCredentials::SourceAccount is prohibited on externally sponsored transactions",
+            None,
+        ));
     }
-}
 
-fn check_delegate_no_relayer(
-    delegate: &SorobanDelegateSignature,
-    relayer_sc_address: &ScAddress,
-    depth: usize,
-) -> Result<(), AppError> {
-    if depth >= MAX_DELEGATE_DEPTH {
-        let detail = "authorization delegate nesting exceeds maximum allowed depth";
-        tracing::warn!(code = "RELAYER_AUTH_FORBIDDEN", depth, "{detail}");
-        return Err(AppError::forbidden_with_detail(
-            "RELAYER_AUTH_FORBIDDEN",
-            "This transaction uses an unsupported authorization setup.",
-            detail,
-        ));
+    match find_address_in_credentials(&entry.credentials, relayer_sc_address) {
+        Ok(None) => Ok(()),
+        Ok(Some(CredentialAddressMatch::PrimaryAddress)) => Err(relayer_auth_forbidden(
+            "authorization credentials must not reference the relayer account",
+            None,
+        )),
+        Ok(Some(CredentialAddressMatch::DelegatedPrimaryAddress)) => Err(relayer_auth_forbidden(
+            "delegated authorization credentials must not reference the relayer account",
+            None,
+        )),
+        Ok(Some(CredentialAddressMatch::Delegate { depth })) => Err(relayer_auth_forbidden(
+            "authorization delegates must not reference the relayer account",
+            Some(depth),
+        )),
+        Err(DelegateDepthExceeded { depth }) => Err(relayer_auth_forbidden(
+            "authorization delegate nesting exceeds maximum allowed depth",
+            Some(depth),
+        )),
     }
-    if &delegate.address == relayer_sc_address {
-        let detail = "authorization delegates must not reference the relayer account";
-        tracing::warn!(code = "RELAYER_AUTH_FORBIDDEN", depth, "{detail}");
-        return Err(AppError::forbidden_with_detail(
-            "RELAYER_AUTH_FORBIDDEN",
-            "This transaction uses an unsupported authorization setup.",
-            detail,
-        ));
-    }
-    for nested in delegate.nested_delegates.iter() {
-        check_delegate_no_relayer(nested, relayer_sc_address, depth + 1)?;
-    }
-    Ok(())
 }
 
 /// Computes the 32-byte SHA-256 `signature_payload` for a Soroban address credential entry.
@@ -845,6 +875,167 @@ mod tests {
                     .contains("SorobanCredentials::SourceAccount"));
             }
             other => panic!("expected Forbidden, got: {other:?}"),
+        }
+    }
+
+    fn build_nested_delegate_chain(
+        levels: usize,
+        leaf_address: ScAddress,
+        intermediate_address: &ScAddress,
+    ) -> SorobanDelegateSignature {
+        assert!(levels >= 1, "delegate chain must have at least one level");
+        let mut node = crate::test_fixtures::delegate_signature_sc(leaf_address, vec![]);
+        for _ in 1..levels {
+            node = crate::test_fixtures::delegate_signature_sc(
+                intermediate_address.clone(),
+                vec![node],
+            );
+        }
+        node
+    }
+
+    #[test]
+    fn validate_sponsored_xdr_enforces_max_delegate_depth_and_relayer_details() {
+        let relayer_pk = [7u8; 32];
+        let relayer_sc = ScAddress::Account(AccountId(PublicKey::PublicKeyTypeEd25519(Uint256(
+            relayer_pk,
+        ))));
+        let safe_contract = strkey_to_sc_address(NATIVE_XLM_SAC_TESTNET).expect("sac");
+        let invocation = crate::test_fixtures::contract_invocation(
+            NATIVE_XLM_SAC_TESTNET,
+            "transfer",
+            vec![],
+            vec![],
+        );
+
+        // Exactly MAX_DELEGATE_DEPTH levels (depths 0..=7) with non-relayer addresses is accepted.
+        let allowed_delegate =
+            build_nested_delegate_chain(MAX_DELEGATE_DEPTH, safe_contract.clone(), &safe_contract);
+        let allowed_entry = crate::test_fixtures::AuthEntryBuilder::address_with_delegates_sc(
+            safe_contract.clone(),
+            vec![allowed_delegate],
+            invocation.clone(),
+        )
+        .build();
+        let allowed_b64 = build_invoke_contract_envelope_b64(
+            TEST_SOURCE_G,
+            1,
+            NATIVE_XLM_SAC_TESTNET,
+            "transfer",
+            vec![],
+            vec![allowed_entry],
+            100,
+        )
+        .expect("build allowed delegate envelope");
+        validate_sponsored_xdr(&allowed_b64, &relayer_pk)
+            .expect("delegate chain within MAX_DELEGATE_DEPTH should be accepted");
+
+        // MAX_DELEGATE_DEPTH + 1 levels (reaches depth 8) is rejected with RELAYER_AUTH_FORBIDDEN.
+        let too_deep_delegate = build_nested_delegate_chain(
+            MAX_DELEGATE_DEPTH + 1,
+            safe_contract.clone(),
+            &safe_contract,
+        );
+        let too_deep_entry = crate::test_fixtures::AuthEntryBuilder::address_with_delegates_sc(
+            safe_contract.clone(),
+            vec![too_deep_delegate],
+            invocation.clone(),
+        )
+        .build();
+        let too_deep_b64 = build_invoke_contract_envelope_b64(
+            TEST_SOURCE_G,
+            1,
+            NATIVE_XLM_SAC_TESTNET,
+            "transfer",
+            vec![],
+            vec![too_deep_entry],
+            100,
+        )
+        .expect("build deep delegate envelope");
+        match validate_sponsored_xdr(&too_deep_b64, &relayer_pk)
+            .expect_err("depth-8 delegate chain must be rejected")
+        {
+            AppError::Forbidden {
+                code,
+                message,
+                technical_detail,
+            } => {
+                assert_eq!(code, "RELAYER_AUTH_FORBIDDEN");
+                assert_eq!(
+                    message,
+                    "This transaction uses an unsupported authorization setup."
+                );
+                assert_eq!(
+                    technical_detail.as_deref(),
+                    Some("authorization delegate nesting exceeds maximum allowed depth")
+                );
+            }
+            other => panic!("expected Forbidden, got: {other:?}"),
+        }
+
+        // Relayer referenced at primary AddressV2, delegated primary address, and nested delegate
+        // each preserve their distinct technical_detail messages.
+        let relayer_cases = [
+            (
+                crate::test_fixtures::AuthEntryBuilder::address_v2_sc(
+                    relayer_sc.clone(),
+                    invocation.clone(),
+                )
+                .build(),
+                "authorization credentials must not reference the relayer account",
+            ),
+            (
+                crate::test_fixtures::AuthEntryBuilder::address_with_delegates_sc(
+                    relayer_sc.clone(),
+                    vec![],
+                    invocation.clone(),
+                )
+                .build(),
+                "delegated authorization credentials must not reference the relayer account",
+            ),
+            (
+                crate::test_fixtures::AuthEntryBuilder::address_with_delegates_sc(
+                    safe_contract.clone(),
+                    vec![build_nested_delegate_chain(
+                        MAX_DELEGATE_DEPTH,
+                        relayer_sc.clone(),
+                        &safe_contract,
+                    )],
+                    invocation,
+                )
+                .build(),
+                "authorization delegates must not reference the relayer account",
+            ),
+        ];
+
+        for (entry, expected_detail) in relayer_cases {
+            let b64 = build_invoke_contract_envelope_b64(
+                TEST_SOURCE_G,
+                1,
+                NATIVE_XLM_SAC_TESTNET,
+                "transfer",
+                vec![],
+                vec![entry],
+                100,
+            )
+            .expect("build relayer auth envelope");
+            match validate_sponsored_xdr(&b64, &relayer_pk)
+                .expect_err("relayer reference must be rejected")
+            {
+                AppError::Forbidden {
+                    code,
+                    message,
+                    technical_detail,
+                } => {
+                    assert_eq!(code, "RELAYER_AUTH_FORBIDDEN");
+                    assert_eq!(
+                        message,
+                        "This transaction uses an unsupported authorization setup."
+                    );
+                    assert_eq!(technical_detail.as_deref(), Some(expected_detail));
+                }
+                other => panic!("expected Forbidden, got: {other:?}"),
+            }
         }
     }
 }
