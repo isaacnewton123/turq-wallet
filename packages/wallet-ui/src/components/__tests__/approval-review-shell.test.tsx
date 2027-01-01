@@ -802,4 +802,41 @@ describe("ApprovalReviewShell unified review flows", () => {
       "Amount: 1.50 XLM",
     );
   });
+
+  it("renders ReviewErrorBox technicalDetail inside a collapsed TechDetails disclosure", async () => {
+    const adapter = createTestAdapter();
+    await act(async () => {
+      root?.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={createTestWallet()}>
+            <ApprovalReviewShell
+              headerLabel="Transaction Review"
+              title="Confirm transaction"
+              errorBox={{
+                title: "Transaction check failed",
+                message:
+                  "This transaction could not be checked right now. Check your balance and try again.",
+                technicalDetail: "Soroban simulation failed: HostError: Error(Contract, #7)",
+                testId: "sim-error-box",
+              }}
+            />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+    });
+
+    const alertBox = findByTestId(dom.container, "sim-error-box");
+    expect(alertBox).toBeDefined();
+    expect(alertBox?.textContent).toContain("This transaction could not be checked right now.");
+
+    const techDetails = findByTestId(dom.container, "sim-error-box-tech-details");
+    expect(techDetails?.tagName).toBe("DETAILS");
+    expect(techDetails?.hasAttribute("open")).toBe(false);
+
+    const detailText = findByTestId(dom.container, "sim-error-box-tech-detail-text");
+    expect(detailText?.textContent).toBe(
+      "Soroban simulation failed: HostError: Error(Contract, #7)",
+    );
+    expect(findByTestId(dom.container, "sim-error-box-copy-tech-detail")).toBeDefined();
+  });
 });

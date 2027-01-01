@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
-import { ApiError, formatActionableError } from "../api-client";
+import { describe, expect, it, vi } from "vitest";
+import {
+  ApiError,
+  formatActionableError,
+  formatActionableErrorDetail,
+  isUndeployedAccountError,
+} from "../api-client";
 import {
   WALLET_CRYPTO_ERROR_CODES,
   WalletCryptoError,
@@ -15,12 +20,18 @@ import {
   formatWalletError,
   isWalletClientErrorCode,
 } from "../error-catalog";
+import { simulateRawRpc } from "../stellar-xdr";
 import {
   AmountValidationError,
   parseUnits7ToStroops,
   parseUserAmountToStroops,
   type AmountValidationErrorCode,
 } from "../stroops-format";
+import {
+  decodeConnectRequestParam,
+  encodeConnectPayload,
+  validateCallbackUrl,
+} from "../turq-connect";
 
 const ALL_AMOUNT_CODES: readonly AmountValidationErrorCode[] = [
   "EMPTY",
@@ -130,6 +141,14 @@ describe("central typed error catalog", () => {
       /turq-server/i,
       /smart account/i,
       /signature nonce/i,
+      /hosterror/i,
+      /stroop/i,
+      /base64url/i,
+      /transactionv1envelope/i,
+      /sorobancredentials/i,
+      /hostfunction::/i,
+      /\bxdr\b/i,
+      /\brpc\b/i,
     ];
 
     const allMessages: Array<{ label: string; message: string }> = [
@@ -156,6 +175,139 @@ describe("central typed error catalog", () => {
         expect(message, `${label} matched banned pattern ${pattern}`).not.toMatch(pattern);
       }
     }
+  });
+
+  it("separates summary from technicalDetail for server ApiError responses and never leaks INTERNAL_ERROR details", () => {
+    const simErr = new ApiError(
+      422,
+      "SIMULATION_FAILED",
+      "This transaction could not be simulated.",
+      "Soroban Enforcing simulation failed: HostError: Error(Contract, #7)",
+    );
+    const simDetail = formatActionableErrorDetail(simErr);
+    expect(simDetail.summary).not.toMatch(/HostError|Soroban|stroop|XDR/i);
+    expect(simDetail.technicalDetail).toBe(
+      "Soroban Enforcing simulation failed: HostError: Error(Contract, #7)",
+    );
+    expect(formatActionableError(simErr)).toBe(simDetail.summary);
+
+    const onchainErr = new ApiError(
+      422,
+      "TX_FAILED_ONCHAIN",
+      "This transaction did not go through on the Stellar network.",
+      `transaction ${"a".repeat(64)} failed on-chain (AAAAAAAAAGT/////AAAAAQAAAAAAAAAB////+wAAAAA=)`,
+    );
+    const onchainDetail = formatActionableErrorDetail(onchainErr);
+    expect(onchainDetail.summary).not.toContain("a".repeat(64));
+    expect(onchainDetail.summary).not.toContain("AAAAAAAAAGT");
+    expect(onchainDetail.technicalDetail).toContain("a".repeat(64));
+
+    const internalErr = new ApiError(
+      500,
+      "INTERNAL_ERROR",
+      "database operation failed: sqlite busy",
+      "stack trace secret",
+    );
+    const internalDetail = formatActionableErrorDetail(internalErr);
+    expect(internalDetail.summary).not.toMatch(/database|sqlite|secret/i);
+    expect(internalDetail.technicalDetail).toBeUndefined();
+  });
+
+  it("maps simulateRawRpc failures through WalletClientError with plain summaries and technicalDetail", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    try {
+      fetchMock.mockResolvedValueOnce(new Response("Service Unavailable", { status: 503 }));
+      let caught: unknown;
+      try {
+        await simulateRawRpc("https://soroban-testnet.stellar.org", "AAAA", "record");
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(WalletClientError);
+      const httpDetail = formatActionableErrorDetail(caught);
+      expect(httpDetail.summary).not.toMatch(/HTTP 503|Soroban|RPC/i);
+      expect(httpDetail.technicalDetail).toBe("Soroban RPC simulateTransaction failed (HTTP 503)");
+
+      fetchMock.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            result: { latestLedger: 123, error: "HostError: Error(Storage, MissingValue)" },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+      try {
+        await simulateRawRpc("https://soroban-testnet.stellar.org", "AAAA", "enforce");
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(WalletClientError);
+      const simDetail = formatActionableErrorDetail(caught);
+      expect(simDetail.summary).not.toMatch(/HostError|MissingValue|Soroban/i);
+      expect(simDetail.technicalDetail).toContain("HostError: Error(Storage, MissingValue)");
+      expect(isUndeployedAccountError(caught)).toBe(true);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("maps Turq Connect validation errors through WalletClientError without exposing developer jargon in summaries", () => {
+    let caught: unknown;
+    try {
+      decodeConnectRequestParam("   ");
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(WalletClientError);
+    const emptyReq = formatActionableErrorDetail(caught);
+    expect(emptyReq.summary).not.toMatch(/base64url/i);
+    expect(emptyReq.technicalDetail).toContain("base64url");
+
+    try {
+      decodeConnectRequestParam(encodeConnectPayload({ method: "turq:evil_method" }));
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(WalletClientError);
+    const badMethod = formatActionableErrorDetail(caught);
+    expect(badMethod.summary).not.toContain("turq:evil_method");
+    expect(badMethod.technicalDetail).toContain("turq:evil_method");
+
+    try {
+      validateCallbackUrl("http://evil.example/callback");
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(WalletClientError);
+    const unsafeCallback = formatActionableErrorDetail(caught);
+    expect(unsafeCallback.summary).not.toMatch(/localhost|127\.0\.0\.1|https:/i);
+    expect(unsafeCallback.technicalDetail).toContain("localhost");
+  });
+
+  it("detects undeployed accounts from typed codes and technicalDetail rather than user summary text", () => {
+    expect(
+      isUndeployedAccountError(new ApiError(400, "ACCOUNT_NOT_DEPLOYED", "Activate your wallet")),
+    ).toBe(true);
+    expect(
+      isUndeployedAccountError(
+        new WalletClientError(
+          "RPC_SIMULATION_FAILED",
+          undefined,
+          "Soroban simulation failed: Trying to invoke non-existing contract",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      isUndeployedAccountError(
+        new WalletClientError(
+          "RPC_SIMULATION_FAILED",
+          undefined,
+          "Soroban simulation failed: HostError: Error(Contract, #99)",
+        ),
+      ),
+    ).toBe(false);
   });
 
   it("preserves plain Error, timeout, abort, and network fallback behavior", () => {

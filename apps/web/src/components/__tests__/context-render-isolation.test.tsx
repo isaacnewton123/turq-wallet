@@ -70,6 +70,7 @@ vi.mock("@/lib/api-client", () => ({
     status = 500;
   },
   formatActionableError: (err: unknown) => String(err),
+  formatActionableErrorDetail: (err: unknown) => ({ summary: String(err) }),
   turqApi: {
     getHealth: async () => ({
       status: "ok",

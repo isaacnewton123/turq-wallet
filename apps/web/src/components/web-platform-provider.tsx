@@ -11,7 +11,12 @@ import NextImage from "next/image";
 import NextLink from "next/link";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo } from "react";
-import { ApiError, formatActionableError, turqApi } from "@/lib/api-client";
+import {
+  ApiError,
+  formatActionableError,
+  formatActionableErrorDetail,
+  turqApi,
+} from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { getStellarRpcUrl, getTurqApiBaseUrl } from "@/lib/runtime-config";
 
@@ -44,6 +49,7 @@ function WebImage({
 const WEB_SERVICES: PlatformAdapter["services"] = createDefaultPlatformServices({
   api: turqApi,
   formatActionableError,
+  formatActionableErrorDetail,
   isApiError: (err): err is ApiError => err instanceof ApiError,
   cryptoWorker,
   runtime: {

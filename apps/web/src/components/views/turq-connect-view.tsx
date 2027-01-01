@@ -9,7 +9,8 @@ import { DappApprovalReview, executeDappApproval } from "@turq/wallet-ui/dapp-ap
 import { FullReviewGateScaffold, FullReviewScaffold } from "@turq/wallet-ui/full-approval-screen";
 import { fluidButtonClassName } from "@turq/wallet-ui/primitives";
 import { ReviewErrorBox } from "@turq/wallet-ui/review-card";
-import { formatActionableError, turqApi } from "@/lib/api-client";
+import type { ActionableErrorDetail } from "@turq/wallet-core/api-client";
+import { formatActionableError, formatActionableErrorDetail, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { getStellarRpcUrl } from "@/lib/runtime-config";
 import {
@@ -43,7 +44,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
 
   const urlParsed = useMemo<{
     payload: TurqConnectRequestPayload | null;
-    parseError: string | null;
+    parseError: ActionableErrorDetail | null;
   }>(() => {
     if (!requestParam) {
       return { payload: null, parseError: null };
@@ -51,19 +52,19 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
     try {
       return { payload: decodeConnectRequestParam(requestParam), parseError: null };
     } catch (err) {
-      return { payload: null, parseError: formatActionableError(err) };
+      return { payload: null, parseError: formatActionableErrorDetail(err) };
     }
   }, [requestParam]);
 
   const callbackValidation = useMemo<{
     safeUrl: string | null;
-    blockedError: string | null;
+    blockedError: ActionableErrorDetail | null;
   }>(() => {
     if (!callbackParam) return { safeUrl: null, blockedError: null };
     try {
       return { safeUrl: validateCallbackUrl(callbackParam), blockedError: null };
     } catch (err) {
-      return { safeUrl: null, blockedError: formatActionableError(err) };
+      return { safeUrl: null, blockedError: formatActionableErrorDetail(err) };
     }
   }, [callbackParam]);
 
@@ -91,7 +92,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
         eventData: event.data,
         opener: (window.opener as WindowProxy | null) ?? null,
         urlPayload: urlParsed.payload,
-        urlParseError: urlParsed.parseError,
+        urlParseError: urlParsed.parseError?.summary ?? null,
         lockedRequest: lockedPostMsgRef.current,
         isTerminalState: terminalStateRef.current,
       });
@@ -281,10 +282,19 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
       rejectedStatusTestId="turq-connect-rejected"
       beforeReview={
         <>
-          <ReviewErrorBox title="Unsafe Return Link Blocked" testId="blocked-callback-alert">
-            {callbackValidation.blockedError ?? null}
+          <ReviewErrorBox
+            title="Unsafe Return Link Blocked"
+            testId="blocked-callback-alert"
+            technicalDetail={callbackValidation.blockedError?.technicalDetail}
+          >
+            {callbackValidation.blockedError?.summary ?? null}
           </ReviewErrorBox>
-          <ReviewErrorBox>{urlParsed.parseError ?? null}</ReviewErrorBox>
+          <ReviewErrorBox
+            testId="connect-parse-error-alert"
+            technicalDetail={urlParsed.parseError?.technicalDetail}
+          >
+            {urlParsed.parseError?.summary ?? null}
+          </ReviewErrorBox>
         </>
       }
     />

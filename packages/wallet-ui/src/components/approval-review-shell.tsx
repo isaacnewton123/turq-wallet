@@ -90,15 +90,20 @@ export function isZeroValueContractCall(kind: ApprovalKind, amountStroops: strin
 export interface ApprovalSimulationState<T> {
   loading: boolean;
   error: string | null;
+  errorTechnicalDetail: string | null;
   data: T | null;
   attempt: number;
   retry: () => void;
 }
 
+export type ApprovalSimulationErrorFormatter = (
+  err: unknown,
+) => string | { summary: string; technicalDetail?: string };
+
 export function useApprovalSimulation<T>(
   simulationKey: string | null,
   runSimulation: () => Promise<T>,
-  formatError: (err: unknown) => string = defaultFormatError,
+  formatError: ApprovalSimulationErrorFormatter = defaultFormatError,
 ): ApprovalSimulationState<T> {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<{
@@ -106,6 +111,7 @@ export function useApprovalSimulation<T>(
     attempt: number;
     data: T | null;
     error: string | null;
+    errorTechnicalDetail: string | null;
   } | null>(null);
 
   const runRef = useRef(runSimulation);
@@ -124,15 +130,26 @@ export function useApprovalSimulation<T>(
       .current()
       .then((res) => {
         if (!active) return;
-        setState({ key: simulationKey, attempt, data: res, error: null });
+        setState({
+          key: simulationKey,
+          attempt,
+          data: res,
+          error: null,
+          errorTechnicalDetail: null,
+        });
       })
       .catch((err) => {
         if (!active) return;
+        const formatted = formatErrorRef.current(err);
+        const error = typeof formatted === "string" ? formatted : formatted.summary;
+        const errorTechnicalDetail =
+          typeof formatted === "string" ? null : (formatted.technicalDetail ?? null);
         setState({
           key: simulationKey,
           attempt,
           data: null,
-          error: formatErrorRef.current(err),
+          error,
+          errorTechnicalDetail,
         });
       });
 
@@ -149,6 +166,7 @@ export function useApprovalSimulation<T>(
     return {
       loading: false,
       error: null,
+      errorTechnicalDetail: null,
       data: null,
       attempt,
       retry,
@@ -159,6 +177,7 @@ export function useApprovalSimulation<T>(
   return {
     loading: !isCurrent,
     error: isCurrent ? state.error : null,
+    errorTechnicalDetail: isCurrent ? state.errorTechnicalDetail : null,
     data: isCurrent ? state.data : null,
     attempt,
     retry,
@@ -212,6 +231,7 @@ export interface ApprovalReviewModel {
 export interface ApprovalShellErrorBox {
   title?: string;
   message?: ReactNode;
+  technicalDetail?: string | null;
   testId?: string;
   onRetry?: () => void;
   retryLabel?: string;
@@ -509,7 +529,12 @@ export function ApprovalReviewShell({
         >
           {beforeReview}
 
-          <ReviewErrorBox title={errorBox?.title} compact={compact} testId={errorBox?.testId}>
+          <ReviewErrorBox
+            title={errorBox?.title}
+            technicalDetail={hasVisibleError ? errorBox?.technicalDetail : null}
+            compact={compact}
+            testId={errorBox?.testId}
+          >
             {hasVisibleError && errorBox ? (
               <div className="space-y-2">
                 <div>{errorBox.message}</div>

@@ -8,7 +8,12 @@ import {
 } from "@turq/wallet-ui/context/platform-adapter";
 import { useMemo } from "react";
 import { ExtLink, useExtensionRouter } from "@/context/router-context";
-import { ApiError, formatActionableError, turqApi } from "@/lib/api-client";
+import {
+  ApiError,
+  formatActionableError,
+  formatActionableErrorDetail,
+  turqApi,
+} from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import {
   canOpenSidePanel,
@@ -83,6 +88,7 @@ export function ExtensionImage({
 const EXTENSION_SERVICES: PlatformAdapter["services"] = createDefaultPlatformServices({
   api: turqApi,
   formatActionableError,
+  formatActionableErrorDetail,
   isApiError: (err): err is ApiError => err instanceof ApiError,
   cryptoWorker,
   runtime: {

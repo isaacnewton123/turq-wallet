@@ -920,10 +920,13 @@ impl Relayer {
         };
 
         if let Some(err) = sim.error {
-            return Err(AppError::Unprocessable {
-                code: "SIMULATION_FAILED",
-                message: format!("Soroban Enforcing simulation failed: {err}"),
-            });
+            let detail = format!("Soroban Enforcing simulation failed: {err}");
+            tracing::warn!(error = %err, "Soroban enforcing simulation failed");
+            return Err(AppError::unprocessable_with_detail(
+                "SIMULATION_FAILED",
+                "This transaction could not be simulated. Check your balance and try again.",
+                detail,
+            ));
         }
 
         if !enforce_existing_auth {
@@ -948,21 +951,38 @@ impl Relayer {
             .map_err(|_| AppError::UpstreamRpc("invalid minResourceFee from RPC".into()))?;
 
         if min_resource_fee > self.config.max_resource_fee_stroops {
-            return Err(AppError::forbidden(
+            let detail = format!(
+                "transaction resource fee ({min_resource_fee} stroops) exceeds relayer ceiling ({})",
+                self.config.max_resource_fee_stroops
+            );
+            tracing::warn!(
+                min_resource_fee,
+                max_resource_fee_stroops = self.config.max_resource_fee_stroops,
+                "{detail}"
+            );
+            return Err(AppError::forbidden_with_detail(
                 "RELAYER_FEE_CEILING_EXCEEDED",
-                format!(
-                    "transaction resource fee ({min_resource_fee} stroops) exceeds relayer ceiling ({})",
-                    self.config.max_resource_fee_stroops
-                ),
+                "This transaction's network fee exceeds the sponsored limit.",
+                detail,
             ));
         }
 
         // Always stamp standard 100-stroop inclusion fee so client Recording fees cannot inflate relayer cost.
         let base_inclusion = 100_u64;
         if base_inclusion > self.config.max_inclusion_fee_stroops {
-            return Err(AppError::forbidden(
+            let detail = format!(
+                "inclusion fee ({base_inclusion} stroops) exceeds relayer ceiling ({})",
+                self.config.max_inclusion_fee_stroops
+            );
+            tracing::warn!(
+                base_inclusion,
+                max_inclusion_fee_stroops = self.config.max_inclusion_fee_stroops,
+                "{detail}"
+            );
+            return Err(AppError::forbidden_with_detail(
                 "RELAYER_FEE_CEILING_EXCEEDED",
-                "inclusion fee exceeds relayer ceiling",
+                "This transaction's network fee exceeds the sponsored limit.",
+                detail,
             ));
         }
 
@@ -971,8 +991,15 @@ impl Relayer {
             .saturating_add(min_resource_fee / 7)
             .min(self.config.max_resource_fee_stroops);
         let total_fee_u64 = padded_resource.saturating_add(base_inclusion);
-        let total_fee = u32::try_from(total_fee_u64)
-            .map_err(|_| AppError::forbidden("RELAYER_FEE_CEILING_EXCEEDED", "fee exceeds u32"))?;
+        let total_fee = u32::try_from(total_fee_u64).map_err(|_| {
+            let detail = format!("computed total fee ({total_fee_u64} stroops) exceeds u32");
+            tracing::warn!(total_fee_u64, "{detail}");
+            AppError::forbidden_with_detail(
+                "RELAYER_FEE_CEILING_EXCEEDED",
+                "This transaction's network fee exceeds the sponsored limit.",
+                detail,
+            )
+        })?;
         env.tx.fee = total_fee;
 
         // Phase 2 (locked): assign next sequence number, sign with Ed25519, record approval
@@ -1048,16 +1075,26 @@ impl Relayer {
                                 );
                                 SubmitOutcome::Retry(RetryReason::SequenceOrAccount)
                             } else {
-                                SubmitOutcome::Fail(AppError::Unprocessable {
-                                    code: "TX_REJECTED_BY_RPC",
-                                    message: format!("Soroban RPC rejected transaction: {err_xdr}"),
-                                })
+                                tracing::warn!(
+                                    error = %err_xdr,
+                                    "Soroban RPC rejected transaction after sequence/account retries"
+                                );
+                                SubmitOutcome::Fail(AppError::unprocessable_with_detail(
+                                    "TX_REJECTED_BY_RPC",
+                                    "The Stellar network rejected this transaction. Please try again.",
+                                    format!("Soroban RPC rejected transaction: {err_xdr}"),
+                                ))
                             }
                         } else {
-                            SubmitOutcome::Fail(AppError::Unprocessable {
-                                code: "TX_REJECTED_BY_RPC",
-                                message: format!("Soroban RPC rejected transaction: {err_xdr}"),
-                            })
+                            tracing::warn!(
+                                error = %err_xdr,
+                                "Soroban RPC rejected transaction"
+                            );
+                            SubmitOutcome::Fail(AppError::unprocessable_with_detail(
+                                "TX_REJECTED_BY_RPC",
+                                "The Stellar network rejected this transaction. Please try again.",
+                                format!("Soroban RPC rejected transaction: {err_xdr}"),
+                            ))
                         }
                     }
                     "TRY_AGAIN_LATER" => {
@@ -1105,15 +1142,18 @@ impl Relayer {
                 fee_stroops: total_fee,
             })
         } else {
-            Err(AppError::Unprocessable {
-                code: "TX_FAILED_ONCHAIN",
-                message: format!(
-                    "transaction {tx_hash_hex} failed on-chain ({})",
-                    polled
-                        .result_xdr
-                        .unwrap_or_else(|| "no resultXdr".to_owned())
-                ),
-            })
+            let detail = format!(
+                "transaction {tx_hash_hex} failed on-chain ({})",
+                polled
+                    .result_xdr
+                    .unwrap_or_else(|| "no resultXdr".to_owned())
+            );
+            tracing::warn!(tx_hash = %tx_hash_hex, "{detail}");
+            Err(AppError::unprocessable_with_detail(
+                "TX_FAILED_ONCHAIN",
+                "This transaction did not go through on the Stellar network.",
+                detail,
+            ))
         }
     }
 }

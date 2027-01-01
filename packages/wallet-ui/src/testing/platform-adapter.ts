@@ -375,6 +375,7 @@ function defaultMockImage({ alt, preload, ...rest }: PlatformImageProps) {
 export interface MockPlatformServicesOverrides {
   api?: Partial<PlatformApiClient>;
   formatActionableError?: PlatformServicesAdapter["formatActionableError"];
+  formatActionableErrorDetail?: PlatformServicesAdapter["formatActionableErrorDetail"];
   isApiError?: PlatformServicesAdapter["isApiError"];
   cryptoWorker?: Partial<PlatformCryptoWorker>;
   loadStellarXdr?: PlatformServicesAdapter["loadStellarXdr"];
@@ -429,6 +430,7 @@ export function createMockPlatformAdapter(
     formatActionableError:
       servicesOverrides?.formatActionableError ??
       ((err: unknown) => (err instanceof Error ? err.message : String(err))),
+    formatActionableErrorDetail: servicesOverrides?.formatActionableErrorDetail,
     isApiError:
       servicesOverrides?.isApiError ??
       ((err: unknown): err is { message: string; status: number; code?: string } =>

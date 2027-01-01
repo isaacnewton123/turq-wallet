@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  formatActionableErrorDetail,
+  isUndeployedAccountError,
+} from "@turq/wallet-core/api-client";
 import type { InspectedSorobanTransaction } from "@turq/wallet-core/stellar-xdr";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -343,11 +347,12 @@ function FullTxApprovalInner({
       }
       return { ...res, inspectedTx };
     },
-    services.formatActionableError,
+    services.formatActionableErrorDetail ?? formatActionableErrorDetail,
   );
 
   const simLoading = simulation.loading;
   const simError = simulation.error;
+  const simErrorTechnicalDetail = simulation.errorTechnicalDetail;
   const simResult = simulation.data;
   const inspectedTx = simResult?.inspectedTx ?? null;
   const plainSummary = inspectedTx
@@ -396,8 +401,7 @@ function FullTxApprovalInner({
       try {
         enforced = await signAndEnforce();
       } catch (firstErr) {
-        const msg = services.formatActionableError(firstErr).toLowerCase();
-        if (msg.includes("missing") || msg.includes("not found") || msg.includes("non-existing")) {
+        if (isUndeployedAccountError(firstErr)) {
           await services.api.deployAccount(identity.public_key_hex);
           enforced = await signAndEnforce();
         } else {
@@ -450,6 +454,7 @@ function FullTxApprovalInner({
       errorBox={{
         title: "Transaction check failed",
         message: simError || null,
+        technicalDetail: simErrorTechnicalDetail,
         onRetry: simulation.retry,
         retryLabel: "Retry check",
         retryDisabled: simLoading || submitting,

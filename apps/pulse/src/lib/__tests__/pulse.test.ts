@@ -415,9 +415,11 @@ describe("TurqPulse savings helpers", () => {
     const fetchMock = vi.spyOn(globalThis, "fetch");
 
     fetchMock.mockResolvedValueOnce(new Response("Service Unavailable", { status: 503 }));
-    await expect(buildSimulatedCallXdr(callParams)).rejects.toThrow(
-      "Soroban RPC simulateTransaction failed (HTTP 503)",
-    );
+    await expect(buildSimulatedCallXdr(callParams)).rejects.toMatchObject({
+      name: "WalletClientError",
+      code: "RPC_UNAVAILABLE",
+      technicalDetail: "Soroban RPC simulateTransaction failed (HTTP 503)",
+    });
 
     fetchMock.mockResolvedValueOnce(
       new Response(
@@ -429,9 +431,11 @@ describe("TurqPulse savings helpers", () => {
         { status: 200, headers: { "content-type": "application/json" } },
       ),
     );
-    await expect(buildSimulatedCallXdr(callParams)).rejects.toThrow(
-      "Soroban RPC error (-32602): Invalid params",
-    );
+    await expect(buildSimulatedCallXdr(callParams)).rejects.toMatchObject({
+      name: "WalletClientError",
+      code: "RPC_UNAVAILABLE",
+      technicalDetail: "Soroban RPC error (-32602): Invalid params",
+    });
 
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ jsonrpc: "2.0", id: 1 }), {
@@ -439,9 +443,11 @@ describe("TurqPulse savings helpers", () => {
         headers: { "content-type": "application/json" },
       }),
     );
-    await expect(buildSimulatedCallXdr(callParams)).rejects.toThrow(
-      "Soroban RPC simulateTransaction returned an empty result",
-    );
+    await expect(buildSimulatedCallXdr(callParams)).rejects.toMatchObject({
+      name: "WalletClientError",
+      code: "RPC_UNAVAILABLE",
+      technicalDetail: "Soroban RPC simulateTransaction returned an empty result",
+    });
 
     fetchMock.mockResolvedValueOnce(
       new Response(
@@ -456,9 +462,11 @@ describe("TurqPulse savings helpers", () => {
         { status: 200, headers: { "content-type": "application/json" } },
       ),
     );
-    await expect(buildSimulatedCallXdr(callParams)).rejects.toThrow(
-      "Soroban simulation failed: HostError: Error(Contract, #1)",
-    );
+    await expect(buildSimulatedCallXdr(callParams)).rejects.toMatchObject({
+      name: "WalletClientError",
+      code: "RPC_SIMULATION_FAILED",
+      technicalDetail: "Soroban simulation failed: HostError: Error(Contract, #1)",
+    });
   });
 
   it("fetchAllBalances issues exactly 4 simulateTransaction calls and zero getAccount calls", async () => {
@@ -529,7 +537,10 @@ describe("TurqPulse savings helpers", () => {
         pulseContractId: DEFAULT_PULSE_CONTRACT_ID,
         relayerAddress,
       }),
-    ).rejects.toThrow("HostError: Error(Storage, MissingValue)");
+    ).rejects.toMatchObject({
+      code: "RPC_SIMULATION_FAILED",
+      technicalDetail: "Soroban simulation failed: HostError: Error(Storage, MissingValue)",
+    });
   });
 
   it("maps raw relayer, balance, and transaction errors to plain language with technical details", () => {

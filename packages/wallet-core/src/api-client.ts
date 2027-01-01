@@ -49,42 +49,118 @@ export type AdminProofSigner = (
   rawBody: string,
 ) => Promise<AdminProofHeaders>;
 
+export interface ActionableErrorDetail {
+  summary: string;
+  technicalDetail?: string;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly technicalDetail?: string;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, technicalDetail?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
+    const trimmed = technicalDetail?.trim();
+    this.technicalDetail = trimmed ? trimmed : undefined;
   }
 }
 
-export function formatActionableError(err: unknown): string {
+const RAW_FALLBACK_API_ERROR_CODES: ReadonlySet<string> = new Set([
+  "SIMULATION_FAILED",
+  "TX_FAILED_ONCHAIN",
+  "TX_REJECTED_BY_RPC",
+  "RELAYER_FEE_CEILING_EXCEEDED",
+  "UPSTREAM_STELLAR_ERROR",
+  "UNSUPPORTED_ENVELOPE_TYPE",
+  "RELAYER_SINGLE_OP_REQUIRED",
+  "RELAYER_OP_SOURCE_FORBIDDEN",
+  "RELAYER_HOST_FN_FORBIDDEN",
+  "RELAYER_OPERATION_FORBIDDEN",
+  "RELAYER_AUTH_FORBIDDEN",
+]);
+
+export function formatActionableErrorDetail(err: unknown): ActionableErrorDetail {
   if (err instanceof ApiError) {
-    return isKnownApiErrorCode(err.code) ? formatKnownApiError(err.code, err.message) : err.message;
+    const summary = isKnownApiErrorCode(err.code)
+      ? formatKnownApiError(err.code, err.message)
+      : err.message;
+    if (err.code === "INTERNAL_ERROR") {
+      return { summary };
+    }
+    const rawFallback =
+      !err.technicalDetail &&
+      RAW_FALLBACK_API_ERROR_CODES.has(err.code) &&
+      err.message.trim().length > 0 &&
+      err.message.trim() !== summary
+        ? err.message.trim()
+        : undefined;
+    const technicalDetail = err.technicalDetail ?? rawFallback;
+    return technicalDetail ? { summary, technicalDetail } : { summary };
   }
   if (err instanceof WalletClientError) {
-    return formatWalletError(err.code);
+    const summary = formatWalletError(err.code);
+    return err.technicalDetail ? { summary, technicalDetail: err.technicalDetail } : { summary };
   }
   if (err instanceof WalletCryptoError) {
-    return formatCryptoError(err.code);
+    return { summary: formatCryptoError(err.code) };
   }
   if (err instanceof AmountValidationError) {
-    return formatAmountValidationError(err.code);
+    return { summary: formatAmountValidationError(err.code) };
   }
   if (isTimeoutError(err)) {
-    return "Request timed out. The server took too long to respond. Check your connection and retry.";
+    return {
+      summary:
+        "Request timed out. The server took too long to respond. Check your connection and retry.",
+    };
   }
   if (isAbortError(err)) {
-    return "Request was cancelled.";
+    return { summary: "Request was cancelled." };
   }
   const parsedCrypto = parseWasmCryptoError(err);
   if (parsedCrypto.code) {
-    return formatCryptoError(parsedCrypto.code);
+    return { summary: formatCryptoError(parsedCrypto.code) };
   }
-  return err instanceof Error ? err.message : String(err);
+  return { summary: err instanceof Error ? err.message : String(err) };
+}
+
+export function formatActionableError(err: unknown): string {
+  return formatActionableErrorDetail(err).summary;
+}
+
+/**
+ * Detects whether a simulation or submission failure indicates that the user's
+ * wallet contract has not been deployed on-chain yet, using typed error codes
+ * and structured `technicalDetail` rather than user-facing summary copy.
+ */
+export function isUndeployedAccountError(err: unknown): boolean {
+  if (err instanceof ApiError && err.code === "ACCOUNT_NOT_DEPLOYED") {
+    return true;
+  }
+
+  let diagnostic = "";
+  if (err instanceof ApiError) {
+    diagnostic = err.technicalDetail ?? "";
+  } else if (err instanceof WalletClientError) {
+    diagnostic = err.technicalDetail ?? "";
+  } else if (err instanceof Error) {
+    diagnostic = err.message;
+  }
+
+  if (!diagnostic) {
+    diagnostic = formatActionableErrorDetail(err).technicalDetail ?? "";
+  }
+
+  const normalized = diagnostic.toLowerCase();
+  return (
+    normalized.includes("missing") ||
+    normalized.includes("not found") ||
+    normalized.includes("non-existing") ||
+    normalized.includes("account_not_deployed")
+  );
 }
 
 function throwIfAborted(signal?: AbortSignal): void {
@@ -125,16 +201,23 @@ export function createTurqApiClient(getBaseUrl: () => string) {
     if (!resp.ok) {
       let code = "HTTP_ERROR";
       let message = `Request failed (${resp.status})`;
+      let technicalDetail: string | undefined;
       try {
         const payload = (await resp.json()) as {
-          error?: { code?: string; message?: string };
+          error?: { code?: string; message?: string; technical_detail?: string };
         };
         if (payload?.error?.code) code = payload.error.code;
         if (payload?.error?.message) message = payload.error.message;
+        if (
+          typeof payload?.error?.technical_detail === "string" &&
+          payload.error.technical_detail.trim().length > 0
+        ) {
+          technicalDetail = payload.error.technical_detail.trim();
+        }
       } catch {
         // Keep generic HTTP error details
       }
-      throw new ApiError(resp.status, code, message);
+      throw new ApiError(resp.status, code, message, technicalDetail);
     }
 
     return (await resp.json()) as T;
