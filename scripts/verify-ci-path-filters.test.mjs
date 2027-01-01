@@ -248,6 +248,80 @@ describe("verifyUxDocsParity", () => {
   });
 });
 
+describe("parseLefthookCommand", () => {
+  it("parses quoted glob and run scalars with trailing inline comments", () => {
+    const lefthookYaml = `pre-commit:
+  commands:
+    block-globs:
+      glob:
+        - ".github/workflows/*.{yml,yaml}" # workflow files
+        - '.github/actions/**' # composite actions
+      run: "actionlint" # lint all workflows
+    inline-glob:
+      glob: "docs/ux-and-design-system.md" # ux doc
+      run: 'pnpm verify:ci-filters' # verify filters
+    flow-globs:
+      glob: ["README.md" # readme, 'docs/architecture.md' # arch]
+      run: node scripts/verify-ci-path-filters.mjs # unquoted comment
+`;
+    assert.deepEqual(parseLefthookCommand(lefthookYaml, "block-globs"), {
+      globs: [".github/workflows/*.{yml,yaml}", ".github/actions/**"],
+      run: "actionlint",
+    });
+    assert.deepEqual(parseLefthookCommand(lefthookYaml, "inline-glob"), {
+      globs: ["docs/ux-and-design-system.md"],
+      run: "pnpm verify:ci-filters",
+    });
+    assert.deepEqual(parseLefthookCommand(lefthookYaml, "flow-globs"), {
+      globs: ["README.md", "docs/architecture.md"],
+      run: "node scripts/verify-ci-path-filters.mjs",
+    });
+  });
+
+  it("unescapes double-quoted escapes and doubled single quotes in Lefthook scalars", () => {
+    const lefthookYaml = `pre-commit:
+  commands:
+    double-quoted:
+      glob: "docs/\\"quoted\\".md" # escaped double quotes
+      run: "node -e \\"console.log('ok')\\"" # escaped command
+    single-quoted:
+      glob:
+        - 'docs/it''s-a-guide.md' # doubled single quote
+      run: 'echo ''hello''' # doubled single quotes in run
+`;
+    assert.deepEqual(parseLefthookCommand(lefthookYaml, "double-quoted"), {
+      globs: ['docs/"quoted".md'],
+      run: `node -e "console.log('ok')"`,
+    });
+    assert.deepEqual(parseLefthookCommand(lefthookYaml, "single-quoted"), {
+      globs: ["docs/it's-a-guide.md"],
+      run: "echo 'hello'",
+    });
+  });
+
+  it("handles comment-only and malformed quoted scalars safely", () => {
+    const lefthookYaml = `pre-commit:
+  commands:
+    malformed-single:
+      glob: "unterminated
+      run: "unterminated
+    comment-only:
+      glob:
+        - # comment only
+        - "docs/valid.md"
+      run: # comment only
+`;
+    assert.deepEqual(parseLefthookCommand(lefthookYaml, "malformed-single"), {
+      globs: [],
+      run: "",
+    });
+    assert.deepEqual(parseLefthookCommand(lefthookYaml, "comment-only"), {
+      globs: ["docs/valid.md"],
+      run: "",
+    });
+  });
+});
+
 describe("validateLefthookWorkflowLint", () => {
   const SAMPLE_WORKFLOW_PATHS = [".github/workflows/ci.yml", ".github/workflows/sample.yaml"];
   const SAMPLE_ACTION_PATHS = [
