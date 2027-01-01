@@ -45,6 +45,7 @@ export interface DappReviewCopy {
   warningTitle: string;
   warningBody: string;
   confirmLabel: string;
+  busyConfirmLabel: string;
 }
 
 export interface DappRequestInspection {
@@ -98,6 +99,7 @@ export function getDappReviewCopy(
         warningTitle: "Review the message before signing",
         warningBody: "Only sign messages from websites and apps you trust.",
         confirmLabel: "Approve & Sign",
+        busyConfirmLabel: "Signing…",
       };
     case "turq:sign_auth_entry":
       return {
@@ -107,6 +109,7 @@ export function getDappReviewCopy(
         warningTitle: "Verify the requested permission",
         warningBody: "Approving lets this app complete the requested action using your wallet.",
         confirmLabel: "Approve & Sign",
+        busyConfirmLabel: "Signing…",
       };
     case "turq:sign_transaction":
       return {
@@ -116,6 +119,7 @@ export function getDappReviewCopy(
         warningTitle: "Check the details before signing",
         warningBody: "Confirm you trust this app and recognize the action before approving.",
         confirmLabel: "Approve & Sign",
+        busyConfirmLabel: "Signing…",
       };
     case "turq:connect":
     default:
@@ -126,6 +130,7 @@ export function getDappReviewCopy(
         warningTitle: "Only connect to websites you trust",
         warningBody: "Connecting shares your public wallet address. Your keys stay private.",
         confirmLabel: "Connect",
+        busyConfirmLabel: "Connecting…",
       };
   }
 }
@@ -399,7 +404,7 @@ export function DappApprovalReview({
               cancelLabel: "Reject",
               onCancel: onReject,
               confirmLabel: busy
-                ? "Signing…"
+                ? copy.busyConfirmLabel
                 : inspectionLoading
                   ? "Inspecting…"
                   : copy.confirmLabel,
