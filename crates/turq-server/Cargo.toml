@@ -26,7 +26,6 @@ hex.workspace = true
 http.workspace = true
 reqwest.workspace = true
 rmcp = { workspace = true, features = ["server", "macros", "schemars", "base64", "transport-io", "transport-streamable-http-server"] }
-schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
