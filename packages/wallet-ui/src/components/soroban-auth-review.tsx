@@ -743,7 +743,6 @@ function InvocationArgumentsRow({
   argsTruncated,
   regionLabel,
   testId,
-  containerClassName,
   regionClassName,
   compact = false,
 }: {
@@ -751,7 +750,6 @@ function InvocationArgumentsRow({
   argsTruncated: boolean;
   regionLabel: string;
   testId?: string;
-  containerClassName?: string;
   regionClassName?: string;
   compact?: boolean;
 }) {
@@ -763,9 +761,7 @@ function InvocationArgumentsRow({
 
   return (
     <div
-      className={
-        containerClassName ?? (compact ? "min-w-0 py-1.5" : "min-w-0 py-2.5 @sm/wallet:py-3")
-      }
+      className={compact ? "min-w-0 py-1.5" : "min-w-0 py-2.5 @sm/wallet:py-3"}
       data-testid={testId}
     >
       <dt className="flex items-center justify-between gap-2">
