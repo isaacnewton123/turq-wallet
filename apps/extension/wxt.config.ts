@@ -22,6 +22,24 @@ const WALLET_UI_PUBLIC_ASSETS = WALLET_UI_PUBLIC_ASSET_ENTRIES.map((asset) => ({
   relativeDest: asset.path,
 }));
 
+const EXTENSION_PAGES_CSP_BASE_DIRECTIVES = [
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'self'",
+  "worker-src 'self'",
+] as const;
+
+const EXTENSION_PAGES_CSP_MV3_DIRECTIVES = [
+  ...EXTENSION_PAGES_CSP_BASE_DIRECTIVES,
+  "require-trusted-types-for 'script'",
+  "trusted-types turq-worker",
+] as const;
+
+const EXTENSION_PAGES_CSP_MV2 = `${EXTENSION_PAGES_CSP_BASE_DIRECTIVES.join("; ")};`;
+const EXTENSION_PAGES_CSP_MV3 = `${EXTENSION_PAGES_CSP_MV3_DIRECTIVES.join("; ")};`;
+
 const turqWasmViteIgnorePlugin = {
   name: "turq-wasm-vite-ignore",
   enforce: "pre" as const,
@@ -74,7 +92,7 @@ export default defineConfig({
       );
     },
   },
-  manifest: ({ browser }) => ({
+  manifest: ({ browser, manifestVersion }) => ({
     name: "Turq Wallet",
     short_name: "Turq",
     description:
@@ -90,8 +108,7 @@ export default defineConfig({
       "https://horizon-testnet.stellar.org/*",
     ],
     content_security_policy: {
-      extension_pages:
-        "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; frame-ancestors 'none';",
+      extension_pages: manifestVersion === 3 ? EXTENSION_PAGES_CSP_MV3 : EXTENSION_PAGES_CSP_MV2,
     },
     web_accessible_resources: [
       {

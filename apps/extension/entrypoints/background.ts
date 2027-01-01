@@ -7,7 +7,7 @@ import {
 import { isAllowedDappOrigin, resolveValidatedDappSenderOrigin } from "@/lib/dapp-origin";
 import {
   createIndexedDbSessionKeyStore,
-  ML_DSA_65_SEED_LEN,
+  parseSigningSeed,
   SEALED_SESSION_ENVELOPE_VERSION,
   sealSessionPassphrase,
   type SealedSessionEnvelope,
@@ -113,37 +113,6 @@ async function getAutoLockMinutesSetting(): Promise<number> {
     // Use default
   }
   return 15;
-}
-
-function parseSeedInput(raw: unknown): Uint8Array | null {
-  if (raw instanceof Uint8Array) {
-    try {
-      if (raw.byteLength !== ML_DSA_65_SEED_LEN) return null;
-      const copy = new Uint8Array(ML_DSA_65_SEED_LEN);
-      copy.set(raw);
-      return copy;
-    } finally {
-      raw.fill(0);
-    }
-  }
-  if (Array.isArray(raw)) {
-    try {
-      if (raw.length !== ML_DSA_65_SEED_LEN) return null;
-      const copy = new Uint8Array(ML_DSA_65_SEED_LEN);
-      for (let i = 0; i < ML_DSA_65_SEED_LEN; i++) {
-        const v = raw[i];
-        if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > 255) {
-          copy.fill(0);
-          return null;
-        }
-        copy[i] = v;
-      }
-      return copy;
-    } finally {
-      raw.fill(0);
-    }
-  }
-  return null;
 }
 
 function shouldSkipSessionTouchReseal(envelope: SealedSessionEnvelope, now: number): boolean {
@@ -674,7 +643,7 @@ export default defineBackground(() => {
           };
         }
         case "TURQ_INTERNAL_SESSION_SET": {
-          const signingSeed = parseSeedInput(msg.signingSeed);
+          const signingSeed = parseSigningSeed(msg.signingSeed);
           try {
             await enqueueSessionMutation(async () => {
               if (typeof msg.passphrase === "string" && msg.passphrase.length > 0) {

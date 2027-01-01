@@ -1,7 +1,7 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { setupFakeDom } from "@turq/wallet-ui/testing/dom-shim";
+import { createFakeDomMount, type FakeDomMountEnv } from "@turq/wallet-ui/testing/mount-harness";
 import { LiveAnnouncerContext } from "@turq/wallet-ui/context/live-announcer";
 import { TurqConnectView } from "@/components/views/turq-connect-view";
 
@@ -37,8 +37,7 @@ vi.mock("@turq/wallet-ui/context/wallet-context", async (importOriginal) => {
 });
 
 describe("TurqConnectView persistent StatusMessage", () => {
-  let dom: ReturnType<typeof setupFakeDom>;
-  let root: Root | null = null;
+  let env: FakeDomMountEnv<Root> | null = null;
 
   beforeEach(() => {
     mockAnnounceNotice.mockReset();
@@ -51,27 +50,21 @@ describe("TurqConnectView persistent StatusMessage", () => {
       }),
     ).toString("base64url");
     mockedSearchParams = new URLSearchParams({ request: requestPayload });
-    dom = setupFakeDom();
-    root = createRoot(dom.container as unknown as Element);
+    env = createFakeDomMount({ createRoot, act });
   });
 
   afterEach(async () => {
-    if (root) {
-      await act(async () => {
-        root?.unmount();
-      });
-      root = null;
-    }
-    dom.cleanup();
+    await env?.cleanup();
+    env = null;
     vi.restoreAllMocks();
   });
 
   it("keeps data-testid='turq-connect-rejected' persistently mounted and updates it on reject without calling announceNotice", async () => {
     await act(async () => {
-      root!.render(<TurqConnectView defaultMode="sign" />);
+      env!.root.render(<TurqConnectView defaultMode="sign" />);
     });
 
-    const rejectedNodes = dom.container.findAll(
+    const rejectedNodes = env!.container.findAll(
       (el) => el.getAttribute("data-testid") === "turq-connect-rejected",
     );
     expect(rejectedNodes).toHaveLength(1);
@@ -82,7 +75,7 @@ describe("TurqConnectView persistent StatusMessage", () => {
     expect(liveNode.className).toBe("sr-only");
     expect(liveNode.textContent).toBe("");
 
-    const rejectBtn = dom.container.findAll(
+    const rejectBtn = env!.container.findAll(
       (el) => el.tagName === "BUTTON" && el.textContent === "Reject",
     )[0]!;
     expect(rejectBtn).toBeTruthy();
@@ -97,7 +90,7 @@ describe("TurqConnectView persistent StatusMessage", () => {
       onClick();
     });
 
-    const afterNodes = dom.container.findAll(
+    const afterNodes = env!.container.findAll(
       (el) => el.getAttribute("data-testid") === "turq-connect-rejected",
     );
     expect(afterNodes).toHaveLength(1);
@@ -109,10 +102,10 @@ describe("TurqConnectView persistent StatusMessage", () => {
 
   it("keeps blocked-callback and parse-error ReviewErrorBox containers persistently mounted across state transitions", async () => {
     await act(async () => {
-      root!.render(<TurqConnectView defaultMode="sign" />);
+      env!.root.render(<TurqConnectView defaultMode="sign" />);
     });
 
-    const initialAlerts = dom.container.findAll(
+    const initialAlerts = env!.container.findAll(
       (el) =>
         el.getAttribute("role") === "alert" &&
         el.getAttribute("aria-live") === "assertive" &&
@@ -146,10 +139,10 @@ describe("TurqConnectView persistent StatusMessage", () => {
     });
 
     await act(async () => {
-      root!.render(<TurqConnectView defaultMode="sign" />);
+      env!.root.render(<TurqConnectView defaultMode="sign" />);
     });
 
-    const afterBlockedAlerts = dom.container.findAll(
+    const afterBlockedAlerts = env!.container.findAll(
       (el) =>
         el.getAttribute("role") === "alert" &&
         el.getAttribute("aria-live") === "assertive" &&
@@ -176,14 +169,14 @@ describe("TurqConnectView persistent StatusMessage", () => {
     const announceLive = vi.fn();
 
     await act(async () => {
-      root!.render(
+      env!.root.render(
         <LiveAnnouncerContext value={{ announceLive }}>
           <TurqConnectView defaultMode="connect" />
         </LiveAnnouncerContext>,
       );
     });
 
-    const approveBtn = dom.container.findAll(
+    const approveBtn = env!.container.findAll(
       (el) => el.getAttribute("data-testid") === "turq-connect-approve-btn",
     )[0]!;
     expect(approveBtn).toBeTruthy();
@@ -204,7 +197,7 @@ describe("TurqConnectView persistent StatusMessage", () => {
     expect(mockAnnounceNotice).toHaveBeenCalledWith("success", "Request approved and signed.");
     expect(announceLive).not.toHaveBeenCalled();
     expect(
-      dom.container.findAll((el) => el.getAttribute("data-testid") === "turq-connect-result"),
+      env!.container.findAll((el) => el.getAttribute("data-testid") === "turq-connect-result"),
     ).toHaveLength(1);
   });
 });

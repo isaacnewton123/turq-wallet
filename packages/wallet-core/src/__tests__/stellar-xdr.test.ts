@@ -1336,6 +1336,188 @@ describe("simulateContractRead", () => {
   });
 });
 
+describe("Soroban transaction inspector shared envelope validation and network resolution parity", () => {
+  it("rejects empty, malformed base64, trailing bytes, non-V1 envelopes, multi-op, and non-invokeHostFunction XDR across both inspectors with caller-specific messages", () => {
+    const validTx = buildSampleSorobanTxXdr({});
+    const withTrailing = Buffer.concat([
+      Buffer.from(validTx, "base64"),
+      Buffer.from([1, 2, 3, 4]),
+    ]).toString("base64");
+
+    const account = new Account(RELAYER_G, "0");
+    const paymentOp = Operation.payment({
+      destination: RELAYER_G,
+      asset: Asset.native(),
+      amount: "1",
+    });
+    const nonSorobanTx = new TransactionBuilder(account, {
+      fee: "100",
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    })
+      .addOperation(paymentOp)
+      .setTimeout(0)
+      .build();
+    const nonSorobanTxXdr = nonSorobanTx.toXDR();
+
+    const feeBumpXdr = TransactionBuilder.buildFeeBumpTransaction(
+      RELAYER_G,
+      "200",
+      nonSorobanTx,
+      STELLAR_TESTNET_PASSPHRASE,
+    ).toXDR();
+
+    const multiOpTxXdr = new TransactionBuilder(account, {
+      fee: "100",
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    })
+      .addOperation(paymentOp)
+      .addOperation(paymentOp)
+      .setTimeout(0)
+      .build()
+      .toXDR();
+
+    const cases: Array<{
+      label: string;
+      input: string;
+      expectedAuthError: string;
+      expectedEnvelopeError: string;
+    }> = [
+      {
+        label: "empty input",
+        input: "",
+        expectedAuthError: "Invalid Soroban transaction XDR: Missing preimageXdr in request.",
+        expectedEnvelopeError: "Invalid Soroban transaction XDR: Missing unsignedXdr in request.",
+      },
+      {
+        label: "malformed base64",
+        input: "not!valid!base64",
+        expectedAuthError:
+          "Invalid Soroban transaction XDR: Malformed base64 encoding in preimageXdr.",
+        expectedEnvelopeError:
+          "Invalid Soroban transaction XDR: Malformed base64 encoding in unsignedXdr.",
+      },
+      {
+        label: "trailing bytes",
+        input: withTrailing,
+        expectedAuthError:
+          "Invalid Soroban transaction XDR: TransactionEnvelope: trailing 4 byte(s) after XDR value",
+        expectedEnvelopeError:
+          "Invalid Soroban transaction XDR: TransactionEnvelope: trailing 4 byte(s) after XDR value",
+      },
+      {
+        label: "non-V1 envelope",
+        input: feeBumpXdr,
+        expectedAuthError:
+          'Unsupported transaction envelope type "envelopeTypeTxFeeBump". Expected TransactionV1Envelope.',
+        expectedEnvelopeError:
+          'Unsupported TransactionEnvelope type "envelopeTypeTxFeeBump". Only TransactionV1Envelope is supported.',
+      },
+      {
+        label: "multi-operation transaction",
+        input: multiOpTxXdr,
+        expectedAuthError: "Expected a single-operation transaction, found 2 operations.",
+        expectedEnvelopeError:
+          "Unsupported transaction operation count (2). Expected exactly 1 invokeHostFunction operation.",
+      },
+      {
+        label: "non-invokeHostFunction operation",
+        input: nonSorobanTxXdr,
+        expectedAuthError: 'Unsupported operation type "payment". Expected InvokeHostFunction.',
+        expectedEnvelopeError:
+          'Unsupported operation type "payment". Only invokeHostFunction operations are supported.',
+      },
+    ];
+
+    for (const c of cases) {
+      const authRes = inspectSorobanTransactionAuthXdr(c.input);
+      const envRes = inspectSorobanTransactionEnvelopeXdr(c.input);
+      expect(authRes.ok, `auth inspector should reject ${c.label}`).toBe(false);
+      expect(envRes.ok, `envelope inspector should reject ${c.label}`).toBe(false);
+      if (!authRes.ok) {
+        expect(authRes.error).toBe(c.expectedAuthError);
+      }
+      if (!envRes.ok) {
+        expect(envRes.error).toBe(c.expectedEnvelopeError);
+      }
+    }
+  });
+
+  it("handles omitted, undefined, null, matching, and mismatched networkPassphrase identically across both inspectors", () => {
+    const txXdr = buildSampleSorobanTxXdr({
+      outerContractId: NATIVE_XLM_SAC_TESTNET,
+      outerMethod: "transfer",
+      outerArgs: [encodeTypedScVal("i128", "10000000")],
+    });
+
+    const defaultOptionVariants: Array<{
+      label: string;
+      authOptions?: {
+        walletCAddress?: string | null;
+        networkPassphrase?: string;
+        expectedNetworkPassphrase?: string;
+      };
+      envOptions?: {
+        walletCAddress?: string | null;
+        networkPassphrase?: string | null;
+        expectedNetworkPassphrase?: string;
+      };
+    }> = [
+      { label: "omitted options" },
+      {
+        label: "undefined networkPassphrase",
+        authOptions: { networkPassphrase: undefined },
+        envOptions: { networkPassphrase: undefined },
+      },
+      {
+        label: "null networkPassphrase",
+        authOptions: { networkPassphrase: null as unknown as string },
+        envOptions: { networkPassphrase: null },
+      },
+    ];
+
+    for (const variant of defaultOptionVariants) {
+      const authRes = inspectSorobanTransactionAuthXdr(txXdr, variant.authOptions);
+      const envRes = inspectSorobanTransactionEnvelopeXdr(txXdr, variant.envOptions);
+      expect(authRes.ok, `auth inspector (${variant.label})`).toBe(true);
+      expect(envRes.ok, `envelope inspector (${variant.label})`).toBe(true);
+      if (!authRes.ok || !envRes.ok) continue;
+
+      expect(authRes.data.networkIdHex).toBe(envRes.data.networkIdHex);
+      expect(authRes.data.networkName).toBe("Stellar Testnet");
+      expect(envRes.data.networkName).toBe("Stellar Testnet");
+      expect(authRes.data.expectedNetworkName).toBe("Stellar Testnet");
+      expect(envRes.data.expectedNetworkName).toBe("Stellar Testnet");
+      expect(authRes.data.networkMatchesExpected).toBe(true);
+      expect(envRes.data.networkMatchesExpected).toBe(true);
+      expect(envRes.data.networkPassphrase).toBe(STELLAR_TESTNET_PASSPHRASE);
+      expect(authRes.data.risks.hasNetworkWarning).toBe(false);
+      expect(envRes.data.risks.hasNetworkWarning).toBe(false);
+    }
+
+    for (const passphrase of [Networks.PUBLIC, "Custom Unrecognized Network ; 2026"]) {
+      const authRes = inspectSorobanTransactionAuthXdr(txXdr, {
+        walletCAddress: WALLET_C,
+        networkPassphrase: passphrase,
+      });
+      const envRes = inspectSorobanTransactionEnvelopeXdr(txXdr, {
+        walletCAddress: WALLET_C,
+        networkPassphrase: passphrase,
+      });
+      expect(authRes.ok).toBe(true);
+      expect(envRes.ok).toBe(true);
+      if (!authRes.ok || !envRes.ok) continue;
+
+      expect(authRes.data.networkIdHex).toBe(envRes.data.networkIdHex);
+      expect(authRes.data.networkName).toBe(envRes.data.networkName);
+      expect(authRes.data.expectedNetworkName).toBe(envRes.data.expectedNetworkName);
+      expect(authRes.data.networkMatchesExpected).toBe(false);
+      expect(envRes.data.networkMatchesExpected).toBe(false);
+      expect(authRes.data.risks.hasNetworkWarning).toBe(true);
+      expect(envRes.data.risks.hasNetworkWarning).toBe(true);
+    }
+  });
+});
+
 describe("resolveExpirationLedger", () => {
   afterEach(() => {
     vi.restoreAllMocks();

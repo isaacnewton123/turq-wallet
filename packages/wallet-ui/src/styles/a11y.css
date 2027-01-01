@@ -123,7 +123,7 @@
       --turq-tour-spotlight-pad: 4px;
     }
 
-    [popover].turq-tour-popover.turq-tour-popover-anchored {
+    dialog.turq-dialog.turq-tour-popover.turq-tour-popover-anchored {
       position-anchor: --turq-tour-target;
       inset: auto;
       margin: 0.75rem;
@@ -144,7 +144,11 @@
     }
   }
 
-  [popover].turq-tour-popover:not(.turq-tour-popover-anchored) {
+  dialog.turq-dialog.turq-tour-popover::backdrop {
+    background-color: transparent;
+  }
+
+  dialog.turq-dialog.turq-tour-popover:not(.turq-tour-popover-anchored) {
     position: fixed;
     top: auto;
     bottom: 5rem;
@@ -155,7 +159,7 @@
   }
 
   @supports not (position-area: block-end) {
-    [popover].turq-tour-popover.turq-tour-popover-fallback-top {
+    dialog.turq-dialog.turq-tour-popover.turq-tour-popover-fallback-top {
       position: fixed;
       top: 1rem;
       bottom: auto;
@@ -165,7 +169,7 @@
       margin-inline: auto;
     }
 
-    [popover].turq-tour-popover.turq-tour-popover-fallback-bottom {
+    dialog.turq-dialog.turq-tour-popover.turq-tour-popover-fallback-bottom {
       position: fixed;
       top: auto;
       bottom: 5rem;
@@ -177,7 +181,7 @@
   }
 
   @media (min-width: 48rem) {
-    [popover].turq-tour-popover:not(.turq-tour-popover-anchored) {
+    dialog.turq-dialog.turq-tour-popover:not(.turq-tour-popover-anchored) {
       bottom: 1.5rem;
       left: auto;
       right: 1.5rem;
@@ -185,14 +189,14 @@
     }
 
     @supports not (position-area: block-end) {
-      [popover].turq-tour-popover.turq-tour-popover-fallback-top {
+      dialog.turq-dialog.turq-tour-popover.turq-tour-popover-fallback-top {
         top: 1.5rem;
         left: auto;
         right: 1.5rem;
         margin-inline: 0;
       }
 
-      [popover].turq-tour-popover.turq-tour-popover-fallback-bottom {
+      dialog.turq-dialog.turq-tour-popover.turq-tour-popover-fallback-bottom {
         bottom: 1.5rem;
         left: auto;
         right: 1.5rem;
@@ -221,6 +225,12 @@
         opacity: 0;
         transform: translateY(-4px) scale(0.98);
       }
+    }
+
+    dialog.turq-dialog.turq-tour-popover::backdrop,
+    dialog.turq-dialog.turq-tour-popover[open]::backdrop,
+    dialog.turq-dialog.turq-tour-popover:modal::backdrop {
+      background-color: transparent;
     }
   }
 }

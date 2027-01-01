@@ -18,6 +18,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Exports STELLAR_CLI_VERSION to GITHUB_ENV, read by soroban-sdk's build.rs
+      # when compiling wasm32v1-none contracts directly with cargo.
       - name: Load pinned Rust tool versions
         uses: ./.github/actions/load-rust-tool-versions
 
@@ -53,6 +55,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Exports STELLAR_CLI_VERSION to GITHUB_ENV, read by soroban-sdk's build.rs
+      # when compiling wasm32v1-none contracts directly with cargo.
       - name: Load pinned Rust tool versions
         uses: ./.github/actions/load-rust-tool-versions
 
@@ -108,9 +112,10 @@ jobs:
           install-chromedriver: true
 
       - name: Run turq-crypto tests in headless Chrome
+        env:
+          CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+          CHROMEDRIVER_PATH: ${{ steps.setup-chrome.outputs.chromedriver-path }}
         run: |
-          CHROME_PATH="${{ steps.setup-chrome.outputs.chrome-path }}"
-          CHROMEDRIVER_PATH="${{ steps.setup-chrome.outputs.chromedriver-path }}"
           "$CHROME_PATH" --version
           "$CHROMEDRIVER_PATH" --version
           WEBDRIVER_JSON="$RUNNER_TEMP/webdriver.json"

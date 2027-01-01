@@ -18,7 +18,6 @@ import {
 } from "@turq/wallet-core/stroops-format";
 import { useLiveAnnouncer } from "../context/live-announcer";
 import { InspectableAddress } from "./inspectable-address";
-export { InspectableAddress, type InspectableAddressProps } from "./inspectable-address";
 import { ReviewErrorBox, ReviewRow, ReviewSummaryWell, ReviewWarningBox } from "./review-card";
 import { ScrollableRegion } from "./scrollable-region";
 
@@ -756,7 +755,6 @@ function InvocationArgumentsRow({
   argsTruncated,
   regionLabel,
   testId,
-  containerClassName,
   regionClassName,
   compact = false,
 }: {
@@ -764,7 +762,6 @@ function InvocationArgumentsRow({
   argsTruncated: boolean;
   regionLabel: string;
   testId?: string;
-  containerClassName?: string;
   regionClassName?: string;
   compact?: boolean;
 }) {
@@ -776,9 +773,7 @@ function InvocationArgumentsRow({
 
   return (
     <div
-      className={
-        containerClassName ?? (compact ? "min-w-0 py-1.5" : "min-w-0 py-2.5 @sm/wallet:py-3")
-      }
+      className={compact ? "min-w-0 py-1.5" : "min-w-0 py-2.5 @sm/wallet:py-3"}
       data-testid={testId}
     >
       <dt className="flex items-center justify-between gap-2">

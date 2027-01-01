@@ -1,5 +1,5 @@
 import type { FieldErrors } from "../components/form-field";
-import type { TokenScope } from "../types";
+import type { ScopedTokenSummary, TokenLifecycleStatus, TokenScope } from "../types";
 
 export interface AgentScopeOption {
   readonly scope: TokenScope;
@@ -35,6 +35,29 @@ export type AgentPolicyField = "perTx" | "daily" | "scopes";
 
 export function toggleAgentScope(current: readonly TokenScope[], scope: TokenScope): TokenScope[] {
   return current.includes(scope) ? current.filter((item) => item !== scope) : [...current, scope];
+}
+
+/**
+ * Resolves a scoped token's lifecycle status, preferring the authoritative
+ * server-computed `status` field when present and falling back to local
+ * `revoked_at` and `expires_at` checks when communicating with older servers
+ * or legacy mocks.
+ */
+export function resolveTokenLifecycleStatus(
+  token: Pick<ScopedTokenSummary, "status" | "revoked_at" | "expires_at">,
+  nowMs: number = Date.now(),
+): TokenLifecycleStatus {
+  if (token.status === "active" || token.status === "expired" || token.status === "revoked") {
+    return token.status;
+  }
+  if (token.revoked_at) {
+    return "revoked";
+  }
+  const expiresMs = Date.parse(token.expires_at);
+  if (Number.isNaN(expiresMs) || nowMs >= expiresMs) {
+    return "expired";
+  }
+  return "active";
 }
 
 export interface ParsedPairingInput {

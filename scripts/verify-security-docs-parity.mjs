@@ -161,21 +161,39 @@ export function extractPulseCspDirectives(source) {
 }
 
 export function extractExtensionPagesCspDirectives(source) {
-  const cspMatch = source.match(
+  const literalCspMatch = source.match(
     /\bcontent_security_policy\s*:\s*\{[\s\S]*?\bextension_pages\s*:\s*(["'])([\s\S]*?)\1/,
   );
-  if (!cspMatch) {
-    throw new Error(
-      `Could not extract content_security_policy.extension_pages from ${EXTENSION_WXT_CONFIG_REL}`,
-    );
+  if (literalCspMatch) {
+    const directives = literalCspMatch[2]
+      .split(";")
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+    if (directives.length === 0) {
+      throw new Error(
+        `content_security_policy.extension_pages in ${EXTENSION_WXT_CONFIG_REL} resolved to 0 directives`,
+      );
+    }
+    return directives;
   }
-  const directives = cspMatch[2]
-    .split(";")
-    .map((entry) => entry.trim())
-    .filter(Boolean);
+
+  const directives = [];
+  const seen = new Set();
+  const arrayRe = /\bconst\s+EXTENSION_PAGES_CSP_[A-Z0-9_]*DIRECTIVES\s*=\s*\[([\s\S]*?)\]/g;
+  const tokenRe = /"([^"]+)"|'([^']+)'/g;
+  for (const arrayMatch of source.matchAll(arrayRe)) {
+    for (const tokenMatch of arrayMatch[1].matchAll(tokenRe)) {
+      const directive = (tokenMatch[1] ?? tokenMatch[2] ?? "").trim();
+      if (directive && !seen.has(directive)) {
+        seen.add(directive);
+        directives.push(directive);
+      }
+    }
+  }
+
   if (directives.length === 0) {
     throw new Error(
-      `content_security_policy.extension_pages in ${EXTENSION_WXT_CONFIG_REL} resolved to 0 directives`,
+      `Could not extract content_security_policy.extension_pages from ${EXTENSION_WXT_CONFIG_REL}`,
     );
   }
   return directives;

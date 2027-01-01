@@ -1,0 +1,332 @@
+import React, { act, memo } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PlatformAdapterProvider, type PlatformStellarXdr } from "../../context/platform-adapter";
+import { findElement, findElements } from "../../testing/dom-shim";
+import { createFakeDomMount, type FakeDomMountEnv } from "../../testing/mount-harness";
+import {
+  MOCK_RELAYER_ADDRESS,
+  createMockPlatformAdapter,
+  makeAccountInfo,
+} from "../../testing/platform-adapter";
+import { WalletTestProvider, createWalletTestSlices } from "../../testing/wallet-test-provider";
+import type { ClassicAuditReport } from "../../types";
+import { AuditView } from "../views/audit-view";
+
+const FROZEN_SAC = "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75";
+
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function makeAuditReport(overrides?: Partial<ClassicAuditReport>): ClassicAuditReport {
+  return {
+    g_address: MOCK_RELAYER_ADDRESS,
+    network: "stellar:testnet",
+    exposure_tier: "EXPOSED_ACTIVE_ED25519",
+    quantum_vulnerable: true,
+    master_key_weight: 1,
+    thresholds: { low: 1, med: 1, high: 1 },
+    ed25519_signers_count: 1,
+    outbound_tx_count_sampled: 4,
+    xlm_balance_stroops: "100000000",
+    xlm_reserve_stroops: "10000000",
+    xlm_migratable_stroops: "90000000",
+    assets: [
+      {
+        code: "FROZEN",
+        issuer: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        sac_address: FROZEN_SAC,
+        sac_deployed: true,
+        balance_stroops: "50000000",
+        migratable_stroops: "0",
+        flags: {
+          auth_required: false,
+          auth_revocable: true,
+          auth_clawback_enabled: false,
+          auth_immutable: false,
+        },
+        trustline_authorized: false,
+        blocking_reasons: ["TRUSTLINE_FROZEN"],
+      },
+    ],
+    recommended_action: "Move 9 XLM to your Turq wallet.",
+    recommended_action_plain: "Move 9 XLM to your Turq wallet.",
+    ...overrides,
+  };
+}
+
+function makeMockXdr(): PlatformStellarXdr {
+  return {
+    encodeTypedScVal: vi.fn(),
+    buildClassicMigrationXdrAndCli: vi.fn(({ amountStroops }) => ({
+      unsignedXdrB64: `UNSIGNED_XDR_${amountStroops.toString()}`,
+      cliCommand: `stellar contract invoke --amount ${amountStroops.toString()}`,
+    })),
+  } as unknown as PlatformStellarXdr;
+}
+
+describe("AuditView migration state machine & live destination balance card", () => {
+  let env: FakeDomMountEnv<Root>;
+
+  beforeEach(() => {
+    env = createFakeDomMount<Root>({ createRoot, act });
+  });
+
+  afterEach(async () => {
+    await env.cleanup();
+  });
+
+  it("shows active loading state for ?g= audits and disables zero-balance tokens in Step 1", async () => {
+    const auditDeferred = createDeferred<ClassicAuditReport>();
+    const adapter = createMockPlatformAdapter({
+      navigation: {
+        pathname: "/audit",
+        searchParams: new URLSearchParams(`g=${MOCK_RELAYER_ADDRESS}`),
+      },
+      services: {
+        api: { auditClassicAccount: vi.fn(() => auditDeferred.promise) },
+        loadStellarXdr: vi.fn(async () => makeMockXdr()),
+      },
+    });
+
+    await act(async () => {
+      env.root.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={createWalletTestSlices()}>
+            <AuditView />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+    });
+
+    const submitBtn = findElement(
+      env.container,
+      (el) => el.tagName === "BUTTON" && el.getAttribute("type") === "submit",
+    );
+    expect(submitBtn?.textContent).toContain("Checking…");
+    expect(submitBtn?.getAttribute("disabled")).not.toBeNull();
+    expect(
+      findElement(
+        env.container,
+        (el) => el.getAttribute("data-testid") === "audit-loading-indicator",
+      ),
+    ).not.toBeNull();
+
+    // Resolve audit report -> loading indicator clears, zero-balance FROZEN radio is disabled
+    await act(async () => {
+      auditDeferred.resolve(makeAuditReport());
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(submitBtn?.textContent).toContain("Check account");
+    expect(submitBtn?.getAttribute("disabled")).toBeNull();
+
+    const radios = findElements(
+      env.container,
+      (el) => el.tagName === "INPUT" && el.getAttribute("type") === "radio",
+    );
+    const getRadioValue = (el: { value?: string; getAttribute: (name: string) => string | null }) =>
+      el.value || el.getAttribute("value");
+    const xlmRadio = radios.find(
+      (r) => getRadioValue(r) === adapter.services.stroops.NATIVE_XLM_SAC_TESTNET,
+    );
+    const frozenRadio = radios.find((r) => getRadioValue(r) === FROZEN_SAC);
+    expect(xlmRadio).toBeDefined();
+    expect(frozenRadio).toBeDefined();
+    expect(xlmRadio?.getAttribute("disabled")).toBeNull();
+    expect(frozenRadio?.getAttribute("disabled")).not.toBeNull();
+  });
+
+  it("shows actionable error and working Retry button when loadStellarXdr fails", async () => {
+    const loadStellarXdr = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("WASM bundle unavailable"))
+      .mockResolvedValueOnce(makeMockXdr());
+
+    const adapter = createMockPlatformAdapter({
+      navigation: {
+        pathname: "/audit",
+        searchParams: new URLSearchParams(`g=${MOCK_RELAYER_ADDRESS}`),
+      },
+      services: {
+        api: { auditClassicAccount: vi.fn(async () => makeAuditReport()) },
+        loadStellarXdr,
+        formatActionableError: (err) => (err instanceof Error ? err.message : String(err)),
+      },
+    });
+
+    await act(async () => {
+      env.root.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={createWalletTestSlices()}>
+            <AuditView />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const errorBox = findElement(
+      env.container,
+      (el) => el.getAttribute("data-testid") === "migration-xdr-error",
+    );
+    expect(errorBox?.textContent).toContain("WASM bundle unavailable");
+
+    const retryBtn = findElement(
+      env.container,
+      (el) => el.getAttribute("data-testid") === "migration-retry-xdr-button",
+    );
+    expect(retryBtn).not.toBeNull();
+
+    await act(async () => {
+      retryBtn!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(loadStellarXdr).toHaveBeenCalledTimes(2);
+    expect(
+      findElement(env.container, (el) => el.getAttribute("data-testid") === "migration-xdr-error"),
+    ).toBeNull();
+    expect(
+      findElement(
+        env.container,
+        (el) => el.getAttribute("data-testid") === "copy-unsigned-transfer-button",
+      ),
+    ).not.toBeNull();
+  });
+
+  it("refreshes both Turq wallet state and classic audit with spin state, toast, and live MigrationDestinationCard without re-rendering AuditView on unrelated WalletDataContext updates", async () => {
+    const refreshWalletDeferred = createDeferred<void>();
+    const reauditDeferred = createDeferred<ClassicAuditReport>();
+    const announceNotice = vi.fn();
+    const refreshWalletState = vi.fn(() => refreshWalletDeferred.promise);
+    const auditClassicAccount = vi
+      .fn()
+      .mockResolvedValueOnce(makeAuditReport())
+      .mockReturnValueOnce(reauditDeferred.promise);
+
+    const adapter = createMockPlatformAdapter({
+      navigation: {
+        pathname: "/audit",
+        searchParams: new URLSearchParams(`g=${MOCK_RELAYER_ADDRESS}`),
+      },
+      services: {
+        api: { auditClassicAccount },
+        loadStellarXdr: vi.fn(async () => makeMockXdr()),
+      },
+    });
+
+    const nativeXlmSac = adapter.services.stroops.NATIVE_XLM_SAC_TESTNET;
+    const baseSlices = createWalletTestSlices({
+      refreshWalletState,
+      announceNotice,
+    });
+    const initialAccountInfo = makeAccountInfo({
+      balances: [
+        {
+          asset: "XLM",
+          sac_address: nativeXlmSac,
+          amount_stroops: "50000000",
+          display: "5.0000000 XLM",
+        },
+      ],
+    });
+
+    let auditViewRenders = 0;
+    const TrackedAuditView = memo(function TrackedAuditView() {
+      auditViewRenders += 1;
+      return AuditView();
+    });
+
+    const renderWithData = (accountInfo = initialAccountInfo, pendingCount = 0) => (
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider
+          auth={baseSlices}
+          ui={baseSlices}
+          actions={baseSlices}
+          data={{ accountInfo, approvals: [], pendingCount, activity: [] }}
+        >
+          <TrackedAuditView />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>
+    );
+
+    await act(async () => {
+      env.root.render(renderWithData(initialAccountInfo, 0));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Destination card displays initial Turq XLM balance
+    const destBalance = findElement(
+      env.container,
+      (el) => el.getAttribute("data-testid") === "migration-destination-balance",
+    );
+    expect(destBalance?.textContent).toBe("5.00 XLM");
+
+    // Unrelated WalletDataContext update updates MigrationDestinationCard without re-rendering AuditView
+    const rendersBeforeDataUpdate = auditViewRenders;
+    const updatedAccountInfo = makeAccountInfo({
+      balances: [
+        {
+          asset: "XLM",
+          sac_address: nativeXlmSac,
+          amount_stroops: "140000000",
+          display: "14.0000000 XLM",
+        },
+      ],
+    });
+    await act(async () => {
+      env.root.render(renderWithData(updatedAccountInfo, 2));
+    });
+    expect(auditViewRenders).toBe(rendersBeforeDataUpdate);
+    expect(
+      findElement(
+        env.container,
+        (el) => el.getAttribute("data-testid") === "migration-destination-balance",
+      )?.textContent,
+    ).toBe("14.00 XLM");
+
+    // Click Refresh balance -> button disabled with motion-safe:animate-spin
+    const refreshBtn = findElement(
+      env.container,
+      (el) => el.getAttribute("data-testid") === "migration-refresh-balance-button",
+    );
+    expect(refreshBtn).not.toBeNull();
+
+    await act(async () => {
+      refreshBtn!.click();
+      await Promise.resolve();
+    });
+
+    expect(refreshBtn?.getAttribute("disabled")).not.toBeNull();
+    expect(refreshBtn?.getAttribute("aria-busy")).toBe("true");
+    expect(refreshBtn?.textContent).toContain("Refreshing…");
+    const refreshIcon = findElement(refreshBtn!, (el) => el.tagName === "SVG");
+    expect(refreshIcon?.getAttribute("class") ?? "").toContain("motion-safe:animate-spin");
+
+    // Complete refresh -> button re-enabled, classic audit updated, toast emitted
+    await act(async () => {
+      refreshWalletDeferred.resolve();
+      reauditDeferred.resolve(makeAuditReport({ xlm_migratable_stroops: "0" }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(refreshWalletState).toHaveBeenCalledTimes(1);
+    expect(auditClassicAccount).toHaveBeenCalledTimes(2);
+    expect(announceNotice).toHaveBeenCalledWith("success", "Balances refreshed.", {
+      durationMs: 2400,
+    });
+  });
+});

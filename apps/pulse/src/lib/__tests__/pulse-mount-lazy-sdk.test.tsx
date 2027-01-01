@@ -1,10 +1,9 @@
 /// <reference types="vite/client" />
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { setupFakeDom, type FakeDomEnv } from "@turq/wallet-ui/testing/dom-shim";
 import pulseHealthSource from "../pulse-health.ts?raw";
 import { DEFAULT_PULSE_CONTRACT_ID } from "../constants";
+import { createPulseDomMount, type PulseMountEnv } from "./pulse-mount-harness";
 
 const pulseChainLoaded = vi.fn();
 
@@ -16,22 +15,15 @@ vi.mock("../pulse-chain", () => {
 import App from "../../App";
 
 describe("TurqPulse disconnected mount lazy SDK guardrail", () => {
-  let root: Root | null = null;
-  let dom: FakeDomEnv | null = null;
+  let env: PulseMountEnv | null = null;
 
   beforeEach(() => {
     pulseChainLoaded.mockReset();
   });
 
   afterEach(async () => {
-    if (root) {
-      await act(async () => {
-        root?.unmount();
-      });
-      root = null;
-    }
-    dom?.cleanup();
-    dom = null;
+    await env?.cleanup();
+    env = null;
     vi.restoreAllMocks();
   });
 
@@ -42,20 +34,7 @@ describe("TurqPulse disconnected mount lazy SDK guardrail", () => {
   });
 
   it("fetches relayer health on disconnected mount without dynamically importing pulse-chain", async () => {
-    dom = setupFakeDom({
-      windowOverrides: {
-        location: { origin: "https://pulse.turqwallet.xyz", hostname: "pulse.turqwallet.xyz" },
-        matchMedia: () => ({
-          matches: false,
-          addEventListener: vi.fn(),
-          removeEventListener: vi.fn(),
-        }),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        CSS: { supports: () => false },
-      },
-    });
-    const { container } = dom;
+    env = createPulseDomMount();
 
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(
@@ -71,8 +50,7 @@ describe("TurqPulse disconnected mount lazy SDK guardrail", () => {
     );
 
     await act(async () => {
-      root = createRoot(container as unknown as HTMLElement);
-      root.render(React.createElement(App));
+      env!.root.render(React.createElement(App));
     });
 
     // Flush microtasks so the mount-time health fetch resolves cleanly.
@@ -89,20 +67,7 @@ describe("TurqPulse disconnected mount lazy SDK guardrail", () => {
   });
 
   it("aborts the startup health fetch cleanly on unmount without surfacing an error", async () => {
-    dom = setupFakeDom({
-      windowOverrides: {
-        location: { origin: "https://pulse.turqwallet.xyz", hostname: "pulse.turqwallet.xyz" },
-        matchMedia: () => ({
-          matches: false,
-          addEventListener: vi.fn(),
-          removeEventListener: vi.fn(),
-        }),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        CSS: { supports: () => false },
-      },
-    });
-    const { container } = dom;
+    env = createPulseDomMount();
 
     let capturedSignal: AbortSignal | null | undefined;
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementationOnce((_input, init) => {
@@ -115,8 +80,7 @@ describe("TurqPulse disconnected mount lazy SDK guardrail", () => {
     });
 
     await act(async () => {
-      root = createRoot(container as unknown as HTMLElement);
-      root.render(React.createElement(App));
+      env!.root.render(React.createElement(App));
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -124,9 +88,8 @@ describe("TurqPulse disconnected mount lazy SDK guardrail", () => {
     expect(capturedSignal).toBeInstanceOf(AbortSignal);
     expect(capturedSignal?.aborted).toBe(false);
 
+    await env.cleanup();
     await act(async () => {
-      root?.unmount();
-      root = null;
       await Promise.resolve();
       await Promise.resolve();
     });

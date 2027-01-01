@@ -1,6 +1,37 @@
 export const ML_DSA_65_SEED_LEN = 32;
 export const SEALED_SESSION_ENVELOPE_VERSION = 3 as const;
 
+export function parseSigningSeed(raw: unknown): Uint8Array | null {
+  if (raw instanceof Uint8Array) {
+    try {
+      if (raw.byteLength !== ML_DSA_65_SEED_LEN) return null;
+      const copy = new Uint8Array(ML_DSA_65_SEED_LEN);
+      copy.set(raw);
+      return copy;
+    } finally {
+      raw.fill(0);
+    }
+  }
+  if (Array.isArray(raw)) {
+    try {
+      if (raw.length !== ML_DSA_65_SEED_LEN) return null;
+      const copy = new Uint8Array(ML_DSA_65_SEED_LEN);
+      for (let i = 0; i < ML_DSA_65_SEED_LEN; i++) {
+        const v = raw[i];
+        if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > 255) {
+          copy.fill(0);
+          return null;
+        }
+        copy[i] = v;
+      }
+      return copy;
+    } finally {
+      raw.fill(0);
+    }
+  }
+  return null;
+}
+
 const SESSION_KEY_DB_NAME = "turq_session_seal_v1";
 const SESSION_KEY_DB_VERSION = 1;
 const SESSION_KEY_STORE_NAME = "session_keys";

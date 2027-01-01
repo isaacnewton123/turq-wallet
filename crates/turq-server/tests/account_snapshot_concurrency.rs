@@ -15,11 +15,11 @@ use axum::{extract::State, response::IntoResponse, routing::post, Json, Router};
 use serde_json::{json, Value};
 use stellar_xdr::{
     ContractDataDurability, ContractDataEntry, ContractExecutable, ExtensionPoint, Hash,
-    HostFunction, LedgerEntryData, LedgerKey, Limits, OperationBody, ReadXdr, ScMap, ScMapEntry,
-    ScSymbol, ScVal, ScVec, SorobanTransactionData, TransactionEnvelope, WriteXdr,
+    LedgerEntryData, LedgerKey, Limits, ReadXdr, ScMap, ScMapEntry, ScSymbol, ScVal, ScVec,
+    SorobanTransactionData, WriteXdr,
 };
 use tokio::sync::{Barrier, RwLock};
-use turq_server::tx_builder::{i128_to_scval, sc_address_to_strkey};
+use turq_server::tx_builder::i128_to_scval;
 use turq_types::{NATIVE_XLM_SAC_TESTNET, USDC_SAC_TESTNET};
 
 #[derive(Clone, Debug)]
@@ -63,28 +63,22 @@ impl Default for MockRpcBehavior {
 
 struct MockRpcState {
     behavior: RwLock<MockRpcBehavior>,
-    total_calls: AtomicUsize,
+    metrics: common::RpcCallMetrics,
     policy_sim_calls: AtomicUsize,
-    in_flight: Arc<AtomicUsize>,
-    max_in_flight: AtomicUsize,
 }
 
 impl MockRpcState {
     fn new(behavior: MockRpcBehavior) -> Self {
         Self {
             behavior: RwLock::new(behavior),
-            total_calls: AtomicUsize::new(0),
+            metrics: common::RpcCallMetrics::new(),
             policy_sim_calls: AtomicUsize::new(0),
-            in_flight: Arc::new(AtomicUsize::new(0)),
-            max_in_flight: AtomicUsize::new(0),
         }
     }
 
     fn reset_metrics(&self) {
-        self.total_calls.store(0, Ordering::SeqCst);
+        self.metrics.reset();
         self.policy_sim_calls.store(0, Ordering::SeqCst);
-        self.in_flight.store(0, Ordering::SeqCst);
-        self.max_in_flight.store(0, Ordering::SeqCst);
     }
 }
 
@@ -100,9 +94,7 @@ async fn delayed_mock_rpc_handler(
     State(rpc_state): State<Arc<MockRpcState>>,
     Json(req): Json<common::RpcReq>,
 ) -> impl IntoResponse {
-    rpc_state.total_calls.fetch_add(1, Ordering::SeqCst);
-    let _guard =
-        common::InFlightGuard::enter(rpc_state.in_flight.clone(), &rpc_state.max_in_flight);
+    let _guard = rpc_state.metrics.enter_call();
     let cfg = rpc_state.behavior.read().await.clone();
 
     if !cfg.base_delay.is_zero() {
@@ -169,25 +161,9 @@ async fn delayed_mock_rpc_handler(
             if let Some(barrier) = &cfg.simulate_barrier {
                 barrier.wait().await;
             }
-            let tx_b64 = req
-                .params
-                .get("transaction")
-                .and_then(Value::as_str)
-                .expect("transaction xdr");
-            let env = TransactionEnvelope::from_xdr_base64(tx_b64, Limits::none())
-                .expect("decode envelope");
-            let TransactionEnvelope::Tx(v1) = env else {
-                panic!("expected v1 envelope");
-            };
-            let op = v1.tx.operations.first().expect("operation");
-            let OperationBody::InvokeHostFunction(ihf) = &op.body else {
-                panic!("expected InvokeHostFunction");
-            };
-            let HostFunction::InvokeContract(invoke) = &ihf.host_function else {
-                panic!("expected InvokeContract");
-            };
-            let target = sc_address_to_strkey(&invoke.contract_address).expect("contract address");
-            let method = String::from_utf8_lossy(invoke.function_name.0.as_slice()).to_string();
+            let call = common::decode_invoke_contract_from_params(&req.params);
+            let target = call.contract_address;
+            let method = call.function_name;
 
             let sim_res: Result<ScVal, (i64, String)> = match method.as_str() {
                 "is_frozen" => {
@@ -310,12 +286,12 @@ async fn deployed_account_with_instance_storage_skips_policy_simulations() {
         .await
         .expect("json");
 
-    assert_eq!(harness.rpc_state.total_calls.load(Ordering::SeqCst), 3);
+    assert_eq!(harness.rpc_state.metrics.total_calls(), 3);
     assert_eq!(harness.rpc_state.policy_sim_calls.load(Ordering::SeqCst), 0);
     assert!(
-        harness.rpc_state.max_in_flight.load(Ordering::SeqCst) >= 2,
+        harness.rpc_state.metrics.max_in_flight() >= 2,
         "expected both SAC balance simulations to overlap in flight, observed max_in_flight={}",
-        harness.rpc_state.max_in_flight.load(Ordering::SeqCst)
+        harness.rpc_state.metrics.max_in_flight()
     );
     assert_eq!(resp["c_address"], c_address);
     assert_eq!(resp["deployed"], true);
@@ -349,7 +325,7 @@ async fn deployed_account_with_instance_storage_skips_policy_simulations() {
         .fetch_wallet_overview(&c_address)
         .await
         .expect("overview");
-    assert_eq!(harness.rpc_state.total_calls.load(Ordering::SeqCst), 3);
+    assert_eq!(harness.rpc_state.metrics.total_calls(), 3);
     assert_eq!(harness.rpc_state.policy_sim_calls.load(Ordering::SeqCst), 0);
     assert!(overview.deployed);
     assert!(overview.is_frozen);
@@ -371,7 +347,7 @@ async fn deployed_account_with_instance_storage_skips_policy_simulations() {
         .json()
         .await
         .expect("json");
-    assert_eq!(harness.rpc_state.total_calls.load(Ordering::SeqCst), 3);
+    assert_eq!(harness.rpc_state.metrics.total_calls(), 3);
     assert_eq!(harness.rpc_state.policy_sim_calls.load(Ordering::SeqCst), 0);
     assert_eq!(resp_no_cap["is_frozen"], true);
     assert!(resp_no_cap["max_per_tx_stroops"].is_null());
@@ -419,11 +395,11 @@ async fn deployed_account_snapshot_runs_policy_and_balance_rpcs_concurrently() {
     .expect("json");
 
     // 5 total RPCs: 1 deployment check + 4 concurrent simulations (is_frozen, get_max_per_tx, XLM, USDC).
-    assert_eq!(harness.rpc_state.total_calls.load(Ordering::SeqCst), 5);
+    assert_eq!(harness.rpc_state.metrics.total_calls(), 5);
     assert!(
-        harness.rpc_state.max_in_flight.load(Ordering::SeqCst) >= 4,
+        harness.rpc_state.metrics.max_in_flight() >= 4,
         "expected all 4 phase-2 simulations to overlap in flight, observed max_in_flight={}",
-        harness.rpc_state.max_in_flight.load(Ordering::SeqCst)
+        harness.rpc_state.metrics.max_in_flight()
     );
 
     assert_eq!(resp["c_address"], c_address);
@@ -505,7 +481,7 @@ async fn undeployed_wallet_executes_only_deployment_check_and_preserves_local_fr
         .await
         .expect("json");
 
-    assert_eq!(harness.rpc_state.total_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(harness.rpc_state.metrics.total_calls(), 1);
     assert_eq!(resp["deployed"], false);
     assert_eq!(resp["is_frozen"], true);
     assert!(resp["max_per_tx_stroops"].is_null());
@@ -698,7 +674,7 @@ async fn bench_account_snapshot_25ms_mock_rtt() {
         assert_eq!(overview.balances[0].amount_stroops.as_i128(), 1_000_000_000);
         assert_eq!(overview.balances[1].asset, "USDC");
         assert_eq!(overview.balances[1].amount_stroops.as_i128(), 250_000_000);
-        assert_eq!(harness.rpc_state.total_calls.load(Ordering::SeqCst), 3);
+        assert_eq!(harness.rpc_state.metrics.total_calls(), 3);
         assert_eq!(harness.rpc_state.policy_sim_calls.load(Ordering::SeqCst), 0);
         samples_ms.push(elapsed_ms);
     }

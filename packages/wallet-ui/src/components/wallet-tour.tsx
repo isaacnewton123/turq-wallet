@@ -281,7 +281,7 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
           )}
 
       <AccessibleDialog
-        modal={false}
+        modal={true}
         onClose={onClose}
         labelledBy="wallet-tour-title"
         describedBy="wallet-tour-description"

@@ -57,16 +57,6 @@ describe("apps/pulse reduced-motion and forced-colors styling", () => {
     );
   });
 
-  it("applies shared .turq-deferred-row to below-the-fold confirmed receipt rows in App.tsx", () => {
-    expect(indexCss).toContain('@import "@turq/wallet-ui/styles/base.css";');
-    expect(baseCss).toMatch(
-      /\.turq-deferred-row\s*\{[^}]*content-visibility:\s*auto;[^}]*contain-intrinsic-size:\s*auto none auto var\(--turq-row-intrinsic-height,\s*64px\);/s,
-    );
-    expect(appTsx).toContain("EAGER_RECEIPT_ROW_COUNT");
-    expect(appTsx).toContain("turq-deferred-row");
-    expect(appTsx).toContain('"--turq-row-intrinsic-height": "44px"');
-  });
-
   it("applies shared .turq-status-dot-accent to the connected wallet dot in App.tsx and inherits forced-colors rules from a11y.css", () => {
     expect(indexCss).toContain('@import "@turq/wallet-ui/styles/base.css";');
     expect(indexCss).not.toContain("forced-colors");

@@ -14,7 +14,6 @@ export interface ResetWalletModalProps {
   title?: string;
   confirmLabel?: string;
   busyLabel?: string;
-  closeAriaLabel?: string;
   testId?: string;
   checkboxId?: string;
   confirmTestId?: string;
@@ -33,7 +32,6 @@ function ResetWalletDialog({
   title = "Reset wallet on this device?",
   confirmLabel = "Confirm reset",
   busyLabel = "Resetting…",
-  closeAriaLabel = "Close reset wallet confirmation",
   testId = "reset-wallet-modal",
   checkboxId,
   confirmTestId = "confirm-wipe-vault-btn",
@@ -98,15 +96,15 @@ function ResetWalletDialog({
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-danger-container text-on-danger-container">
               <AlertTriangle className="h-4 w-4" aria-hidden="true" />
             </div>
-            <h2 id={titleId} className="text-base font-semibold text-ink @sm/dialog:text-lg">
+            <h1 id={titleId} className="text-base font-semibold text-ink @sm/dialog:text-lg">
               {title}
-            </h2>
+            </h1>
           </div>
           <button
             type="button"
             onClick={handleClose}
             disabled={busy}
-            aria-label={closeAriaLabel}
+            aria-label="Close reset wallet confirmation"
             className="rounded-full p-1.5 text-muted transition-colors duration-150 hover:bg-well hover:text-ink disabled:opacity-50"
           >
             <X className="h-4 w-4" aria-hidden="true" />
