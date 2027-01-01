@@ -123,9 +123,24 @@ describe("SendSignView streamlined UX and guards", () => {
     expect(step2CustomHtml).not.toContain("ML-DSA-65");
     expect(step2CustomHtml).not.toContain("Soroban");
     expect(step2CustomHtml).toContain('placeholder="Paste Stellar token address"');
-    expect(step2CustomHtml).toContain(
-      "56-character Stellar token contract address (starts with C).",
+    expect(step2CustomHtml).toContain("Paste the token address from the issuer or app.");
+    expect(step2CustomHtml).toContain('data-testid="custom-token-format-details"');
+    const customTechMatch = step2CustomHtml.match(
+      /<details[^>]*data-testid="custom-token-format-details"[^>]*>([\s\S]*?)<\/details>/,
     );
+    expect(customTechMatch).not.toBeNull();
+    expect(customTechMatch?.[1]).toContain("56-character");
+    expect(customTechMatch?.[1]).toContain("C…");
+    const customWithoutTechDetails = step2CustomHtml
+      .replace(
+        /<details[^>]*data-testid="custom-token-format-details"[^>]*>[\s\S]*?<\/details>/,
+        "",
+      )
+      .replace(/<details[^>]*data-testid="recipient-format-details"[^>]*>[\s\S]*?<\/details>/, "");
+    expect(customWithoutTechDetails).not.toContain("56-character");
+    expect(customWithoutTechDetails).not.toContain("starts with C");
+    expect(customWithoutTechDetails).not.toContain("C…");
+    expect(customWithoutTechDetails).not.toContain("G…");
   });
 
   it("renders a single token-change button and a single balance readout in Step 2", () => {
@@ -443,6 +458,169 @@ describe("SendSignView streamlined UX and guards", () => {
       dom.root.render(renderWithBalance("1000000000"));
     });
     expect(dom.doc.activeElement).toBe(backBtn);
+  });
+
+  it("shows a paused-wallet banner with Unpause wallet action and blocks transfer submission when accountInfo.is_frozen is true", async () => {
+    const openFreezeModal = vi.fn();
+    const requestTxApproval = vi.fn(async () => null);
+    const announceNotice = vi.fn();
+    const adapter = createMockPlatformAdapter({
+      navigation: {
+        searchParams: new URLSearchParams(`asset=${stroops.NATIVE_XLM_SAC_TESTNET}`),
+      },
+      services: { loadStellarXdr: MOCK_XDR_LOADER },
+    });
+
+    const renderWithFrozen = (isFrozen: boolean) => (
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider
+          value={createWalletTestSlices({
+            accountInfo: makeAccountInfo({
+              c_address: WALLET_C,
+              is_frozen: isFrozen,
+              balances: DEFAULT_BALANCES,
+            }),
+            openFreezeModal,
+            requestTxApproval,
+            announceNotice,
+          })}
+        >
+          <SendSignView />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>
+    );
+
+    const container = mount(renderWithFrozen(true));
+
+    const pausedGuard = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "send-paused-guard",
+    );
+    expect(pausedGuard).not.toBeNull();
+    expect(pausedGuard?.getAttribute("role")).toBe("alert");
+    expect(pausedGuard?.getAttribute("aria-live")).toBe("assertive");
+    expect(pausedGuard?.getAttribute("aria-atomic")).toBe("true");
+    expect(pausedGuard?.textContent).toContain("Outgoing transfers are paused");
+
+    const unpauseBtn = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "send-unpause-btn",
+    );
+    expect(unpauseBtn).not.toBeNull();
+    expect(unpauseBtn?.textContent).toContain("Unpause wallet");
+
+    await act(async () => {
+      unpauseBtn?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+    });
+    expect(openFreezeModal).toHaveBeenCalledTimes(1);
+
+    const submitBtn = findElement(
+      container,
+      (el) => el.tagName === "BUTTON" && el.getAttribute("type") === "submit",
+    );
+    expect(submitBtn).not.toBeNull();
+    expect(submitBtn?.disabled).toBe(false);
+    expect(submitBtn?.getAttribute("aria-disabled")).toBe("true");
+    expect(submitBtn?.getAttribute("aria-describedby")).toBe("send-paused-guard-desc");
+
+    const recipientInput = findElement(container, (el) => el.id === "transfer-recipient");
+    const amountInput = findElement(container, (el) => el.id === "transfer-amount");
+    const form = findElement(container, (el) => el.tagName === "FORM");
+
+    act(() => {
+      setInputValue(recipientInput, RECIPIENT_G);
+      setInputValue(amountInput, "5");
+    });
+
+    await act(async () => {
+      form?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+
+    expect(requestTxApproval).not.toHaveBeenCalled();
+    expect(announceNotice).toHaveBeenCalledWith(
+      "error",
+      "Wallet is paused. Unpause your wallet before sending tokens.",
+    );
+    expect(dom.doc.activeElement).toBe(unpauseBtn);
+
+    // Unpausing clears the banner and hands focus to amountInput (since recipient is filled)
+    await act(async () => {
+      dom.root.render(renderWithFrozen(false));
+    });
+
+    expect(pausedGuard?.className).toBe("sr-only");
+    expect(pausedGuard?.getAttribute("data-testid")).toBeNull();
+    expect(submitBtn?.getAttribute("aria-disabled")).toBeNull();
+    expect(submitBtn?.getAttribute("aria-describedby")).toBeNull();
+    expect(dom.doc.activeElement).toBe(amountInput);
+  });
+
+  it("omits false 0.00 balance and percentage presets for custom tokens while keeping them for known tokens", () => {
+    const customContainer = mount(
+      <PlatformAdapterProvider
+        adapter={createMockPlatformAdapter({
+          navigation: { searchParams: new URLSearchParams(`asset=${CUSTOM_SAC}`) },
+        })}
+      >
+        <WalletTestProvider value={DEFAULT_WALLET}>
+          <SendSignView />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+
+    expect(customContainer.textContent).not.toContain("Available: 0.00");
+    expect(customContainer.textContent).toContain("Balance not tracked");
+    expect(
+      findElements(customContainer, (el) =>
+        (el.getAttribute("data-testid") ?? "").startsWith("amount-preset-"),
+      ),
+    ).toHaveLength(0);
+
+    // Known token with positive balance keeps readout and enabled presets
+    const knownContainer = mount(
+      <PlatformAdapterProvider
+        adapter={createMockPlatformAdapter({
+          navigation: {
+            searchParams: new URLSearchParams(`asset=${stroops.NATIVE_XLM_SAC_TESTNET}`),
+          },
+        })}
+      >
+        <WalletTestProvider value={DEFAULT_WALLET}>
+          <SendSignView />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+
+    expect(knownContainer.textContent).toContain("Available: 100.00 XLM");
+    const knownPresets = findElements(knownContainer, (el) =>
+      (el.getAttribute("data-testid") ?? "").startsWith("amount-preset-"),
+    );
+    expect(knownPresets).toHaveLength(4);
+    expect(knownPresets.every((btn) => btn.disabled === false)).toBe(true);
+
+    // Known token with zero balance keeps readout and disabled presets
+    const zeroKnownContainer = mount(
+      <PlatformAdapterProvider
+        adapter={createMockPlatformAdapter({
+          navigation: {
+            searchParams: new URLSearchParams(`asset=${stroops.USDC_SAC_TESTNET}`),
+          },
+        })}
+      >
+        <WalletTestProvider value={DEFAULT_WALLET}>
+          <SendSignView />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+
+    expect(zeroKnownContainer.textContent).toContain("Available: 0.00 USDC");
+    const zeroPresets = findElements(zeroKnownContainer, (el) =>
+      (el.getAttribute("data-testid") ?? "").startsWith("amount-preset-"),
+    );
+    expect(zeroPresets).toHaveLength(4);
+    expect(zeroPresets.every((btn) => btn.disabled === true)).toBe(true);
   });
 });
 
