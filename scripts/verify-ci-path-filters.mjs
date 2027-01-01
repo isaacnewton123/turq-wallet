@@ -1425,6 +1425,63 @@ export function getWatchedApiDocsParityMarkdownPaths(apiDocsParityPaths = API_DO
   return [...new Set(apiDocsParityPaths.filter((relPath) => /\.(md|mdx)$/i.test(relPath)))].sort();
 }
 
+const NEXT_HOOK_CLAUSE_BOUNDARY_RE =
+  /`(?:node scripts\/verify-security-docs-parity\.mjs|security-docs-parity|ux-docs-parity|ci-path-filters|workflow-lint|scripts-test|scripts-lint|frontend-fmt|rust-fmt)`/;
+
+function extractBalancedParenthesizedSegment(text, openParenIndex) {
+  let depth = 0;
+  for (let i = openParenIndex; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")") {
+      depth -= 1;
+      if (depth === 0) {
+        return text.slice(openParenIndex, i + 1);
+      }
+    }
+  }
+  return null;
+}
+
+export function extractApiDocsParityClause(markdown) {
+  const prose = stripFencedCodeBlocks(markdown);
+
+  // Form B (CONTRIBUTING.md): `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on ...)
+  const parenthesizedMatch = prose.match(
+    /`api-docs-parity`\s*\(\s*`node scripts\/verify-api-docs-parity\.mjs`/,
+  );
+  if (parenthesizedMatch && parenthesizedMatch.index !== undefined) {
+    const openParenIndex = prose.indexOf("(", parenthesizedMatch.index);
+    const segment = extractBalancedParenthesizedSegment(prose, openParenIndex);
+    if (segment) {
+      return prose.slice(parenthesizedMatch.index, openParenIndex + segment.length);
+    }
+  }
+
+  // Form A (AGENTS.md): `node scripts/verify-api-docs-parity.mjs` (`api-docs-parity`) for staged ...
+  const commandFirstMatch = prose.match(
+    /`node scripts\/verify-api-docs-parity\.mjs`\s*\(\s*`api-docs-parity`\s*\)/,
+  );
+  if (commandFirstMatch && commandFirstMatch.index !== undefined) {
+    const start = commandFirstMatch.index;
+    const afterHeader = start + commandFirstMatch[0].length;
+    const remainder = prose.slice(afterHeader);
+    const newlineIdx = remainder.indexOf("\n");
+    const nextHookMatch = remainder.match(NEXT_HOOK_CLAUSE_BOUNDARY_RE);
+    let endOffset = remainder.length;
+    if (newlineIdx !== -1 && newlineIdx < endOffset) {
+      endOffset = newlineIdx;
+    }
+    if (nextHookMatch && nextHookMatch.index !== undefined && nextHookMatch.index < endOffset) {
+      endOffset = nextHookMatch.index;
+    }
+    return prose.slice(start, afterHeader + endOffset);
+  }
+
+  return null;
+}
+
 export function verifyContributorDocsParity({
   workflow,
   workspaces,
@@ -1466,10 +1523,19 @@ export function verifyContributorDocsParity({
       }
     }
 
+    const apiDocsParityClause = extractApiDocsParityClause(content);
+    if (!apiDocsParityClause) {
+      errors.push(
+        `[contributor-docs] '${docRelPath}' is missing an \`api-docs-parity\` hook clause referencing \`node scripts/verify-api-docs-parity.mjs\`. Document the \`api-docs-parity\` pre-commit hook and its watched docs in '${docRelPath}'.`,
+      );
+      continue;
+    }
+
+    const apiDocsClauseTokens = extractBacktickTokens(apiDocsParityClause);
     for (const apiDocRelPath of watchedApiDocsMarkdownPaths) {
-      if (!tokens.has(apiDocRelPath)) {
+      if (!apiDocsClauseTokens.has(apiDocRelPath)) {
         errors.push(
-          `[contributor-docs] '${docRelPath}' does not document api-docs-parity watched doc \`${apiDocRelPath}\`. Add \`${apiDocRelPath}\` to '${docRelPath}'.`,
+          `[contributor-docs] '${docRelPath}' does not document api-docs-parity watched doc \`${apiDocRelPath}\` in its \`api-docs-parity\` hook clause. Add \`${apiDocRelPath}\` to the \`api-docs-parity\` clause in '${docRelPath}'.`,
         );
       }
     }
