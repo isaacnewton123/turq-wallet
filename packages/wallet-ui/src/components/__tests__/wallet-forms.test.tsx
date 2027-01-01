@@ -1724,11 +1724,14 @@ describe("Wallet form hardening", () => {
       findElement(container, (el) => el.id === "migrate-amount-units-error")?.textContent,
     ).toContain("Enter an amount to move.");
 
-    // Unparseable amount clears error while typing and shows inline error on blur
+    // Unparseable non-empty amount shows inline error immediately while typing and stays invalid on blur
     act(() => {
       setInputValue(migrateInput!, "abc");
     });
-    expect(migrateInput?.getAttribute("aria-invalid")).toBe("false");
+    expect(migrateInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      findElement(container, (el) => el.id === "migrate-amount-units-error")?.textContent,
+    ).toContain("Enter a valid number");
     act(() => {
       blurInput(migrateInput!);
     });
