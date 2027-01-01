@@ -435,10 +435,23 @@ async fn steady_state_simulation_error_does_not_retry_when_account_is_funded() {
         .fund_smart_account_faucet(&c_addr)
         .await
         .expect_err("forced simulation error must fail");
-    assert!(
-        err.to_string().contains("contract trap"),
-        "unexpected error: {err}"
-    );
+    match err {
+        turq_server::error::AppError::Unprocessable {
+            code: "SIMULATION_FAILED",
+            message,
+            technical_detail: Some(detail),
+        } => {
+            assert!(
+                !message.contains("contract trap"),
+                "expected plain user-facing message, got: {message}"
+            );
+            assert!(
+                detail.contains("contract trap"),
+                "expected contract trap in technical_detail, got: {detail}"
+            );
+        }
+        other => panic!("unexpected error: {other:?}"),
+    }
     assert_eq!(
         harness.rpc_state.simulate_calls.load(Ordering::SeqCst),
         1,

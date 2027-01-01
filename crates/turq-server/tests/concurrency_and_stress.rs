@@ -2043,12 +2043,20 @@ async fn try_again_later_exhaustion_is_bounded_to_four_attempts() {
         .expect("sponsor request");
     assert_eq!(resp.status(), 502);
     let body: Value = resp.json().await.expect("error json");
+    assert_eq!(body["error"]["code"], "UPSTREAM_STELLAR_ERROR");
     assert!(
-        body["error"]["message"]
+        !body["error"]["message"]
             .as_str()
             .unwrap_or_default()
             .contains("TRY_AGAIN_LATER"),
-        "expected TRY_AGAIN_LATER in error message, got {body}"
+        "expected user-safe error.message without TRY_AGAIN_LATER, got {body}"
+    );
+    assert!(
+        body["error"]["technical_detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("TRY_AGAIN_LATER"),
+        "expected TRY_AGAIN_LATER in error.technical_detail, got {body}"
     );
 
     let calls_after = harness.stellar.send_tx_rpc_calls().await;
