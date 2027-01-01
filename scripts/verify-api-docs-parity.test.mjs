@@ -1,0 +1,280 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+
+import {
+  API_DOCS_PARITY_PATHS,
+  extractRequiredFields,
+  extractSep41Methods,
+  extractYamlBlock,
+  parseEnvFile,
+  stripTestModule,
+  verifyApiDocsParity,
+} from "./verify-api-docs-parity.mjs";
+
+const __dirname = import.meta.dirname;
+const REPO_ROOT = path.resolve(__dirname, "..");
+const SCRIPT_PATH = path.join(__dirname, "verify-api-docs-parity.mjs");
+
+function globFilenameToRegExp(pattern) {
+  const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replaceAll("*", "[^/]*");
+  return new RegExp(`^${escaped}$`);
+}
+
+function copyParityPath(srcRoot, destRoot, relPath) {
+  if (relPath.includes("*")) {
+    const dirRel = path.dirname(relPath);
+    const filePattern = path.basename(relPath);
+    const fileRe = globFilenameToRegExp(filePattern);
+    const srcDir = path.join(srcRoot, dirRel);
+    const destDir = path.join(destRoot, dirRel);
+    fs.mkdirSync(destDir, { recursive: true });
+    for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+      if (entry.isFile() && fileRe.test(entry.name)) {
+        fs.copyFileSync(path.join(srcDir, entry.name), path.join(destDir, entry.name));
+      }
+    }
+    return;
+  }
+
+  const src = path.join(srcRoot, relPath);
+  const dest = path.join(destRoot, relPath);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.copyFileSync(src, dest);
+}
+
+function createFixtureRepo(t) {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "turq-api-docs-parity-"));
+  t.after(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  for (const relPath of API_DOCS_PARITY_PATHS) {
+    copyParityPath(REPO_ROOT, tmpDir, relPath);
+  }
+
+  return tmpDir;
+}
+
+function mutateFile(repoRoot, relPath, transform) {
+  const absPath = path.join(repoRoot, relPath);
+  const original = fs.readFileSync(absPath, "utf8");
+  const updated = transform(original);
+  assert.notEqual(updated, original, `Expected mutation to modify ${relPath}`);
+  fs.writeFileSync(absPath, updated, "utf8");
+}
+
+describe("verify-api-docs-parity helpers", () => {
+  it("stripTestModule removes #[cfg(test)] and everything after it", () => {
+    const src = 'fn live() {}\n#[cfg(test)]\nmod tests { AppError::Forbidden("TEST_ONLY"); }\n';
+    assert.equal(stripTestModule(src), "fn live() {}\n");
+    assert.equal(stripTestModule("fn live_only() {}\n"), "fn live_only() {}\n");
+  });
+
+  it("extractYamlBlock extracts an indented YAML block and returns null when missing", () => {
+    const yaml = [
+      "components:",
+      "  schemas:",
+      "    Alpha:",
+      "      type: object",
+      "",
+      "      required: [id]",
+      "    Beta:",
+      "      type: string",
+    ].join("\n");
+
+    const alpha = extractYamlBlock(yaml, 4, "Alpha");
+    assert.ok(alpha);
+    assert.ok(alpha.includes("type: object"));
+    assert.ok(alpha.includes("required: [id]"));
+    assert.ok(!alpha.includes("Beta:"));
+    assert.equal(extractYamlBlock(yaml, 4, "Missing"), null);
+  });
+
+  it("extractRequiredFields parses both inline arrays and block lists", () => {
+    const inlineBlock = "    required: [id, \"status\", 'created_at']\n";
+    assert.deepEqual([...extractRequiredFields(inlineBlock)], ["id", "status", "created_at"]);
+
+    const listBlock = [
+      "    required:",
+      "      - first_field",
+      '      - "second_field"',
+      "    properties:",
+      "      first_field:",
+      "        type: string",
+    ].join("\n");
+    assert.deepEqual([...extractRequiredFields(listBlock)], ["first_field", "second_field"]);
+  });
+
+  it("extractSep41Methods extracts deduplicated Some(...) match arms and ignores None arms", () => {
+    const rust = [
+      "pub fn sep41_amount_arg_index(method: &str) -> Option<usize> {",
+      "    match method {",
+      '        "transfer" | "approve" => Some(2),',
+      '        "burn" => Some(1),',
+      '        "balance" => None,',
+      "        _ => None,",
+      "    }",
+      "}",
+    ].join("\n");
+
+    assert.deepEqual(extractSep41Methods(rust, "sep41_amount_arg_index"), [
+      "transfer",
+      "approve",
+      "burn",
+    ]);
+    assert.equal(extractSep41Methods(rust, "missing_fn"), null);
+  });
+
+  it("parseEnvFile parses key=value pairs and ignores comments and blank lines", () => {
+    const env = [
+      "# comment",
+      "",
+      "TURQ_MCP_IP_HOURLY_LIMIT=600",
+      "  TURQ_EMPTY = ",
+      "INVALID_LINE_WITHOUT_EQUALS",
+      "WITH_EQUALS=a=b",
+    ].join("\n");
+
+    const parsed = parseEnvFile(env);
+    assert.equal(parsed.get("TURQ_MCP_IP_HOURLY_LIMIT"), "600");
+    assert.equal(parsed.get("TURQ_EMPTY"), "");
+    assert.equal(parsed.get("WITH_EQUALS"), "a=b");
+    assert.equal(parsed.has("INVALID_LINE_WITHOUT_EQUALS"), false);
+  });
+});
+
+describe("verify-api-docs-parity", () => {
+  it("passes against the live repository", () => {
+    const { errors, summary } = verifyApiDocsParity(REPO_ROOT);
+    assert.deepEqual(errors, []);
+    assert.ok(summary.errorCodesChecked >= 30);
+    assert.ok(summary.sep41Methods.includes("transfer"));
+    assert.ok(summary.sep41RecipientMethods.includes("transfer"));
+    assert.equal(summary.mcpEnvVarsChecked, 5);
+    assert.equal(summary.mcpBodyLimitKiB, 256);
+    assert.equal(summary.publicRpcEnvVarsChecked, 3);
+    assert.equal(summary.publicRpcOperationsChecked, 6);
+    assert.equal(summary.adminAuthEnvVarsChecked, 2);
+    assert.equal(summary.adminAuthOperationsChecked, 12);
+    assert.match(summary.skillVersion, /^\d+\.\d+\.\d+/);
+  });
+
+  it("fails on AppError code drift in live server code while ignoring #[cfg(test)]", (t) => {
+    const fixtureRoot = createFixtureRepo(t);
+    mutateFile(fixtureRoot, "crates/turq-server/src/routes.rs", (src) => {
+      const marker = "#[cfg(test)]";
+      const idx = src.indexOf(marker);
+      assert.notEqual(idx, -1, "Expected #[cfg(test)] in routes.rs");
+      return (
+        src.slice(0, idx) +
+        '\nfn _parity_test_live() -> AppError { AppError::Forbidden("DRIFT_FORBIDDEN_CODE", "drift".into()) }\n' +
+        src.slice(idx) +
+        '\nfn _parity_test_only() -> AppError { AppError::Forbidden("IGNORED_TEST_CODE", "ignored".into()) }\n'
+      );
+    });
+
+    const { errors } = verifyApiDocsParity(fixtureRoot);
+    assert.ok(
+      errors.some(
+        (err) =>
+          err.includes("components.responses.Forbidden") && err.includes("DRIFT_FORBIDDEN_CODE"),
+      ),
+    );
+    assert.ok(!errors.some((err) => err.includes("IGNORED_TEST_CODE")));
+  });
+
+  it("fails on SEP-41 method list drift between state.rs and MCP docs", (t) => {
+    const fixtureRoot = createFixtureRepo(t);
+    mutateFile(fixtureRoot, "crates/turq-server/src/state.rs", (src) =>
+      src.replace('"burn" => Some(1),', '"burn" | "mint_drift" => Some(1),'),
+    );
+
+    const { errors } = verifyApiDocsParity(fixtureRoot);
+    assert.ok(
+      errors.some((err) => err.includes("[docs/mcp-protocol.md]") && err.includes("`mint_drift`")),
+    );
+  });
+
+  it("fails on TURQ_MCP_* env default drift in .env.example", (t) => {
+    const fixtureRoot = createFixtureRepo(t);
+    mutateFile(fixtureRoot, ".env.example", (src) =>
+      src.replace("TURQ_MCP_IP_HOURLY_LIMIT=600", "TURQ_MCP_IP_HOURLY_LIMIT=999"),
+    );
+
+    const { errors } = verifyApiDocsParity(fixtureRoot);
+    assert.ok(
+      errors.some(
+        (err) =>
+          err.includes("[.env.example]") &&
+          err.includes("TURQ_MCP_IP_HOURLY_LIMIT") &&
+          err.includes('"999"'),
+      ),
+    );
+  });
+
+  it("fails on apps/extension/package.json and mintlify/skill.md version drift", (t) => {
+    const fixtureRoot = createFixtureRepo(t);
+    mutateFile(fixtureRoot, "apps/extension/package.json", (src) =>
+      src.replace(/"version":\s*"[^"]+"/, '"version": "9.9.9"'),
+    );
+
+    const { errors } = verifyApiDocsParity(fixtureRoot);
+    assert.ok(errors.some((err) => err.includes("[mintlify/skill.md]") && err.includes('"9.9.9"')));
+  });
+
+  it("fails on public RPC OpenAPI endpoint drift", (t) => {
+    const fixtureRoot = createFixtureRepo(t);
+    mutateFile(fixtureRoot, "mintlify/openapi.yaml", (src) => {
+      const healthBlock = extractYamlBlock(src, 2, "/api/v1/health");
+      assert.ok(healthBlock, "Expected /api/v1/health block in openapi.yaml");
+      const mutatedBlock = healthBlock.replace(
+        '"429":\n          $ref: "#/components/responses/TooManyRequests"',
+        '"429":\n          description: Removed ref',
+      );
+      assert.notEqual(mutatedBlock, healthBlock, "Expected 429 ref replacement in /api/v1/health");
+      return src.replace(healthBlock, mutatedBlock);
+    });
+
+    const { errors } = verifyApiDocsParity(fixtureRoot);
+    assert.ok(
+      errors.some(
+        (err) =>
+          err.includes("getHealth (GET /api/v1/health)") &&
+          err.includes("#/components/responses/TooManyRequests"),
+      ),
+    );
+  });
+
+  it("exits 0 on live repo and exit code 1 on a mutated fixture via --repo-root", (t) => {
+    const stdout = execFileSync(process.execPath, [SCRIPT_PATH], { encoding: "utf8" });
+    assert.match(stdout, /API docs \/ OpenAPI parity check passed/);
+
+    const fixtureRoot = createFixtureRepo(t);
+    mutateFile(fixtureRoot, "mintlify/openapi.yaml", (src) => {
+      const healthBlock = extractYamlBlock(src, 2, "/api/v1/health");
+      assert.ok(healthBlock, "Expected /api/v1/health block in openapi.yaml");
+      const mutatedBlock = healthBlock.replace(
+        '"429":\n          $ref: "#/components/responses/TooManyRequests"',
+        '"429":\n          description: Drift via CLI',
+      );
+      return src.replace(healthBlock, mutatedBlock);
+    });
+
+    assert.throws(
+      () => {
+        execFileSync(process.execPath, [SCRIPT_PATH, "--repo-root", fixtureRoot], {
+          encoding: "utf8",
+          stdio: "pipe",
+        });
+      },
+      (err) =>
+        err.status === 1 &&
+        String(err.stderr).includes("API docs / OpenAPI parity check FAILED") &&
+        String(err.stderr).includes("getHealth (GET /api/v1/health)"),
+    );
+  });
+});
