@@ -206,48 +206,7 @@ impl AppState {
                     )
                     .await?;
 
-                let now = Utc::now();
-                let is_expired = DateTime::parse_from_rfc3339(&reverted.expires_at)
-                    .is_ok_and(|exp| now >= exp.with_timezone(&Utc));
-                let wallet_frozen = self
-                    .db
-                    .get_wallet(&reverted.c_address)
-                    .await?
-                    .is_some_and(|w| w.is_frozen);
-                let token_revoked = self.db.is_token_revoked(&reverted.token_id).await?;
-
-                if is_expired {
-                    let expired = self
-                        .db
-                        .transition_approval(
-                            &reverted.approval_id,
-                            ApprovalStatus::Expired,
-                            None,
-                            Some("approval request TTL elapsed".to_owned()),
-                            "system",
-                        )
-                        .await?;
-                    self.emit_approval_event(&expired);
-                } else if wallet_frozen || token_revoked {
-                    let reason = if wallet_frozen {
-                        "cancelled due to emergency wallet freeze"
-                    } else {
-                        "scoped agent token was revoked by wallet owner"
-                    };
-                    let cancelled = self
-                        .db
-                        .transition_approval(
-                            &reverted.approval_id,
-                            ApprovalStatus::CancelledByFreeze,
-                            None,
-                            Some(reason.to_owned()),
-                            "system",
-                        )
-                        .await?;
-                    self.emit_approval_event(&cancelled);
-                } else {
-                    self.emit_approval_event(&reverted);
-                }
+                self.finalize_reverted_approval(&reverted, true).await?;
                 tracing::info!(
                     approval_id = %current.approval_id,
                     "startup recovery safely reverted pre-broadcast SUBMITTING approval"
@@ -256,6 +215,86 @@ impl AppState {
             recovered += 1;
         }
         Ok(recovered)
+    }
+
+    /// Finalizes an approval that was just reverted from `SUBMITTING` back to `PENDING_APPROVAL`.
+    ///
+    /// When `check_expiration` is `true` (startup recovery), expired approvals are transitioned to
+    /// `EXPIRED` and database lookup errors propagate to the caller. When `check_expiration` is
+    /// `false` (best-effort HTTP pre-broadcast cleanup), lookup errors default to `false` so a
+    /// failed `get_wallet` call neither skips the revocation check nor prevents emitting the
+    /// reverted event.
+    pub(crate) async fn finalize_reverted_approval(
+        &self,
+        reverted: &ApprovalRecord,
+        check_expiration: bool,
+    ) -> Result<(), AppError> {
+        if check_expiration {
+            let now = Utc::now();
+            let is_expired = DateTime::parse_from_rfc3339(&reverted.expires_at)
+                .is_ok_and(|exp| now >= exp.with_timezone(&Utc));
+            if is_expired {
+                let expired = self
+                    .db
+                    .transition_approval(
+                        &reverted.approval_id,
+                        ApprovalStatus::Expired,
+                        None,
+                        Some("approval request TTL elapsed".to_owned()),
+                        "system",
+                    )
+                    .await?;
+                self.emit_approval_event(&expired);
+                return Ok(());
+            }
+        }
+
+        let (wallet_frozen, token_revoked) = if check_expiration {
+            let wallet_frozen = self
+                .db
+                .get_wallet(&reverted.c_address)
+                .await?
+                .is_some_and(|w| w.is_frozen);
+            let token_revoked = self.db.is_token_revoked(&reverted.token_id).await?;
+            (wallet_frozen, token_revoked)
+        } else {
+            let wallet_frozen = self
+                .db
+                .get_wallet(&reverted.c_address)
+                .await
+                .ok()
+                .flatten()
+                .is_some_and(|w| w.is_frozen);
+            let token_revoked = self
+                .db
+                .is_token_revoked(&reverted.token_id)
+                .await
+                .unwrap_or(false);
+            (wallet_frozen, token_revoked)
+        };
+
+        if wallet_frozen || token_revoked {
+            let reason = if wallet_frozen {
+                "cancelled due to emergency wallet freeze"
+            } else {
+                "scoped agent token was revoked by wallet owner"
+            };
+            let cancelled = self
+                .db
+                .transition_approval(
+                    &reverted.approval_id,
+                    ApprovalStatus::CancelledByFreeze,
+                    None,
+                    Some(reason.to_owned()),
+                    "system",
+                )
+                .await?;
+            self.emit_approval_event(&cancelled);
+        } else {
+            self.emit_approval_event(reverted);
+        }
+
+        Ok(())
     }
 
     async fn mark_recovery_failed_onchain(
@@ -3075,5 +3114,236 @@ mod tests {
 
         rpc_task.abort();
         horizon_task.abort();
+    }
+
+    #[tokio::test]
+    async fn finalize_reverted_approval_covers_expiration_freeze_revocation_and_normal_revert() {
+        use turq_types::TokenScope;
+
+        use crate::db::NewScopedTokenParams;
+
+        let (state, _dir) = make_recovery_test_state("http://127.0.0.1:1".to_owned()).await;
+        let wallet = c_addr(90);
+        state
+            .db
+            .upsert_wallet(&wallet, &"ef".repeat(turq_crypto::ML_DSA_65_PK_LEN))
+            .await
+            .expect("upsert wallet");
+
+        let token_active = state
+            .db
+            .create_scoped_token(
+                NewScopedTokenParams {
+                    c_address: wallet.clone(),
+                    label: "finalize-active".to_owned(),
+                    scopes: vec![TokenScope::ProposeTransfer],
+                    per_tx_limit_stroops: StroopAmount(50_000_000),
+                    daily_limit_stroops: StroopAmount(100_000_000),
+                    allowed_recipients: Vec::new(),
+                    allowed_contracts: Vec::new(),
+                    ttl_seconds: 3600,
+                },
+                &"22".repeat(32),
+            )
+            .await
+            .expect("create active token");
+
+        let token_revoked = state
+            .db
+            .create_scoped_token(
+                NewScopedTokenParams {
+                    c_address: wallet.clone(),
+                    label: "finalize-revoked".to_owned(),
+                    scopes: vec![TokenScope::ProposeTransfer],
+                    per_tx_limit_stroops: StroopAmount(50_000_000),
+                    daily_limit_stroops: StroopAmount(100_000_000),
+                    allowed_recipients: Vec::new(),
+                    allowed_contracts: Vec::new(),
+                    ttl_seconds: 3600,
+                },
+                &"33".repeat(32),
+            )
+            .await
+            .expect("create revoked token");
+
+        let seed_pending = |token_id: String, ttl_secs: u64| {
+            let state = Arc::clone(&state);
+            let wallet = wallet.clone();
+            async move {
+                state
+                    .db
+                    .insert_approval(NewApprovalParams {
+                        c_address: wallet,
+                        token_id,
+                        kind: ApprovalKind::Transfer,
+                        asset_or_contract: NATIVE_XLM_SAC_TESTNET.to_owned(),
+                        method: "transfer".to_owned(),
+                        recipient: Some(c_addr(99)),
+                        amount_stroops: StroopAmount(10_000_000),
+                        args_json: json!({}),
+                        unsigned_xdr: "AAAA".to_owned(),
+                        risk_flags: Vec::new(),
+                        summary: "Transfer 1 XLM".to_owned(),
+                        ttl_secs,
+                    })
+                    .await
+                    .expect("insert approval")
+            }
+        };
+
+        let mut sse_rx = state.sse_tx.subscribe();
+
+        // 1. Normal revert: unfrozen wallet, active token -> remains PENDING_APPROVAL and emits SSE.
+        let normal = seed_pending(token_active.token_id.clone(), 600).await;
+        state
+            .finalize_reverted_approval(&normal, false)
+            .await
+            .expect("normal revert finalize");
+        let rec = state
+            .db
+            .get_approval(&normal.approval_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(rec.status, ApprovalStatus::PendingApproval);
+        assert_eq!(rec.error_message, None);
+        let ev = sse_rx.try_recv().expect("sse for normal revert");
+        assert_eq!(ev.approval_id, normal.approval_id);
+        assert_eq!(ev.status, ApprovalStatus::PendingApproval);
+
+        // 2. Expiration with check_expiration = false does NOT expire; with check_expiration = true
+        //    transitions to EXPIRED with "approval request TTL elapsed" and emits SSE.
+        let mut expired = seed_pending(token_active.token_id.clone(), 600).await;
+        expired.expires_at = (Utc::now() - chrono::Duration::seconds(60)).to_rfc3339();
+        state
+            .finalize_reverted_approval(&expired, false)
+            .await
+            .expect("check_expiration=false should not expire");
+        let rec = state
+            .db
+            .get_approval(&expired.approval_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(rec.status, ApprovalStatus::PendingApproval);
+        let ev = sse_rx.try_recv().expect("sse for non-checked expiry");
+        assert_eq!(ev.approval_id, expired.approval_id);
+        assert_eq!(ev.status, ApprovalStatus::PendingApproval);
+
+        state
+            .finalize_reverted_approval(&expired, true)
+            .await
+            .expect("check_expiration=true should expire");
+        let rec = state
+            .db
+            .get_approval(&expired.approval_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(rec.status, ApprovalStatus::Expired);
+        assert_eq!(
+            rec.error_message.as_deref(),
+            Some("approval request TTL elapsed")
+        );
+        let ev = sse_rx.try_recv().expect("sse for expired");
+        assert_eq!(ev.approval_id, expired.approval_id);
+        assert_eq!(ev.status, ApprovalStatus::Expired);
+
+        // 3. Token revocation: transitions to CANCELLED_BY_FREEZE with token revocation reason.
+        let revoked_rec = seed_pending(token_revoked.token_id.clone(), 600).await;
+        state
+            .db
+            .transition_approval(
+                &revoked_rec.approval_id,
+                ApprovalStatus::Submitting,
+                None,
+                None,
+                "owner",
+            )
+            .await
+            .expect("move to submitting");
+        state
+            .db
+            .revoke_token(&wallet, &token_revoked.token_id)
+            .await
+            .expect("revoke token");
+        let reverted_revoked = state
+            .db
+            .transition_approval(
+                &revoked_rec.approval_id,
+                ApprovalStatus::PendingApproval,
+                None,
+                None,
+                "system",
+            )
+            .await
+            .expect("revert to pending");
+        state
+            .finalize_reverted_approval(&reverted_revoked, false)
+            .await
+            .expect("finalize revoked approval");
+        let rec = state
+            .db
+            .get_approval(&revoked_rec.approval_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(rec.status, ApprovalStatus::CancelledByFreeze);
+        assert_eq!(
+            rec.error_message.as_deref(),
+            Some("scoped agent token was revoked by wallet owner")
+        );
+        let ev = sse_rx.try_recv().expect("sse for revoked cancellation");
+        assert_eq!(ev.approval_id, revoked_rec.approval_id);
+        assert_eq!(ev.status, ApprovalStatus::CancelledByFreeze);
+
+        // 4. Emergency wallet freeze: transitions to CANCELLED_BY_FREEZE with freeze reason
+        //    (and freeze reason takes precedence over token revocation).
+        let frozen_rec = seed_pending(token_active.token_id.clone(), 600).await;
+        state
+            .db
+            .transition_approval(
+                &frozen_rec.approval_id,
+                ApprovalStatus::Submitting,
+                None,
+                None,
+                "owner",
+            )
+            .await
+            .expect("move to submitting");
+        state
+            .db
+            .set_wallet_frozen(&wallet, true, None)
+            .await
+            .expect("freeze wallet");
+        let reverted_frozen = state
+            .db
+            .transition_approval(
+                &frozen_rec.approval_id,
+                ApprovalStatus::PendingApproval,
+                None,
+                None,
+                "system",
+            )
+            .await
+            .expect("revert to pending");
+        state
+            .finalize_reverted_approval(&reverted_frozen, true)
+            .await
+            .expect("finalize frozen approval");
+        let rec = state
+            .db
+            .get_approval(&frozen_rec.approval_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(rec.status, ApprovalStatus::CancelledByFreeze);
+        assert_eq!(
+            rec.error_message.as_deref(),
+            Some("cancelled due to emergency wallet freeze")
+        );
+        let ev = sse_rx.try_recv().expect("sse for freeze cancellation");
+        assert_eq!(ev.approval_id, frozen_rec.approval_id);
+        assert_eq!(ev.status, ApprovalStatus::CancelledByFreeze);
     }
 }
