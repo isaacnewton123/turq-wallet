@@ -11,18 +11,21 @@ import {
   discoverWasmPackOutputWorkspaces,
   extractApiDocsParityClause,
   extractBacktickTokens,
+  extractBranchRulesetClauses,
   extractReferencedAppWorkspaces,
   extractReusableWorkflowCall,
   getConditionalCiJobs,
   getWatchedApiDocsParityMarkdownPaths,
   parseCiWorkflow,
   parseLefthookCommand,
+  RELEASE_GOVERNANCE_DOC_PATHS,
   UX_DOCS_PARITY_PATHS,
   UX_DOCS_PARITY_REFERENCE_DOC_PATHS,
   validateLefthookWorkflowLint,
   verifyContributorDocsParity,
   verifyLefthookCiPathFilters,
   verifyPackageCrossAppGuardrails,
+  verifyReleaseGovernanceDocsParity,
   verifyRustArtifactsCacheKey,
   verifyUxDocsParity,
 } from "./verify-ci-path-filters.mjs";
@@ -428,6 +431,29 @@ describe("verifyLefthookCiPathFilters", () => {
       assert.equal(errors.length, 1);
       assert.match(errors[0], /ci-path-filters/);
       assert.ok(errors[0].includes(refDoc), `Expected error mentioning '${refDoc}': ${errors[0]}`);
+    }
+  });
+
+  it("fails when release governance config or scheduled workflow is omitted from ci-path-filters", () => {
+    for (const govPath of [
+      ".github/release-governance.json",
+      ".github/workflows/release-governance-check.yml",
+    ]) {
+      const escaped = govPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const mutatedLefthook = realLefthookContent.replace(
+        new RegExp(`( {4}ci-path-filters:[\\s\\S]*?) {8}- "${escaped}"\\n`),
+        "$1",
+      );
+      assert.notEqual(mutatedLefthook, realLefthookContent, `Failed to remove '${govPath}'`);
+      const errors = verifyLefthookCiPathFilters(mutatedLefthook, TEST_WORKSPACES, [
+        ".github/actions/setup-node-pnpm/action.yml",
+      ]);
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /ci-path-filters/);
+      assert.ok(
+        errors[0].includes(govPath),
+        `Expected error mentioning '${govPath}': ${errors[0]}`,
+      );
     }
   });
 });
@@ -1246,5 +1272,181 @@ describe("verifyPackageCrossAppGuardrails", () => {
         `Expected error to suggest '${flag}': ${errors[0]}`,
       );
     }
+  });
+});
+
+describe("verifyReleaseGovernanceDocsParity", () => {
+  function makeGovernanceConfig(rules) {
+    return JSON.stringify(
+      {
+        repository: "isaacnewton123/turq-wallet",
+        branchRuleset: {
+          name: "Protect main branch",
+          target: "branch",
+          enforcement: "active",
+          include: ["~DEFAULT_BRANCH"],
+          exclude: [],
+          rules,
+          bypassActors: [],
+        },
+      },
+      null,
+      2,
+    );
+  }
+
+  const BASE_RULES = [
+    "deletion",
+    "non_fast_forward",
+    { type: "pull_request", parameters: { required_approving_review_count: 0 } },
+    {
+      type: "required_status_checks",
+      parameters: { required_status_checks: [{ context: "CI Status" }] },
+    },
+  ];
+
+  function makeValidGovernanceRepo(overrides = {}) {
+    return {
+      ".github/release-governance.json": makeGovernanceConfig(BASE_RULES),
+      ".github/workflows/release-governance-check.yml":
+        "name: Scheduled Release Governance Check\n",
+      "AGENTS.md": [
+        "`.github/workflows/ci.yml` triggers on `push`, `pull_request`, `merge_group` (for GitHub Merge Queue), and `workflow_dispatch`.",
+        "The `main` branch GitHub Ruleset (`Protect main branch` — enforcing pull requests, `CI Status`, deletion protection, and non-fast-forward protection) is codified in `.github/release-governance.json` (`branchRuleset`).",
+        "Weekly checks run in `.github/workflows/release-governance-check.yml`.",
+      ].join("\n"),
+      "CONTRIBUTING.md": [
+        "CI triggers and Merge Queue notes:",
+        "- `merge_group` runs so GitHub Merge Queue can validate queued PRs against `main`.",
+        "- The `main` branch ruleset (`Protect main branch` — enforcing pull requests, `CI Status`, deletion protection, and non-fast-forward protection) is codified in `.github/release-governance.json` (`branchRuleset`).",
+        "`.github/workflows/release-governance-check.yml` runs weekly.",
+      ].join("\n"),
+      "docs/security-and-testing.md": [
+        "- **Release & Branch Governance Drift Verification:** `.github/workflows/release-governance-check.yml` verifies the `Protect main branch` ruleset (`branchRuleset`, enforcing pull requests, `CI Status`, deletion protection, and non-fast-forward protection).",
+      ].join("\n"),
+      ...overrides,
+    };
+  }
+
+  it("passes on valid synthetic governance docs with allowed merge_group trigger notes", () => {
+    withTempRepo(makeValidGovernanceRepo(), (tmpDir) => {
+      assert.deepEqual(verifyReleaseGovernanceDocsParity({ repoRoot: tmpDir }), []);
+    });
+  });
+
+  it("passes against the live repository governance config, workflow, and docs", () => {
+    assert.deepEqual(verifyReleaseGovernanceDocsParity({ repoRoot: REPO_ROOT }), []);
+  });
+
+  it("fails when any governance doc claims Merge Queue in a Protect main branch or branchRuleset clause while merge_queue is absent", () => {
+    const staleVariants = {
+      "AGENTS.md": [
+        "The `main` branch GitHub Ruleset (`Protect main branch` — enforcing pull requests, **Merge Queue**, `CI Status`, deletion protection, and non-fast-forward protection) is codified in `.github/release-governance.json` (`branchRuleset`).",
+        "Weekly checks run in `.github/workflows/release-governance-check.yml`.",
+      ].join("\n"),
+      "CONTRIBUTING.md": [
+        "- The `main` branch ruleset (`Protect main branch` — enforcing pull requests, **Merge Queue**, `CI Status`, deletion protection, and non-fast-forward protection) is codified in `.github/release-governance.json` (`branchRuleset`).",
+        "`.github/workflows/release-governance-check.yml` runs weekly.",
+      ].join("\n"),
+      "docs/security-and-testing.md": [
+        "`.github/workflows/release-governance-check.yml` checks the `Protect main branch` ruleset (`branchRuleset`, enforcing pull requests, `CI Status`, Merge Queue, deletion protection, and non-fast-forward protection).",
+      ].join("\n"),
+    };
+
+    for (const [docRelPath, staleContent] of Object.entries(staleVariants)) {
+      withTempRepo(makeValidGovernanceRepo({ [docRelPath]: staleContent }), (tmpDir) => {
+        const errors = verifyReleaseGovernanceDocsParity({ repoRoot: tmpDir });
+        assert.equal(errors.length, 1);
+        assert.ok(
+          errors[0].includes(docRelPath),
+          `Expected error for '${docRelPath}': ${errors[0]}`,
+        );
+        assert.match(errors[0], /Merge Queue/);
+        assert.match(errors[0], /merge_queue/);
+      });
+    }
+  });
+
+  it("catches stale Merge Queue claims in active main branch ruleset sentences without literal Protect main branch", () => {
+    const docWithMainBranchRuleset = [
+      "An active `main` branch ruleset enforcing pull requests, `CI Status`, Merge Queue, deletion protection, and non-fast-forward protection.",
+      "Weekly checks run in `.github/workflows/release-governance-check.yml`.",
+    ].join("\n");
+
+    withTempRepo(makeValidGovernanceRepo({ "AGENTS.md": docWithMainBranchRuleset }), (tmpDir) => {
+      const errors = verifyReleaseGovernanceDocsParity({ repoRoot: tmpDir });
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /AGENTS\.md/);
+      assert.match(errors[0], /Merge Queue/);
+    });
+  });
+
+  it("flags the reverse when merge_queue is restored in branchRuleset.rules but docs omit Merge Queue", () => {
+    for (const mergeQueueRule of ["merge_queue", { type: "merge_queue", parameters: {} }]) {
+      withTempRepo(
+        makeValidGovernanceRepo({
+          ".github/release-governance.json": makeGovernanceConfig([...BASE_RULES, mergeQueueRule]),
+        }),
+        (tmpDir) => {
+          const errors = verifyReleaseGovernanceDocsParity({ repoRoot: tmpDir });
+          assert.equal(errors.length, RELEASE_GOVERNANCE_DOC_PATHS.length);
+          for (const docRelPath of RELEASE_GOVERNANCE_DOC_PATHS) {
+            assert.ok(
+              errors.some(
+                (err) => err.includes(docRelPath) && /does not document Merge Queue/.test(err),
+              ),
+              `Expected missing Merge Queue error for '${docRelPath}', got: ${errors.join("; ")}`,
+            );
+          }
+        },
+      );
+    }
+  });
+
+  it("fails when any governance doc omits .github/workflows/release-governance-check.yml while that workflow exists", () => {
+    for (const docRelPath of RELEASE_GOVERNANCE_DOC_PATHS) {
+      const files = makeValidGovernanceRepo();
+      files[docRelPath] = files[docRelPath].replaceAll(
+        "`.github/workflows/release-governance-check.yml`",
+        "the weekly workflow",
+      );
+      withTempRepo(files, (tmpDir) => {
+        const errors = verifyReleaseGovernanceDocsParity({ repoRoot: tmpDir });
+        assert.equal(errors.length, 1);
+        assert.ok(
+          errors[0].includes(docRelPath),
+          `Expected error for '${docRelPath}': ${errors[0]}`,
+        );
+        assert.ok(errors[0].includes(".github/workflows/release-governance-check.yml"));
+      });
+    }
+  });
+
+  it("does not require .github/workflows/release-governance-check.yml references when the workflow file does not exist", () => {
+    const files = makeValidGovernanceRepo();
+    delete files[".github/workflows/release-governance-check.yml"];
+    for (const docRelPath of RELEASE_GOVERNANCE_DOC_PATHS) {
+      files[docRelPath] = files[docRelPath].replaceAll(
+        "`.github/workflows/release-governance-check.yml`",
+        "the weekly workflow",
+      );
+    }
+    withTempRepo(files, (tmpDir) => {
+      assert.deepEqual(verifyReleaseGovernanceDocsParity({ repoRoot: tmpDir }), []);
+    });
+  });
+
+  it("ignores fenced code blocks when extracting branch ruleset clauses", () => {
+    const markdown = [
+      "```md",
+      "Protect main branch enforces Merge Queue inside a code block.",
+      "```",
+      "`.github/workflows/ci.yml` triggers on `merge_group` (for GitHub Merge Queue).",
+      "The `Protect main branch` ruleset enforces pull requests and `CI Status`.",
+    ].join("\n");
+    const clauses = extractBranchRulesetClauses(markdown);
+    assert.deepEqual(clauses, [
+      "The `Protect main branch` ruleset enforces pull requests and `CI Status`.",
+    ]);
   });
 });

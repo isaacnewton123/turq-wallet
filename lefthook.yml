@@ -61,7 +61,9 @@ pre-commit:
       glob:
         - ".github/workflows/ci.yml"
         - ".github/workflows/release.yml"
+        - ".github/workflows/release-governance-check.yml"
         - ".github/workflows/reusable-rust-build.yml"
+        - ".github/release-governance.json"
         - ".github/actions/**"
         - "lefthook.yml"
         - "scripts/verify-ci-path-filters.mjs"

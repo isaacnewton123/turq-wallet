@@ -90,7 +90,7 @@ For GitHub Actions workflow, composite action, and tooling (`.github/workflows/`
 
 ```bash
 actionlint -shellcheck "$(command -v shellcheck)"
-pnpm verify:ci-filters # verifies CI path filters, lefthook.yml parity hooks (api-docs-parity, security-docs-parity, ux-docs-parity, ci-path-filters), and contributor docs parity (AGENTS.md, CONTRIBUTING.md)
+pnpm verify:ci-filters # verifies CI path filters, lefthook.yml parity hooks (api-docs-parity, security-docs-parity, ux-docs-parity, ci-path-filters), and contributor/governance docs parity (AGENTS.md, CONTRIBUTING.md, docs/security-and-testing.md, .github/PULL_REQUEST_TEMPLATE.md)
 ```
 
 CI triggers and Merge Queue notes:
@@ -98,7 +98,7 @@ CI triggers and Merge Queue notes:
 - `.github/workflows/ci.yml` runs on `push` (to `main`), `pull_request`, `merge_group`, and `workflow_dispatch`, and always reports the `CI Status` aggregator check (`ci-status`), which aggregates all 14 upstream jobs: the 2 always-on jobs (`frontend-format`, `changes`) plus the 12 path-scoped conditional jobs (`workflow-lint`, `dependency-audit`, `rust-build-artifacts`, `rust-lint-and-test`, `shared-packages`, `wallet-ui`, `web-wallet`, `extension-e2e`, `pulse`, `docs`, `api-docs-parity`, `security-docs-parity`). Changes to `packages/eslint-config/*` route to `workspace_js`, and pinned Rust tool versions and artifact paths are centralized in `.github/actions/load-rust-tool-versions`, `.github/actions/rust-artifacts-manifest.txt`, `.github/actions/load-rust-artifact-paths`, `.github/actions/save-rust-artifacts`, and `.github/actions/restore-rust-artifacts`.
 - `merge_group` runs diff `github.event.merge_group.base_sha` against `HEAD` (falling back to full CI if the base commit is unavailable) in an isolated concurrency group so GitHub Merge Queue can validate queued PRs against the latest `main` before merging.
 - `workflow_dispatch` lets maintainers run the full CI matrix on demand on any branch via GitHub Actions or `gh workflow run ci.yml` without pushing an empty commit.
-- The `main` branch ruleset (`Protect main branch` — enforcing pull requests, **Merge Queue**, the `CI Status` required status check, deletion protection, and non-fast-forward protection) is codified in `.github/release-governance.json` (`branchRuleset`) alongside the `release` environment and `v*` tag ruleset.
+- The `main` branch ruleset (`Protect main branch` — enforcing pull requests, the `CI Status` required status check, deletion protection, and non-fast-forward protection) is codified in `.github/release-governance.json` (`branchRuleset`) alongside the `release` environment and `v*` tag ruleset.
 
 For release and `main` branch governance (`.github/release-governance.json`, `scripts/sync-release-governance.mjs`) verification and reconciliation:
 
