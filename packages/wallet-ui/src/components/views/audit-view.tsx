@@ -1,6 +1,5 @@
 "use client";
 
-import { isAbortError } from "@turq/wallet-core/fetch-with-timeout";
 import {
   AlertTriangle,
   ArrowRightLeft,
@@ -9,28 +8,21 @@ import {
   Search,
   ShieldCheck,
 } from "lucide-react";
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
-import {
-  usePlatformNavigation,
-  usePlatformServices,
-  type PlatformStellarXdr,
-} from "../../context/platform-adapter";
+import { useCallback, useId, useMemo, useRef, useState, type CSSProperties } from "react";
+import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth } from "../../context/wallet-context";
 import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import { useCopyToClipboard } from "../../lib/use-copy-to-clipboard";
+import {
+  parseStroopsSafe,
+  useMigrationTransferState,
+} from "../../lib/use-migration-transfer-state";
 import type { AssetAuditEntry, ClassicAuditReport, ExposureTier } from "../../types";
 import { CompactTextButton } from "../compact-target";
 import { CopyButton } from "../copy-button";
 import { fluidButtonClassName } from "../fluid-button";
 import { FormField, focusFirstInvalidField, useFormErrors } from "../form-field";
+import { MigrationDestinationCard } from "../migration-destination-card";
 import { ScrollableRegion } from "../scrollable-region";
 import { TechDetails } from "../tech-details";
 
@@ -63,14 +55,6 @@ function tierSummary(tier: ExposureTier): { title: string; style: string } {
         title: "Not yet activated on Stellar",
         style: "border-hairline bg-well text-muted",
       };
-  }
-}
-
-function parseStroopsSafe(stroops: string | undefined): bigint {
-  try {
-    return BigInt((stroops ?? "0").trim() || "0");
-  } catch {
-    return 0n;
   }
 }
 
@@ -135,38 +119,14 @@ function resolvePlainRecommendation(
   }
 }
 
-type MigrationWizardState = "unfunded" | "locked" | "no-funds" | "editable";
-type MigrationTransferStepState =
-  "selected-asset-empty" | "invalid-amount" | "loading-xdr" | "ready";
-
 export function AuditView() {
   const navigation = usePlatformNavigation();
   const { services } = usePlatformServices();
   const { identity, relayerGAddress } = useWalletAuth();
   const { refreshWalletState, announceNotice } = useWalletActions();
 
-  const stroopsToEditableUnits = useCallback(
-    (stroops: string): string => {
-      try {
-        if (BigInt(stroops || "0") <= 0n) return "0";
-        return services.stroops.formatStroopsExact(stroops);
-      } catch {
-        return "0";
-      }
-    },
-    [services.stroops],
-  );
-
   const initialQueryG = navigation.searchParams.get("g") ?? "";
   const [gAddressInput, setGAddressInput] = useState(initialQueryG);
-  const [loading, setLoading] = useState(false);
-  const [report, setReport] = useState<ClassicAuditReport | null>(null);
-
-  const [selectedAssetSac, setSelectedAssetSac] = useState<string>(
-    services.stroops.NATIVE_XLM_SAC_TESTNET,
-  );
-  const [migrationUnitsInput, setMigrationUnitsInput] = useState<string>("");
-  const [migrationAmountBlurred, setMigrationAmountBlurred] = useState(false);
   const tokenGroupName = useId();
   const exportCopy = useCopyToClipboard<"cli" | "xdr">({
     onSuccess: (which) => {
@@ -199,31 +159,35 @@ export function AuditView() {
   const { errors, setError, clearError } = useFormErrors<"gAddress">();
   const gAddressRef = useRef<HTMLInputElement>(null);
 
-  const { reset: resetMigrationCopy } = migrationCopy;
-  const applyAuditReport = useCallback(
-    (res: ClassicAuditReport) => {
-      setReport(res);
-      resetMigrationCopy();
-      setMigrationAmountBlurred(false);
-      const xlmMigratable = parseStroopsSafe(res.xlm_migratable_stroops);
-      if (xlmMigratable > 0n) {
-        setSelectedAssetSac(services.stroops.NATIVE_XLM_SAC_TESTNET);
-        setMigrationUnitsInput(stroopsToEditableUnits(res.xlm_migratable_stroops));
-        return;
-      }
-      const firstMigratableAsset = res.assets.find(
-        (asset) => parseStroopsSafe(asset.migratable_stroops) > 0n,
-      );
-      if (firstMigratableAsset) {
-        setSelectedAssetSac(firstMigratableAsset.sac_address);
-        setMigrationUnitsInput(stroopsToEditableUnits(firstMigratableAsset.migratable_stroops));
-        return;
-      }
-      setSelectedAssetSac(services.stroops.NATIVE_XLM_SAC_TESTNET);
-      setMigrationUnitsInput(stroopsToEditableUnits(res.xlm_migratable_stroops));
-    },
-    [resetMigrationCopy, services.stroops.NATIVE_XLM_SAC_TESTNET, stroopsToEditableUnits],
-  );
+  const {
+    auditLoading,
+    report,
+    selectedAssetSac,
+    selectedAssetCode,
+    selectedMaxStroopsBigInt,
+    migrationUnitsInput,
+    migrationAmountBlurred,
+    migrationAmountError,
+    migrationWizardState,
+    transferState,
+    migrationPlan,
+    xdrError,
+    isRefreshing,
+    runAudit: executeAudit,
+    selectAsset,
+    setMigrationUnitsInput,
+    setMigrationAmountBlurred,
+    setMaxAmount,
+    retryXdr,
+    refreshBalances,
+  } = useMigrationTransferState({
+    initialQueryG,
+    identityCAddress: identity?.c_address,
+    services,
+    refreshWalletState,
+    announceNotice,
+    onReportApplied: migrationCopy.reset,
+  });
 
   const runAudit = useCallback(
     async (targetG: string) => {
@@ -235,162 +199,10 @@ export function AuditView() {
         return;
       }
       clearError("gAddress");
-      setLoading(true);
-      try {
-        applyAuditReport(await services.api.auditClassicAccount(clean));
-      } catch (err) {
-        announceNotice("error", services.formatActionableError(err));
-      } finally {
-        setLoading(false);
-      }
+      await executeAudit(clean);
     },
-    [announceNotice, applyAuditReport, clearError, services, setError],
+    [clearError, executeAudit, services.stroops, setError],
   );
-
-  useEffect(() => {
-    if (!initialQueryG || !services.stroops.isValidGAddress(initialQueryG)) return;
-    const controller = new AbortController();
-    void services.api
-      .auditClassicAccount(initialQueryG.trim(), controller.signal)
-      .then((res) => {
-        if (!controller.signal.aborted) applyAuditReport(res);
-      })
-      .catch((err) => {
-        if (controller.signal.aborted || isAbortError(err)) return;
-        announceNotice("error", services.formatActionableError(err));
-      });
-    return () => {
-      controller.abort();
-    };
-  }, [announceNotice, applyAuditReport, initialQueryG, services]);
-
-  const selectedMaxStroops = useMemo(() => {
-    if (!report) return "0";
-    if (selectedAssetSac === services.stroops.NATIVE_XLM_SAC_TESTNET) {
-      return report.xlm_migratable_stroops;
-    }
-    return report.assets.find((a) => a.sac_address === selectedAssetSac)?.migratable_stroops ?? "0";
-  }, [report, selectedAssetSac, services.stroops.NATIVE_XLM_SAC_TESTNET]);
-
-  const selectedAssetCode = useMemo(() => {
-    if (!report || selectedAssetSac === services.stroops.NATIVE_XLM_SAC_TESTNET) {
-      return "XLM";
-    }
-    return report.assets.find((a) => a.sac_address === selectedAssetSac)?.code ?? "tokens";
-  }, [report, selectedAssetSac, services.stroops.NATIVE_XLM_SAC_TESTNET]);
-
-  const [stellarXdrMod, setStellarXdrMod] = useState<PlatformStellarXdr | null>(null);
-
-  useEffect(() => {
-    if (!report || stellarXdrMod) return;
-    let active = true;
-    void services
-      .loadStellarXdr()
-      .then((mod) => {
-        if (active) setStellarXdrMod(mod);
-      })
-      .catch(() => {
-        // Handled gracefully by returning null migrationPlan
-      });
-    return () => {
-      active = false;
-    };
-  }, [report, services, stellarXdrMod]);
-
-  const { migrationAmountStroops, migrationAmountError } = useMemo(() => {
-    if (!report) {
-      return {
-        migrationAmountStroops: null as bigint | null,
-        migrationAmountError: null as string | null,
-      };
-    }
-    const trimmed = migrationUnitsInput.trim();
-    if (!trimmed) {
-      return { migrationAmountStroops: null, migrationAmountError: "Enter an amount to move." };
-    }
-    let amt: bigint;
-    try {
-      amt = services.stroops.parseUserAmountToStroops(trimmed);
-    } catch (err) {
-      return {
-        migrationAmountStroops: null,
-        migrationAmountError: services.formatActionableError(err),
-      };
-    }
-    let maxStroops = 0n;
-    try {
-      maxStroops = BigInt(selectedMaxStroops || "0");
-    } catch {
-      maxStroops = 0n;
-    }
-    if (amt > maxStroops) {
-      return {
-        migrationAmountStroops: null,
-        migrationAmountError:
-          maxStroops <= 0n
-            ? `No migratable ${selectedAssetCode} balance is available on this account.`
-            : `Amount exceeds the migratable balance of ${services.stroops.formatFriendlyAmount(selectedMaxStroops)} ${selectedAssetCode}.`,
-      };
-    }
-    return { migrationAmountStroops: amt, migrationAmountError: null };
-  }, [migrationUnitsInput, report, selectedAssetCode, selectedMaxStroops, services]);
-
-  const selectedMaxStroopsBigInt = useMemo(
-    () => parseStroopsSafe(selectedMaxStroops),
-    [selectedMaxStroops],
-  );
-
-  const hasAnyMigratableFunds = useMemo(() => {
-    if (!report) return false;
-    if (parseStroopsSafe(report.xlm_migratable_stroops) > 0n) return true;
-    return report.assets.some((asset) => parseStroopsSafe(asset.migratable_stroops) > 0n);
-  }, [report]);
-
-  const migrationWizardState: MigrationWizardState | null = useMemo(() => {
-    if (!report) return null;
-    if (report.exposure_tier === "UNFUNDED") return "unfunded";
-    if (report.exposure_tier === "LOCKED_ISSUER_OR_CONTRACT_MANAGED") return "locked";
-    if (!hasAnyMigratableFunds) return "no-funds";
-    return "editable";
-  }, [hasAnyMigratableFunds, report]);
-
-  const migrationPlan = useMemo(() => {
-    if (
-      !report ||
-      migrationWizardState !== "editable" ||
-      !identity?.c_address ||
-      !stellarXdrMod ||
-      migrationAmountStroops === null
-    ) {
-      return null;
-    }
-    try {
-      return stellarXdrMod.buildClassicMigrationXdrAndCli({
-        fromGAddress: report.g_address,
-        toCAddress: identity.c_address,
-        sacAddress: selectedAssetSac,
-        amountStroops: migrationAmountStroops,
-        networkPassphrase: services.stroops.STELLAR_TESTNET_PASSPHRASE,
-      });
-    } catch {
-      return null;
-    }
-  }, [
-    identity,
-    migrationAmountStroops,
-    migrationWizardState,
-    report,
-    selectedAssetSac,
-    services,
-    stellarXdrMod,
-  ]);
-
-  const migrationTransferStepState: MigrationTransferStepState = useMemo(() => {
-    if (selectedMaxStroopsBigInt <= 0n) return "selected-asset-empty";
-    if (migrationAmountError !== null) return "invalid-amount";
-    if (!migrationPlan) return "loading-xdr";
-    return "ready";
-  }, [migrationAmountError, migrationPlan, selectedMaxStroopsBigInt]);
 
   const plainRecommendation = useMemo(() => {
     if (!report) return "";
@@ -460,20 +272,27 @@ export function AuditView() {
                   />
                   <button
                     type="submit"
-                    disabled={loading}
+                    disabled={auditLoading}
+                    aria-busy={auditLoading}
                     className={fluidButtonClassName(
                       "lg-to-xl-wallet",
                       "gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 @sm/wallet:px-6 @sm/wallet:text-sm",
                     )}
                   >
                     <Search className="h-4 w-4" aria-hidden="true" />
-                    {loading ? "Checking…" : "Check account"}
+                    {auditLoading ? "Checking…" : "Check account"}
                   </button>
                 </div>
               )}
             </FormField>
           </form>
         </search>
+
+        {auditLoading && !report && (
+          <p data-testid="audit-loading-indicator" className="text-xs text-muted">
+            Checking classic account…
+          </p>
+        )}
 
         <TechDetails label="Sample Testnet accounts" testId="audit-sample-accounts-details">
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -751,41 +570,54 @@ export function AuditView() {
                       1. Choose token to move
                     </legend>
                     <div className="flex flex-wrap gap-2">
-                      <label
-                        className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold tabular-nums transition-colors duration-150 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary @sm/wallet:px-3.5 ${
-                          selectedAssetSac === services.stroops.NATIVE_XLM_SAC_TESTNET
-                            ? "border-primary bg-secondary-container text-on-secondary-container"
-                            : "border-hairline bg-well text-ink hover:bg-container-high"
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name={tokenGroupName}
-                          value={services.stroops.NATIVE_XLM_SAC_TESTNET}
-                          checked={selectedAssetSac === services.stroops.NATIVE_XLM_SAC_TESTNET}
-                          onChange={() => {
-                            setSelectedAssetSac(services.stroops.NATIVE_XLM_SAC_TESTNET);
-                            setMigrationUnitsInput(
-                              stroopsToEditableUnits(report.xlm_migratable_stroops),
-                            );
-                            setMigrationAmountBlurred(false);
-                          }}
-                          className="sr-only"
-                        />
-                        <span>
-                          XLM (
-                          {services.stroops.formatFriendlyAmount(report.xlm_migratable_stroops)})
-                        </span>
-                      </label>
+                      {(() => {
+                        const xlmDisabled = parseStroopsSafe(report.xlm_migratable_stroops) <= 0n;
+                        const xlmActive =
+                          selectedAssetSac === services.stroops.NATIVE_XLM_SAC_TESTNET;
+                        return (
+                          <label
+                            className={`rounded-full border px-3 py-1.5 text-xs font-semibold tabular-nums transition-colors duration-150 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary @sm/wallet:px-3.5 ${
+                              xlmDisabled
+                                ? "cursor-not-allowed border-hairline bg-well text-muted opacity-50"
+                                : xlmActive
+                                  ? "cursor-pointer border-primary bg-secondary-container text-on-secondary-container"
+                                  : "cursor-pointer border-hairline bg-well text-ink hover:bg-container-high"
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name={tokenGroupName}
+                              value={services.stroops.NATIVE_XLM_SAC_TESTNET}
+                              checked={xlmActive}
+                              disabled={xlmDisabled}
+                              onChange={() =>
+                                selectAsset(
+                                  services.stroops.NATIVE_XLM_SAC_TESTNET,
+                                  report.xlm_migratable_stroops,
+                                )
+                              }
+                              className="sr-only"
+                            />
+                            <span>
+                              XLM (
+                              {services.stroops.formatFriendlyAmount(report.xlm_migratable_stroops)}
+                              )
+                            </span>
+                          </label>
+                        );
+                      })()}
                       {report.assets.map((a) => {
                         const active = selectedAssetSac === a.sac_address;
+                        const assetDisabled = parseStroopsSafe(a.migratable_stroops) <= 0n;
                         return (
                           <label
                             key={a.sac_address}
-                            className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold tabular-nums transition-colors duration-150 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary @sm/wallet:px-3.5 ${
-                              active
-                                ? "border-primary bg-secondary-container text-on-secondary-container"
-                                : "border-hairline bg-well text-ink hover:bg-container-high"
+                            className={`rounded-full border px-3 py-1.5 text-xs font-semibold tabular-nums transition-colors duration-150 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary @sm/wallet:px-3.5 ${
+                              assetDisabled
+                                ? "cursor-not-allowed border-hairline bg-well text-muted opacity-50"
+                                : active
+                                  ? "cursor-pointer border-primary bg-secondary-container text-on-secondary-container"
+                                  : "cursor-pointer border-hairline bg-well text-ink hover:bg-container-high"
                             }`}
                           >
                             <input
@@ -793,13 +625,8 @@ export function AuditView() {
                               name={tokenGroupName}
                               value={a.sac_address}
                               checked={active}
-                              onChange={() => {
-                                setSelectedAssetSac(a.sac_address);
-                                setMigrationUnitsInput(
-                                  stroopsToEditableUnits(a.migratable_stroops),
-                                );
-                                setMigrationAmountBlurred(false);
-                              }}
+                              disabled={assetDisabled}
+                              onChange={() => selectAsset(a.sac_address, a.migratable_stroops)}
                               className="sr-only"
                             />
                             <span>
@@ -818,11 +645,9 @@ export function AuditView() {
                     labelClassName="text-xs font-medium text-ink"
                     labelTrailing={
                       <CompactTextButton
-                        onClick={() => {
-                          setMigrationUnitsInput(stroopsToEditableUnits(selectedMaxStroops));
-                          setMigrationAmountBlurred(false);
-                        }}
-                        className="rounded-full bg-well px-2.5 py-0.5 text-caption font-semibold text-primary hover:bg-container-high"
+                        disabled={selectedMaxStroopsBigInt <= 0n}
+                        onClick={setMaxAmount}
+                        className="rounded-full bg-well px-2.5 py-0.5 text-caption font-semibold text-primary hover:bg-container-high disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         Max
                       </CompactTextButton>
@@ -842,13 +667,14 @@ export function AuditView() {
                         type="text"
                         inputMode="decimal"
                         enterKeyHint="done"
+                        disabled={selectedMaxStroopsBigInt <= 0n}
                         value={migrationUnitsInput}
                         onChange={(e) => {
                           setMigrationUnitsInput(e.target.value);
                           setMigrationAmountBlurred(false);
                         }}
                         onBlur={() => setMigrationAmountBlurred(true)}
-                        className={`mt-1.5 w-full rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-sm tabular-nums text-ink @sm/wallet:px-4 ${
+                        className={`mt-1.5 w-full rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-sm tabular-nums text-ink disabled:cursor-not-allowed disabled:opacity-50 @sm/wallet:px-4 ${
                           selectedMaxStroopsBigInt > 0n &&
                           migrationAmountBlurred &&
                           migrationAmountError
@@ -860,18 +686,41 @@ export function AuditView() {
                   </FormField>
                 </div>
 
-                {migrationTransferStepState === "selected-asset-empty" && (
+                {selectedMaxStroopsBigInt <= 0n && (
                   <p className="text-xs text-muted">
                     No migratable {selectedAssetCode} balance is available. Choose another token
                     above with an available balance to prepare a transfer.
                   </p>
                 )}
 
-                {migrationTransferStepState === "loading-xdr" && (
+                {transferState === "loading-xdr" && (
                   <p className="text-xs text-muted">Preparing your unsigned transfer…</p>
                 )}
 
-                {migrationTransferStepState === "ready" && migrationPlan && (
+                {transferState === "xdr-error" && (
+                  <div
+                    data-testid="migration-xdr-error"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container @sm/wallet:p-4"
+                  >
+                    <div className="flex min-w-0 flex-1 items-start gap-2">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                      <p className="min-w-0 flex-1 wrap-anywhere">
+                        {xdrError ?? "Could not prepare your unsigned transfer."}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="migration-retry-xdr-button"
+                      onClick={retryXdr}
+                      className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full bg-card px-3.5 py-1.5 font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                      Retry
+                    </button>
+                  </div>
+                )}
+
+                {(transferState === "ready" || transferState === "refreshing") && migrationPlan && (
                   <div className="space-y-3 rounded-2xl bg-well p-3.5 text-xs @sm/wallet:p-4">
                     <div className="space-y-1.5">
                       <p className="font-medium text-ink">3. Sign the transfer in Stellar Lab</p>
@@ -889,6 +738,12 @@ export function AuditView() {
                         Turq copies only the unsigned transfer and never asks for your secret key.
                       </p>
                     </div>
+
+                    <MigrationDestinationCard
+                      selectedAssetSac={selectedAssetSac}
+                      selectedAssetCode={selectedAssetCode}
+                      isRefreshing={isRefreshing}
+                    />
 
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
@@ -921,11 +776,17 @@ export function AuditView() {
                       </div>
                       <button
                         type="button"
-                        onClick={() => void refreshWalletState()}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-card px-3.5 py-2 font-medium text-ink hover:bg-container-high"
+                        data-testid="migration-refresh-balance-button"
+                        disabled={isRefreshing}
+                        aria-busy={isRefreshing}
+                        onClick={() => void refreshBalances()}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-card px-3.5 py-2 font-medium text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50"
                       >
-                        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                        Refresh balance
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${isRefreshing ? "motion-safe:animate-spin" : ""}`}
+                          aria-hidden="true"
+                        />
+                        {isRefreshing ? "Refreshing…" : "Refresh balance"}
                       </button>
                     </div>
 
