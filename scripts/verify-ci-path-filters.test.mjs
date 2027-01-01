@@ -5,8 +5,10 @@ import path from "node:path";
 import { describe, it } from "node:test";
 
 import {
+  discoverPackageCrossAppGuardrailTargets,
   discoverWasmPackOutputWorkspaces,
   extractBacktickTokens,
+  extractReferencedAppWorkspaces,
   extractReusableWorkflowCall,
   getConditionalCiJobs,
   getWatchedApiDocsParityMarkdownPaths,
@@ -16,6 +18,7 @@ import {
   UX_DOCS_PARITY_REFERENCE_DOC_PATHS,
   validateLefthookWorkflowLint,
   verifyContributorDocsParity,
+  verifyPackageCrossAppGuardrails,
   verifyRustArtifactsCacheKey,
   verifyUxDocsParity,
 } from "./verify-ci-path-filters.mjs";
@@ -181,12 +184,16 @@ describe("verifyUxDocsParity", () => {
   );
   const realLefthookContent = fs.readFileSync(path.join(REPO_ROOT, "lefthook.yml"), "utf8");
 
-  it("passes on the real ci.yml and lefthook.yml and scopes ux_docs_parity to shared-packages and rust-build-artifacts", () => {
+  it("passes on the real ci.yml and lefthook.yml and scopes ux_docs_parity to wallet-ui without rust-build-artifacts", () => {
     const workflow = parseCiWorkflow(realCiContent);
     assert.deepEqual(verifyUxDocsParity(workflow, realLefthookContent), []);
     assert.ok(UX_DOCS_PARITY_PATHS.includes("docs/ux-and-design-system.md"));
-    assert.ok(workflow.jobs.get("shared-packages").changeFlags.has("ux_docs_parity"));
-    assert.ok(workflow.jobs.get("rust-build-artifacts").changeFlags.has("ux_docs_parity"));
+    assert.ok(workflow.jobs.get("wallet-ui").changeFlags.has("ux_docs_parity"));
+    assert.equal(workflow.jobs.get("shared-packages").changeFlags.has("ux_docs_parity"), false);
+    assert.equal(
+      workflow.jobs.get("rust-build-artifacts").changeFlags.has("ux_docs_parity"),
+      false,
+    );
     assert.equal(workflow.jobs.get("web-wallet").changeFlags.has("ux_docs_parity"), false);
     assert.equal(workflow.jobs.get("extension-e2e").changeFlags.has("ux_docs_parity"), false);
     assert.equal(workflow.jobs.get("pulse").changeFlags.has("ux_docs_parity"), false);
@@ -205,9 +212,9 @@ describe("verifyUxDocsParity", () => {
     assert.match(errors[0], /does not match any path filter/);
   });
 
-  it("fails when shared-packages omits ux_docs_parity in ci.yml", () => {
+  it("fails when wallet-ui omits ux_docs_parity in ci.yml", () => {
     const mutatedCi = realCiContent.replace(
-      /( {2}shared-packages:[\s\S]*?) {8}needs\.changes\.outputs\.ux_docs_parity == 'true' \|\|\n/,
+      /( {2}wallet-ui:[\s\S]*?) {6}needs\.changes\.outputs\.ux_docs_parity == 'true' \|\|\n/,
       "$1",
     );
     assert.notEqual(mutatedCi, realCiContent);
@@ -215,7 +222,7 @@ describe("verifyUxDocsParity", () => {
     const errors = verifyUxDocsParity(workflow, realLefthookContent);
     assert.equal(errors.length, 1);
     assert.match(errors[0], /docs\/ux-and-design-system\.md/);
-    assert.match(errors[0], /does not trigger job 'shared-packages'/);
+    assert.match(errors[0], /does not trigger job 'wallet-ui'/);
   });
 
   it("fails when docs/ux-and-design-system.md is missing from lefthook.yml ux-docs-parity globs", () => {
@@ -719,12 +726,158 @@ echo "\`ignored-token\`"
       ["packages/wallet-ui", { dir: "packages/wallet-ui", name: "@turq/wallet-ui" }],
     ]);
 
-    assert.equal(getConditionalCiJobs(workflow).length, 11);
+    assert.equal(getConditionalCiJobs(workflow).length, 12);
     const errors = verifyContributorDocsParity({
       workflow,
       workspaces: liveWorkspaces,
       repoRoot: REPO_ROOT,
     });
     assert.deepEqual(errors, []);
+  });
+});
+
+describe("verifyPackageCrossAppGuardrails", () => {
+  const realCiContent = fs.readFileSync(
+    path.join(REPO_ROOT, ".github", "workflows", "ci.yml"),
+    "utf8",
+  );
+  const fullWorkspaces = new Map([
+    ["packages/eslint-config", { dir: "packages/eslint-config", name: "@turq/eslint-config" }],
+    ["packages/wallet-core", { dir: "packages/wallet-core", name: "@turq/wallet-core" }],
+    ["packages/wallet-ui", { dir: "packages/wallet-ui", name: "@turq/wallet-ui" }],
+    ["apps/web", { dir: "apps/web", name: "turq-wallet-web" }],
+    ["apps/extension", { dir: "apps/extension", name: "turq-wallet" }],
+    ["apps/pulse", { dir: "apps/pulse", name: "turq-pulse" }],
+  ]);
+
+  it("extracts explicit apps/<name>, multi-arg path.join/resolve, and whole-apps scans while ignoring comments", () => {
+    const appDirs = ["apps/extension", "apps/pulse", "apps/web"];
+
+    assert.deepEqual(
+      extractReferencedAppWorkspaces(
+        `
+        // apps/web/src/ignored.ts
+        /* apps/extension/ignored.ts */
+        const pulseCss = readFileSync(resolve(REPO_ROOT, "apps/pulse/src/index.css"), "utf8");
+        `,
+        appDirs,
+      ),
+      ["apps/pulse"],
+    );
+
+    assert.deepEqual(
+      extractReferencedAppWorkspaces(
+        `const webDir = path.join(REPO_ROOT, "apps", "web", "src");`,
+        appDirs,
+      ),
+      ["apps/web"],
+    );
+
+    assert.deepEqual(
+      extractReferencedAppWorkspaces(`const SCAN_ROOTS = ["packages", "apps"] as const;`, appDirs),
+      ["apps/extension", "apps/pulse", "apps/web"],
+    );
+
+    assert.deepEqual(
+      extractReferencedAppWorkspaces(`const files = collect(resolve(REPO_ROOT, "apps"));`, appDirs),
+      ["apps/extension", "apps/pulse", "apps/web"],
+    );
+  });
+
+  it("discovers cross-app guardrail targets across packages/*/src/**/__tests__/*.{ts,tsx}", () => {
+    withTempRepo(
+      {
+        "packages/wallet-ui/src/components/__tests__/guardrail-a.test.tsx":
+          'const target = resolve(REPO_ROOT, "apps/pulse/src/index.css");',
+        "packages/wallet-ui/src/__tests__/guardrail-b.test.ts":
+          'const roots = ["packages", "apps"];',
+        "packages/wallet-ui/src/components/not-a-test.ts":
+          'const ignored = "apps/web/src/index.ts";',
+      },
+      (tmpDir) => {
+        const edges = discoverPackageCrossAppGuardrailTargets(fullWorkspaces, tmpDir);
+        assert.deepEqual(edges, [
+          {
+            packageWorkspace: "packages/wallet-ui",
+            testFileRel: "packages/wallet-ui/src/__tests__/guardrail-b.test.ts",
+            targetApp: "apps/extension",
+          },
+          {
+            packageWorkspace: "packages/wallet-ui",
+            testFileRel: "packages/wallet-ui/src/__tests__/guardrail-b.test.ts",
+            targetApp: "apps/pulse",
+          },
+          {
+            packageWorkspace: "packages/wallet-ui",
+            testFileRel: "packages/wallet-ui/src/__tests__/guardrail-b.test.ts",
+            targetApp: "apps/web",
+          },
+          {
+            packageWorkspace: "packages/wallet-ui",
+            testFileRel: "packages/wallet-ui/src/components/__tests__/guardrail-a.test.tsx",
+            targetApp: "apps/pulse",
+          },
+        ]);
+      },
+    );
+  });
+
+  it("passes on the live repository and confirms wallet-ui is decoupled from rust-build-artifacts", () => {
+    const workflow = parseCiWorkflow(realCiContent);
+    const { edges, errors } = verifyPackageCrossAppGuardrails(workflow, fullWorkspaces, REPO_ROOT);
+    assert.deepEqual(errors, []);
+
+    const walletUiTargets = new Set(
+      edges
+        .filter((edge) => edge.packageWorkspace === "packages/wallet-ui")
+        .map((edge) => edge.targetApp),
+    );
+    assert.deepEqual([...walletUiTargets].sort(), ["apps/extension", "apps/pulse", "apps/web"]);
+
+    const walletUiJob = workflow.jobs.get("wallet-ui");
+    assert.ok(walletUiJob);
+    assert.deepEqual(walletUiJob.needs, ["changes"]);
+    assert.equal(walletUiJob.needs.includes("rust-build-artifacts"), false);
+    for (const flag of [
+      "wallet_core",
+      "wallet_ui",
+      "workspace_js",
+      "web",
+      "extension",
+      "pulse",
+      "ux_docs_parity",
+      "ci_config",
+    ]) {
+      assert.ok(walletUiJob.changeFlags.has(flag), `Expected wallet-ui to trigger on '${flag}'`);
+    }
+
+    const rustBuildJob = workflow.jobs.get("rust-build-artifacts");
+    assert.equal(rustBuildJob.changeFlags.has("pulse"), false);
+    assert.equal(rustBuildJob.changeFlags.has("ux_docs_parity"), false);
+    assert.equal(rustBuildJob.changeFlags.has("wallet_ui"), true);
+  });
+
+  it("fails when web, extension, or pulse is removed from the wallet-ui CI job triggers", () => {
+    for (const [flag, appDir] of [
+      ["web", "apps/web"],
+      ["extension", "apps/extension"],
+      ["pulse", "apps/pulse"],
+    ]) {
+      const pattern = new RegExp(
+        `( {2}wallet-ui:[\\s\\S]*?) {6}needs\\.changes\\.outputs\\.${flag} == 'true' \\|\\|\\n`,
+      );
+      const mutatedCi = realCiContent.replace(pattern, "$1");
+      assert.notEqual(mutatedCi, realCiContent, `Failed to remove '${flag}' from wallet-ui`);
+
+      const workflow = parseCiWorkflow(mutatedCi);
+      const { errors } = verifyPackageCrossAppGuardrails(workflow, fullWorkspaces, REPO_ROOT);
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /\[wallet-ui\]/);
+      assert.ok(errors[0].includes(appDir), `Expected error to mention '${appDir}': ${errors[0]}`);
+      assert.ok(
+        errors[0].includes(`needs.changes.outputs.${flag} == 'true'`),
+        `Expected error to suggest '${flag}': ${errors[0]}`,
+      );
+    }
   });
 });
