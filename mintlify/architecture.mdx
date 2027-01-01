@@ -81,7 +81,7 @@ flowchart TB
 | `apps/extension` | WXT + React + Vite | Browser extension for Chrome, Brave, Edge, Opera, and Firefox injecting `window.turq` |
 | `apps/pulse` | Vite + React (TypeScript) | Standalone TurqPulse savings UI at `https://pulse.turqwallet.xyz` (`deposit` and `withdraw` only) |
 
-All three frontend apps (`apps/web`, `apps/extension`, and `apps/pulse`) consume `@turq/wallet-ui`. `apps/web` and `apps/extension` share full wallet views through `PlatformAdapterProvider` (`packages/wallet-ui/src/index.ts`), which bridges host-specific navigation, assets, surface layout, crypto worker/API/XDR services, and extension adapters into a single shared React UI layer, while `apps/pulse` consumes `@turq/wallet-ui/primitives`, `@turq/wallet-ui/theme-toggle`, `@turq/wallet-ui/styles/base.css`, `@turq/wallet-ui/styles/fonts.css`, and `@turq/wallet-ui/asset-manifest`.
+All three frontend apps (`apps/web`, `apps/extension`, and `apps/pulse`) consume `@turq/wallet-ui`. `apps/web` and `apps/extension` share full wallet views through `PlatformAdapterProvider` (`packages/wallet-ui/src/index.ts`), which bridges host-specific navigation, assets, surface layout, crypto worker/API/XDR services, and extension adapters into a single shared React UI layer, while `apps/pulse` consumes `@turq/wallet-ui/primitives`, `@turq/wallet-ui/theme-toggle`, `@turq/wallet-ui/theme-bootstrap`, `@turq/wallet-ui/styles/base.css`, `@turq/wallet-ui/styles/fonts.css`, and `@turq/wallet-ui/asset-manifest`.
 
 ## Two-pass Soroban simulation
 

@@ -36,7 +36,10 @@
  *    `.github/actions/rust-artifacts-manifest.txt` and
  *    `.github/workflows/reusable-rust-build.yml`.
  * 8. Ensures `AGENTS.md` and `CONTRIBUTING.md` document every workspace package
- *    under `packages/` and every conditional CI job in `.github/workflows/ci.yml`.
+ *    under `packages/`, every conditional CI job in `.github/workflows/ci.yml`,
+ *    and every watched Markdown doc in `API_DOCS_PARITY_PATHS`, and ensures
+ *    `docs/security-and-testing.md` and `.github/PULL_REQUEST_TEMPLATE.md`
+ *    document `ux-docs-parity`.
  *
  * Usage:
  *   node scripts/verify-ci-path-filters.mjs [--ci-file <path>] [--release-file <path>] [--lefthook-file <path>]
@@ -73,6 +76,10 @@ const REQUIRED_RUST_ARTIFACTS_CACHE_KEY_HASH_PATHS = [
 ];
 const LEFTHOOK_REL = "lefthook.yml";
 const CONTRIBUTOR_DOC_PATHS = Object.freeze(["AGENTS.md", "CONTRIBUTING.md"]);
+export const UX_DOCS_PARITY_REFERENCE_DOC_PATHS = Object.freeze([
+  "docs/security-and-testing.md",
+  ".github/PULL_REQUEST_TEMPLATE.md",
+]);
 
 export const UX_DOCS_PARITY_PATHS = [
   "docs/ux-and-design-system.md",
@@ -184,17 +191,6 @@ function toSamplePath(pathOrGlob) {
     .replaceAll("?", "x");
 }
 
-function stripYamlScalarQuotes(raw) {
-  const trimmed = raw.trim();
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
-  ) {
-    return trimmed.slice(1, -1);
-  }
-  return trimmed.replace(/\s+#.*$/, "").trim();
-}
-
 export function parseLefthookCommand(lefthookContent, commandName) {
   const lines = lefthookContent.split(/\r?\n/);
   const preCommitIdx = lines.findIndex((line) => /^pre-commit:\s*$/.test(line));
@@ -241,11 +237,11 @@ export function parseLefthookCommand(lefthookContent, commandName) {
       const rest = globMatch[1].trim();
       if (rest.startsWith("[") && rest.endsWith("]")) {
         for (const item of rest.slice(1, -1).split(",")) {
-          const cleaned = stripYamlScalarQuotes(item);
+          const cleaned = parseYamlScalar(item) ?? "";
           if (cleaned) globs.push(cleaned);
         }
       } else if (rest) {
-        const cleaned = stripYamlScalarQuotes(rest);
+        const cleaned = parseYamlScalar(rest) ?? "";
         if (cleaned) globs.push(cleaned);
       } else {
         for (let j = i + 1; j < lines.length; j += 1) {
@@ -253,7 +249,7 @@ export function parseLefthookCommand(lefthookContent, commandName) {
           if (itemLine.trim() === "" || itemLine.trimStart().startsWith("#")) continue;
           const itemMatch = itemLine.match(/^ {8}-\s+(.+)$/);
           if (!itemMatch) break;
-          const cleaned = stripYamlScalarQuotes(itemMatch[1]);
+          const cleaned = parseYamlScalar(itemMatch[1]) ?? "";
           if (cleaned) globs.push(cleaned);
           i = j;
         }
@@ -280,7 +276,7 @@ export function parseLefthookCommand(lefthookContent, commandName) {
         }
         run = blockLines.join(rest.startsWith(">") ? " " : "\n").trim();
       } else {
-        run = stripYamlScalarQuotes(rest);
+        run = parseYamlScalar(rest) ?? "";
       }
     }
   }
@@ -1215,47 +1211,59 @@ function classifyPath(relPath, caseRules) {
   return [];
 }
 
-export function verifyUxDocsParity(workflow, lefthookContent) {
+function verifyDocsParity(
+  workflow,
+  lefthookContent,
+  { ciJobName, hookName, label, errorTag, paths },
+) {
   const errors = [];
-  const sharedPackagesJob = workflow.jobs.get("shared-packages");
-  if (!sharedPackagesJob) {
-    errors.push(
-      "[ux-docs-parity] Job 'shared-packages' does not exist in .github/workflows/ci.yml.",
-    );
+  const ciJob = workflow.jobs.get(ciJobName);
+  if (!ciJob) {
+    errors.push(`[${errorTag}] Job '${ciJobName}' does not exist in .github/workflows/ci.yml.`);
   } else {
-    for (const parityPath of UX_DOCS_PARITY_PATHS) {
+    for (const parityPath of paths) {
       const probePath = toSamplePath(parityPath);
       const flags = classifyPath(probePath, workflow.changes.caseRules);
       if (flags.length === 0) {
         errors.push(
-          `[changes] UX docs parity path '${parityPath}' does not match any path filter in .github/workflows/ci.yml.`,
+          `[changes] ${label} path '${parityPath}' does not match any path filter in .github/workflows/ci.yml.`,
         );
-      } else if (!flags.some((flag) => sharedPackagesJob.changeFlags.has(flag))) {
+      } else if (!flags.some((flag) => ciJob.changeFlags.has(flag))) {
         errors.push(
-          `[ux-docs-parity] Parity-checked path '${parityPath}' matches '${flags.join(", ")}' in .github/workflows/ci.yml, which does not trigger job 'shared-packages'.`,
+          `[${errorTag}] Parity-checked path '${parityPath}' matches '${flags.join(", ")}' in .github/workflows/ci.yml, which does not trigger job '${ciJobName}'.`,
         );
       }
     }
   }
 
-  const lefthookUxDocsGlobs = parseLefthookCommandGlobs(lefthookContent, "ux-docs-parity");
-  if (!lefthookUxDocsGlobs || lefthookUxDocsGlobs.length === 0) {
+  const lefthookGlobs = parseLefthookCommandGlobs(lefthookContent, hookName);
+  if (!lefthookGlobs || lefthookGlobs.length === 0) {
     errors.push(
-      "[lefthook.yml] Pre-commit hook 'ux-docs-parity' is missing or has an empty 'glob' list.",
+      `[lefthook.yml] Pre-commit hook '${hookName}' is missing or has an empty 'glob' list.`,
     );
   } else {
-    const lefthookRegexes = lefthookUxDocsGlobs.map(lefthookGlobToRegExp);
-    for (const parityPath of UX_DOCS_PARITY_PATHS) {
+    const lefthookRegexes = lefthookGlobs.map(lefthookGlobToRegExp);
+    for (const parityPath of paths) {
       const probePath = toSamplePath(parityPath);
       if (!lefthookRegexes.some((re) => re.test(probePath))) {
         errors.push(
-          `[lefthook.yml] Pre-commit hook 'ux-docs-parity' glob does not cover parity-checked path '${parityPath}'.`,
+          `[lefthook.yml] Pre-commit hook '${hookName}' glob does not cover parity-checked path '${parityPath}'.`,
         );
       }
     }
   }
 
   return errors;
+}
+
+export function verifyUxDocsParity(workflow, lefthookContent) {
+  return verifyDocsParity(workflow, lefthookContent, {
+    ciJobName: "shared-packages",
+    hookName: "ux-docs-parity",
+    label: "UX docs parity",
+    errorTag: "ux-docs-parity",
+    paths: UX_DOCS_PARITY_PATHS,
+  });
 }
 
 function stripFencedCodeBlocks(markdown) {
@@ -1295,17 +1303,24 @@ export function getConditionalCiJobs(workflow) {
     .sort();
 }
 
+export function getWatchedApiDocsParityMarkdownPaths(apiDocsParityPaths = API_DOCS_PARITY_PATHS) {
+  return [...new Set(apiDocsParityPaths.filter((relPath) => /\.(md|mdx)$/i.test(relPath)))].sort();
+}
+
 export function verifyContributorDocsParity({
   workflow,
   workspaces,
   repoRoot = REPO_ROOT,
   docPaths = CONTRIBUTOR_DOC_PATHS,
+  apiDocsParityPaths = API_DOCS_PARITY_PATHS,
+  uxDocsParityReferenceDocPaths = UX_DOCS_PARITY_REFERENCE_DOC_PATHS,
 }) {
   const errors = [];
   const packageDirs = [...workspaces.keys()]
     .filter((wsDir) => wsDir.startsWith("packages/"))
     .sort();
   const conditionalJobs = getConditionalCiJobs(workflow);
+  const watchedApiDocsMarkdownPaths = getWatchedApiDocsParityMarkdownPaths(apiDocsParityPaths);
 
   for (const docRelPath of docPaths) {
     const docAbsPath = path.join(repoRoot, docRelPath);
@@ -1331,6 +1346,33 @@ export function verifyContributorDocsParity({
           `[contributor-docs] '${docRelPath}' does not document conditional CI job \`${jobName}\`. Add \`${jobName}\` to '${docRelPath}'.`,
         );
       }
+    }
+
+    for (const apiDocRelPath of watchedApiDocsMarkdownPaths) {
+      if (!tokens.has(apiDocRelPath)) {
+        errors.push(
+          `[contributor-docs] '${docRelPath}' does not document api-docs-parity watched doc \`${apiDocRelPath}\`. Add \`${apiDocRelPath}\` to '${docRelPath}'.`,
+        );
+      }
+    }
+  }
+
+  for (const refDocRelPath of uxDocsParityReferenceDocPaths) {
+    const refDocAbsPath = path.join(repoRoot, refDocRelPath);
+    if (!fs.existsSync(refDocAbsPath)) {
+      errors.push(
+        `[contributor-docs] Required ux-docs-parity reference doc '${refDocRelPath}' does not exist.`,
+      );
+      continue;
+    }
+
+    const content = fs.readFileSync(refDocAbsPath, "utf8");
+    const tokens = extractBacktickTokens(content);
+    const hasUxDocsParityReference = [...tokens].some((token) => token.includes("ux-docs-parity"));
+    if (!hasUxDocsParityReference) {
+      errors.push(
+        `[contributor-docs] '${refDocRelPath}' does not document \`ux-docs-parity\`. Add \`ux-docs-parity\` to '${refDocRelPath}'.`,
+      );
     }
   }
 
@@ -1530,86 +1572,27 @@ function verify() {
 
   // 8. Verify every path in API_DOCS_PARITY_PATHS triggers `api-docs-parity`
   //    in both `.github/workflows/ci.yml` and `lefthook.yml`.
-  const apiDocsParityJob = workflow.jobs.get("api-docs-parity");
-  if (!apiDocsParityJob) {
-    errors.push(
-      "[api-docs-parity] Job 'api-docs-parity' does not exist in .github/workflows/ci.yml.",
-    );
-  } else {
-    for (const parityPath of API_DOCS_PARITY_PATHS) {
-      const probePath = toSamplePath(parityPath);
-      const flags = classifyPath(probePath, workflow.changes.caseRules);
-      if (flags.length === 0) {
-        errors.push(
-          `[changes] API docs parity path '${parityPath}' does not match any path filter in .github/workflows/ci.yml.`,
-        );
-      } else if (!flags.some((flag) => apiDocsParityJob.changeFlags.has(flag))) {
-        errors.push(
-          `[api-docs-parity] Parity-checked path '${parityPath}' matches '${flags.join(", ")}' in .github/workflows/ci.yml, which does not trigger job 'api-docs-parity'.`,
-        );
-      }
-    }
-  }
-
-  const lefthookApiDocsGlobs = parseLefthookCommandGlobs(lefthookContent, "api-docs-parity");
-  if (!lefthookApiDocsGlobs || lefthookApiDocsGlobs.length === 0) {
-    errors.push(
-      "[lefthook.yml] Pre-commit hook 'api-docs-parity' is missing or has an empty 'glob' list.",
-    );
-  } else {
-    const lefthookRegexes = lefthookApiDocsGlobs.map(lefthookGlobToRegExp);
-    for (const parityPath of API_DOCS_PARITY_PATHS) {
-      const probePath = toSamplePath(parityPath);
-      if (!lefthookRegexes.some((re) => re.test(probePath))) {
-        errors.push(
-          `[lefthook.yml] Pre-commit hook 'api-docs-parity' glob does not cover parity-checked path '${parityPath}'.`,
-        );
-      }
-    }
-  }
+  errors.push(
+    ...verifyDocsParity(workflow, lefthookContent, {
+      ciJobName: "api-docs-parity",
+      hookName: "api-docs-parity",
+      label: "API docs parity",
+      errorTag: "api-docs-parity",
+      paths: API_DOCS_PARITY_PATHS,
+    }),
+  );
 
   // 8b. Verify every path in SECURITY_DOCS_PARITY_PATHS triggers `security-docs-parity`
   //     in both `.github/workflows/ci.yml` and `lefthook.yml`.
-  const securityDocsParityJob = workflow.jobs.get("security-docs-parity");
-  if (!securityDocsParityJob) {
-    errors.push(
-      "[security-docs-parity] Job 'security-docs-parity' does not exist in .github/workflows/ci.yml.",
-    );
-  } else {
-    for (const parityPath of SECURITY_DOCS_PARITY_PATHS) {
-      const probePath = toSamplePath(parityPath);
-      const flags = classifyPath(probePath, workflow.changes.caseRules);
-      if (flags.length === 0) {
-        errors.push(
-          `[changes] Security docs parity path '${parityPath}' does not match any path filter in .github/workflows/ci.yml.`,
-        );
-      } else if (!flags.some((flag) => securityDocsParityJob.changeFlags.has(flag))) {
-        errors.push(
-          `[security-docs-parity] Parity-checked path '${parityPath}' matches '${flags.join(", ")}' in .github/workflows/ci.yml, which does not trigger job 'security-docs-parity'.`,
-        );
-      }
-    }
-  }
-
-  const lefthookSecurityDocsGlobs = parseLefthookCommandGlobs(
-    lefthookContent,
-    "security-docs-parity",
+  errors.push(
+    ...verifyDocsParity(workflow, lefthookContent, {
+      ciJobName: "security-docs-parity",
+      hookName: "security-docs-parity",
+      label: "Security docs parity",
+      errorTag: "security-docs-parity",
+      paths: SECURITY_DOCS_PARITY_PATHS,
+    }),
   );
-  if (!lefthookSecurityDocsGlobs || lefthookSecurityDocsGlobs.length === 0) {
-    errors.push(
-      "[lefthook.yml] Pre-commit hook 'security-docs-parity' is missing or has an empty 'glob' list.",
-    );
-  } else {
-    const lefthookRegexes = lefthookSecurityDocsGlobs.map(lefthookGlobToRegExp);
-    for (const parityPath of SECURITY_DOCS_PARITY_PATHS) {
-      const probePath = toSamplePath(parityPath);
-      if (!lefthookRegexes.some((re) => re.test(probePath))) {
-        errors.push(
-          `[lefthook.yml] Pre-commit hook 'security-docs-parity' glob does not cover parity-checked path '${parityPath}'.`,
-        );
-      }
-    }
-  }
 
   // 8c. Verify every path in UX_DOCS_PARITY_PATHS triggers `shared-packages`
   //     in `.github/workflows/ci.yml` and `ux-docs-parity` in `lefthook.yml`.
@@ -1703,11 +1686,14 @@ function verify() {
   errors.push(...verifyRustArtifactsCacheKey(workflow));
 
   // 11. Verify contributor guides (`AGENTS.md`, `CONTRIBUTING.md`) document every
-  //     `packages/*` workspace package and every conditional CI job.
+  //     `packages/*` workspace package, every conditional CI job, and every watched
+  //     Markdown doc in `API_DOCS_PARITY_PATHS`, and verify `docs/security-and-testing.md`
+  //     and `.github/PULL_REQUEST_TEMPLATE.md` document `ux-docs-parity`.
   const packageCount = [...workspaces.keys()].filter((wsDir) =>
     wsDir.startsWith("packages/"),
   ).length;
   const conditionalJobCount = getConditionalCiJobs(workflow).length;
+  const watchedApiDocsMarkdownCount = getWatchedApiDocsParityMarkdownPaths().length;
   errors.push(
     ...verifyContributorDocsParity({
       workflow,
@@ -1726,7 +1712,7 @@ function verify() {
   }
 
   console.log(
-    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${wasmBindingWorkspaces.length} Rust WASM binding checks, ${API_DOCS_PARITY_PATHS.length} api-docs-parity paths, ${SECURITY_DOCS_PARITY_PATHS.length} security-docs-parity paths, ${UX_DOCS_PARITY_PATHS.length} ux-docs-parity paths, contributor docs parity for ${packageCount} packages/* and ${conditionalJobCount} conditional CI jobs across ${CONTRIBUTOR_DOC_PATHS.join(" & ")}, and ci-path-filters and workflow-lint hooks verified in .github/workflows/ci.yml and lefthook.yml, ${workflow.changes.declaredOutputs.length} change outputs, rust-cache shared-key '${ciRustCacheKey}' verified).`,
+    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${wasmBindingWorkspaces.length} Rust WASM binding checks, ${API_DOCS_PARITY_PATHS.length} api-docs-parity paths, ${SECURITY_DOCS_PARITY_PATHS.length} security-docs-parity paths, ${UX_DOCS_PARITY_PATHS.length} ux-docs-parity paths, contributor docs parity for ${packageCount} packages/*, ${conditionalJobCount} conditional CI jobs, ${watchedApiDocsMarkdownCount} watched api-docs-parity Markdown docs across ${CONTRIBUTOR_DOC_PATHS.join(" & ")}, and ux-docs-parity references across ${UX_DOCS_PARITY_REFERENCE_DOC_PATHS.join(" & ")}, and ci-path-filters and workflow-lint hooks verified in .github/workflows/ci.yml and lefthook.yml, ${workflow.changes.declaredOutputs.length} change outputs, rust-cache shared-key '${ciRustCacheKey}' verified).`,
   );
 }
 

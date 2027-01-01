@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AgentsView,
+  INITIAL_RESOURCE_STATUS,
   PlatformAdapterProvider,
   WalletActionsContext,
   WalletAuthContext,
@@ -18,6 +19,9 @@ import {
 } from "../../testing/platform-adapter";
 import type { ApprovalRecord, ScopedTokenSummary } from "../../types";
 import { setupFakeDom } from "../../testing/dom-shim";
+import { formatExpiryDate, formatList } from "../assistant-policy-summary";
+import { formatLedgerNumber } from "../soroban-auth-review";
+import { formatShortDate } from "../views/agents-view";
 import { formatActivityDate } from "../views/portfolio-view";
 
 const WALLET_C = MOCK_C_ADDRESS;
@@ -101,6 +105,87 @@ describe("hot view memoization", () => {
     expect(spy.mock.calls.length).toBe(callsAfterFirstBatch);
   });
 
+  it("reuses a single cached Intl.ListFormat instance across formatList calls", () => {
+    const spy = vi.spyOn(Intl, "ListFormat");
+
+    expect(formatList([])).toBe("");
+    expect(formatList(["view balances"])).toBe("view balances");
+    expect(formatList(["view balances", "view activity"])).toBe("view balances and view activity");
+    expect(formatList(["view balances", "view activity", "propose transfers"])).toBe(
+      "view balances, view activity, and propose transfers",
+    );
+
+    expect(spy.mock.calls.length).toBeLessThanOrEqual(1);
+
+    const callsAfterFirstBatch = spy.mock.calls.length;
+    expect(formatList(["propose transfers", "propose app calls"])).toBe(
+      "propose transfers and propose app calls",
+    );
+    expect(spy.mock.calls.length).toBe(callsAfterFirstBatch);
+  });
+
+  it("reuses a single cached Intl.DateTimeFormat instance across formatExpiryDate calls", () => {
+    const spy = vi.spyOn(Intl, "DateTimeFormat");
+    const dates = [
+      new Date("2027-01-01T00:00:00Z"),
+      new Date("2027-03-15T12:00:00Z"),
+      new Date("2027-06-30T23:59:00Z"),
+    ];
+
+    for (const date of dates) {
+      expect(formatExpiryDate(date).length).toBeGreaterThan(0);
+    }
+
+    expect(spy.mock.calls.length).toBeLessThanOrEqual(1);
+
+    const callsAfterFirstBatch = spy.mock.calls.length;
+    for (const date of dates) {
+      formatExpiryDate(date);
+    }
+    expect(spy.mock.calls.length).toBe(callsAfterFirstBatch);
+  });
+
+  it("reuses a single cached Intl.DateTimeFormat instance across formatShortDate calls", () => {
+    const spy = vi.spyOn(Intl, "DateTimeFormat");
+    const timestamps = ["2026-01-01T00:00:00Z", "2026-06-15T12:00:00Z", "2026-12-31T00:00:00Z"];
+
+    for (const iso of timestamps) {
+      expect(formatShortDate(iso)?.length ?? 0).toBeGreaterThan(0);
+    }
+    expect(formatShortDate(null)).toBeNull();
+    expect(formatShortDate("")).toBeNull();
+    expect(formatShortDate("not-a-date")).toBeNull();
+
+    expect(spy.mock.calls.length).toBeLessThanOrEqual(1);
+
+    const callsAfterFirstBatch = spy.mock.calls.length;
+    for (const iso of timestamps) {
+      formatShortDate(iso);
+    }
+    expect(spy.mock.calls.length).toBe(callsAfterFirstBatch);
+  });
+
+  it("reuses a single cached Intl.NumberFormat instance across formatLedgerNumber calls", () => {
+    const expectedFormatter = new Intl.NumberFormat();
+    const spy = vi.spyOn(Intl, "NumberFormat");
+    const ledgers = [1_000, 6_999_000, 12_345_678];
+
+    for (const ledger of ledgers) {
+      expect(formatLedgerNumber(ledger)).toBe(expectedFormatter.format(ledger));
+    }
+
+    expect(spy.mock.calls.length).toBeLessThanOrEqual(1);
+    if (spy.mock.calls.length === 1) {
+      expect(spy.mock.calls[0]).toEqual([]);
+    }
+
+    const callsAfterFirstBatch = spy.mock.calls.length;
+    for (const ledger of ledgers) {
+      formatLedgerNumber(ledger);
+    }
+    expect(spy.mock.calls.length).toBe(callsAfterFirstBatch);
+  });
+
   it("memoizes pendingApprovals, historyApprovals, and activeTokensCount in AgentsView", async () => {
     const initialTokens: ScopedTokenSummary[] = [
       makeToken("tok_active_1", null),
@@ -172,6 +257,9 @@ describe("hot view memoization", () => {
       approvals,
       pendingCount: approvals.filter((a) => a.status === "PENDING_APPROVAL").length,
       activity: [],
+      accountStatus: INITIAL_RESOURCE_STATUS,
+      activityStatus: INITIAL_RESOURCE_STATUS,
+      approvalsStatus: INITIAL_RESOURCE_STATUS,
     });
 
     const initialData = makeData(initialApprovals);
@@ -217,6 +305,9 @@ describe("hot view memoization", () => {
       approvals: nextApprovals,
       pendingCount: 2,
       activity: [],
+      accountStatus: INITIAL_RESOURCE_STATUS,
+      activityStatus: INITIAL_RESOURCE_STATUS,
+      approvalsStatus: INITIAL_RESOURCE_STATUS,
     };
 
     await renderWith(makeAuth(true), nextData);
