@@ -9,6 +9,7 @@ import { BrandLogo } from "./brand-logo";
 import { CopyButton } from "./copy-button";
 import { fluidButtonClassName } from "./fluid-button";
 import { PasswordInput } from "./password-input";
+import { ScrollableRegion } from "./scrollable-region";
 import { isEmptyStatusContent, StatusMessage } from "./status-message";
 import { TechDetails } from "./tech-details";
 
@@ -213,16 +214,19 @@ export function ReviewErrorBox({
                       label="Copy details"
                       copiedLabel="Copied"
                       data-testid={testId ? `${testId}-copy-tech-detail` : "error-copy-tech-detail"}
-                      className="inline-flex items-center gap-1 rounded-full border border-hairline bg-card px-2.5 py-1 text-2xs font-medium text-ink transition-colors hover:bg-container-high"
+                      className="inline-flex items-center justify-center touch-target-24 gap-1 rounded-full border border-hairline bg-card px-2.5 py-1 text-2xs font-medium text-ink transition-colors hover:bg-container-high"
                     />
                   </div>
-                  <pre
+                  <ScrollableRegion
+                    as="pre"
+                    code
+                    label="Diagnostic output"
                     translate="no"
                     data-testid={testId ? `${testId}-tech-detail-text` : "error-tech-detail-text"}
                     className="m-0 max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono text-2xs text-ink"
                   >
                     {trimmedTechnicalDetail}
-                  </pre>
+                  </ScrollableRegion>
                 </div>
               </TechDetails>
             ) : null}
