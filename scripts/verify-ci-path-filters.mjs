@@ -36,7 +36,10 @@
  *    `.github/actions/rust-artifacts-manifest.txt` and
  *    `.github/workflows/reusable-rust-build.yml`.
  * 8. Ensures `AGENTS.md` and `CONTRIBUTING.md` document every workspace package
- *    under `packages/` and every conditional CI job in `.github/workflows/ci.yml`.
+ *    under `packages/`, every conditional CI job in `.github/workflows/ci.yml`,
+ *    and every watched Markdown doc in `API_DOCS_PARITY_PATHS`, and ensures
+ *    `docs/security-and-testing.md` and `.github/PULL_REQUEST_TEMPLATE.md`
+ *    document `ux-docs-parity`.
  *
  * Usage:
  *   node scripts/verify-ci-path-filters.mjs [--ci-file <path>] [--release-file <path>] [--lefthook-file <path>]
@@ -73,6 +76,10 @@ const REQUIRED_RUST_ARTIFACTS_CACHE_KEY_HASH_PATHS = [
 ];
 const LEFTHOOK_REL = "lefthook.yml";
 const CONTRIBUTOR_DOC_PATHS = Object.freeze(["AGENTS.md", "CONTRIBUTING.md"]);
+export const UX_DOCS_PARITY_REFERENCE_DOC_PATHS = Object.freeze([
+  "docs/security-and-testing.md",
+  ".github/PULL_REQUEST_TEMPLATE.md",
+]);
 
 export const UX_DOCS_PARITY_PATHS = [
   "docs/ux-and-design-system.md",
@@ -1295,17 +1302,24 @@ export function getConditionalCiJobs(workflow) {
     .sort();
 }
 
+export function getWatchedApiDocsParityMarkdownPaths(apiDocsParityPaths = API_DOCS_PARITY_PATHS) {
+  return [...new Set(apiDocsParityPaths.filter((relPath) => /\.(md|mdx)$/i.test(relPath)))].sort();
+}
+
 export function verifyContributorDocsParity({
   workflow,
   workspaces,
   repoRoot = REPO_ROOT,
   docPaths = CONTRIBUTOR_DOC_PATHS,
+  apiDocsParityPaths = API_DOCS_PARITY_PATHS,
+  uxDocsParityReferenceDocPaths = UX_DOCS_PARITY_REFERENCE_DOC_PATHS,
 }) {
   const errors = [];
   const packageDirs = [...workspaces.keys()]
     .filter((wsDir) => wsDir.startsWith("packages/"))
     .sort();
   const conditionalJobs = getConditionalCiJobs(workflow);
+  const watchedApiDocsMarkdownPaths = getWatchedApiDocsParityMarkdownPaths(apiDocsParityPaths);
 
   for (const docRelPath of docPaths) {
     const docAbsPath = path.join(repoRoot, docRelPath);
@@ -1331,6 +1345,33 @@ export function verifyContributorDocsParity({
           `[contributor-docs] '${docRelPath}' does not document conditional CI job \`${jobName}\`. Add \`${jobName}\` to '${docRelPath}'.`,
         );
       }
+    }
+
+    for (const apiDocRelPath of watchedApiDocsMarkdownPaths) {
+      if (!tokens.has(apiDocRelPath)) {
+        errors.push(
+          `[contributor-docs] '${docRelPath}' does not document api-docs-parity watched doc \`${apiDocRelPath}\`. Add \`${apiDocRelPath}\` to '${docRelPath}'.`,
+        );
+      }
+    }
+  }
+
+  for (const refDocRelPath of uxDocsParityReferenceDocPaths) {
+    const refDocAbsPath = path.join(repoRoot, refDocRelPath);
+    if (!fs.existsSync(refDocAbsPath)) {
+      errors.push(
+        `[contributor-docs] Required ux-docs-parity reference doc '${refDocRelPath}' does not exist.`,
+      );
+      continue;
+    }
+
+    const content = fs.readFileSync(refDocAbsPath, "utf8");
+    const tokens = extractBacktickTokens(content);
+    const hasUxDocsParityReference = [...tokens].some((token) => token.includes("ux-docs-parity"));
+    if (!hasUxDocsParityReference) {
+      errors.push(
+        `[contributor-docs] '${refDocRelPath}' does not document \`ux-docs-parity\`. Add \`ux-docs-parity\` to '${refDocRelPath}'.`,
+      );
     }
   }
 
@@ -1703,11 +1744,14 @@ function verify() {
   errors.push(...verifyRustArtifactsCacheKey(workflow));
 
   // 11. Verify contributor guides (`AGENTS.md`, `CONTRIBUTING.md`) document every
-  //     `packages/*` workspace package and every conditional CI job.
+  //     `packages/*` workspace package, every conditional CI job, and every watched
+  //     Markdown doc in `API_DOCS_PARITY_PATHS`, and verify `docs/security-and-testing.md`
+  //     and `.github/PULL_REQUEST_TEMPLATE.md` document `ux-docs-parity`.
   const packageCount = [...workspaces.keys()].filter((wsDir) =>
     wsDir.startsWith("packages/"),
   ).length;
   const conditionalJobCount = getConditionalCiJobs(workflow).length;
+  const watchedApiDocsMarkdownCount = getWatchedApiDocsParityMarkdownPaths().length;
   errors.push(
     ...verifyContributorDocsParity({
       workflow,
@@ -1726,7 +1770,7 @@ function verify() {
   }
 
   console.log(
-    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${wasmBindingWorkspaces.length} Rust WASM binding checks, ${API_DOCS_PARITY_PATHS.length} api-docs-parity paths, ${SECURITY_DOCS_PARITY_PATHS.length} security-docs-parity paths, ${UX_DOCS_PARITY_PATHS.length} ux-docs-parity paths, contributor docs parity for ${packageCount} packages/* and ${conditionalJobCount} conditional CI jobs across ${CONTRIBUTOR_DOC_PATHS.join(" & ")}, and ci-path-filters and workflow-lint hooks verified in .github/workflows/ci.yml and lefthook.yml, ${workflow.changes.declaredOutputs.length} change outputs, rust-cache shared-key '${ciRustCacheKey}' verified).`,
+    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${wasmBindingWorkspaces.length} Rust WASM binding checks, ${API_DOCS_PARITY_PATHS.length} api-docs-parity paths, ${SECURITY_DOCS_PARITY_PATHS.length} security-docs-parity paths, ${UX_DOCS_PARITY_PATHS.length} ux-docs-parity paths, contributor docs parity for ${packageCount} packages/*, ${conditionalJobCount} conditional CI jobs, ${watchedApiDocsMarkdownCount} watched api-docs-parity Markdown docs across ${CONTRIBUTOR_DOC_PATHS.join(" & ")}, and ux-docs-parity references across ${UX_DOCS_PARITY_REFERENCE_DOC_PATHS.join(" & ")}, and ci-path-filters and workflow-lint hooks verified in .github/workflows/ci.yml and lefthook.yml, ${workflow.changes.declaredOutputs.length} change outputs, rust-cache shared-key '${ciRustCacheKey}' verified).`,
   );
 }
 
