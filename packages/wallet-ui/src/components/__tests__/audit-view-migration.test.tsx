@@ -2,7 +2,7 @@ import React, { act, memo } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PlatformAdapterProvider, type PlatformStellarXdr } from "../../context/platform-adapter";
-import { findElement, findElements } from "../../testing/dom-shim";
+import { createDeferred, findElement, findElements } from "../../testing/dom-shim";
 import { createFakeDomMount, type FakeDomMountEnv } from "../../testing/mount-harness";
 import {
   MOCK_RELAYER_ADDRESS,
@@ -14,16 +14,6 @@ import type { ClassicAuditReport } from "../../types";
 import { AuditView } from "../views/audit-view";
 
 const FROZEN_SAC = "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75";
-
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 function makeAuditReport(overrides?: Partial<ClassicAuditReport>): ClassicAuditReport {
   return {

@@ -14,19 +14,9 @@ import {
   useDappRequestInspection,
   type DappApprovalRequest,
 } from "../dapp-approval-review";
-import {
-  findElement,
-  setupFakeDom,
-  type FakeDomEnv,
-  type FakeElement,
-  type FakeNode,
-} from "../../testing/dom-shim";
+import { findByTestId, setupFakeDom, type FakeDomEnv } from "../../testing/dom-shim";
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
-
-function findByTestId(node: FakeNode, testId: string): FakeElement | null {
-  return findElement(node, (el) => el.getAttribute("data-testid") === testId);
-}
 
 describe("dapp-approval-review zero-SDK fallback for non-Soroban flows", () => {
   let root: Root | null = null;

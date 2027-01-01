@@ -8,14 +8,11 @@ import {
   SendSignView,
   SettingsView,
   UnlockScreen,
-  createDefaultPlatformServices,
   useFocusTransition,
   type ConnectedSiteRecord,
   type PlatformAdapter,
   type PlatformApiClient,
   type PlatformCryptoWorker,
-  type PlatformImageProps,
-  type PlatformLinkProps,
   type ScopedTokenSummary,
 } from "../../index";
 import { useFocusTransition as useFocusTransitionFromPrimitives } from "../../primitives";
@@ -23,12 +20,14 @@ import {
   FakeElement,
   FakeEvent,
   findElement,
+  findParentForm,
+  setCheckboxChecked,
   setInputValue,
   setupFakeDom,
   type FakeDomEnv,
   type FakeNode,
 } from "../../testing/dom-shim";
-import { makeAccountInfo } from "../../testing/platform-adapter";
+import { createMockPlatformAdapter, makeAccountInfo } from "../../testing/platform-adapter";
 import {
   WalletTestProvider,
   createWalletTestSlices,
@@ -73,82 +72,58 @@ function makeAdapter(overrides?: {
   searchParams?: URLSearchParams;
   replace?: (href: string) => void;
 }): PlatformAdapter {
-  const services = createDefaultPlatformServices({
-    api: {
-      listDapps: vi.fn(async () => []),
-      listTokens: vi.fn(async () => []),
-      revokeToken: vi.fn(async (tokenId: string) => ({
-        token_id: tokenId,
-        revoked: true,
-        cancelled_approvals: 0,
-      })),
-      getPairingSession: vi.fn(),
-      approvePairing: vi.fn(),
-      rejectPairing: vi.fn(),
-      ...(overrides?.api ?? {}),
-    } as unknown as PlatformApiClient,
-    formatActionableError: (err) => (err instanceof Error ? err.message : String(err)),
-    isApiError: (err): err is { message: string; status: number; code?: string } => {
-      void err;
-      return false;
-    },
-    cryptoWorker: {
-      generateMnemonic: vi.fn(async () => VALID_24_WORDS),
-      validateMnemonic: vi.fn(async () => true),
-      previewIdentity: vi.fn(async () => ({
-        c_address: WALLET_C,
-        public_key_hex: "aa".repeat(32),
-        public_key_sha256_hex: "bb".repeat(32),
-      })),
-      exportMnemonic: vi.fn(async () => VALID_24_WORDS),
-      rekeyVault: vi.fn(async () => ({
-        status: "unlocked" as const,
-        identity: {
-          c_address: WALLET_C,
-          public_key_hex: "dd".repeat(32),
-          public_key_sha256_hex: "ee".repeat(32),
-        },
-      })),
-      signAdminProof: vi.fn(async () => ({
-        signatureHex: "cc".repeat(32),
-        timestamp: 1700000000,
-      })),
-      ...(overrides?.cryptoWorker ?? {}),
-    } as unknown as PlatformCryptoWorker,
-    runtime: {
-      getStellarRpcUrl: () => "https://soroban-testnet.stellar.org",
-      getTurqApiBaseUrl: () => "https://api.turqwallet.xyz",
-      getWebAppUrl: () => "https://app.turqwallet.xyz",
-    },
-  });
-
-  const Link = ({ href, children, ...rest }: PlatformLinkProps) =>
-    React.createElement("a", { href, ...rest }, children);
-  const Image = ({ src, alt, preload, ...rest }: PlatformImageProps) => {
-    void preload;
-    return React.createElement("img", { src, alt, ...rest });
-  };
-
-  return {
-    surface: { surface: "web", isCompact: false },
+  return createMockPlatformAdapter({
     navigation: {
-      pathname: "/",
       searchParams: overrides?.searchParams ?? new URLSearchParams(),
-      fullPath: "/",
-      params: {},
       push: vi.fn(),
       replace: overrides?.replace ?? vi.fn(),
-      Link,
-      approvalHref: (id: string) => `/approve/${id}`,
-      pairingHref: (id: string) => `/pair/${id}`,
-    },
-    assets: {
-      Image,
-      resolveAssetUrl: (path: string) => path,
     },
     extension: overrides?.extension,
-    services,
-  };
+    services: {
+      api: {
+        listDapps: vi.fn(async () => []),
+        listTokens: vi.fn(async () => []),
+        revokeToken: vi.fn(async (tokenId: string) => ({
+          token_id: tokenId,
+          revoked: true,
+          cancelled_approvals: 0,
+        })),
+        getPairingSession: vi.fn(),
+        approvePairing: vi.fn(),
+        rejectPairing: vi.fn(),
+        ...(overrides?.api ?? {}),
+      },
+      cryptoWorker: {
+        generateMnemonic: vi.fn(async () => VALID_24_WORDS),
+        validateMnemonic: vi.fn(async () => true),
+        previewIdentity: vi.fn(async () => ({
+          c_address: WALLET_C,
+          public_key_hex: "aa".repeat(32),
+          public_key_sha256_hex: "bb".repeat(32),
+          deploy_salt_hex: "00".repeat(32),
+        })),
+        exportMnemonic: vi.fn(async () => VALID_24_WORDS),
+        rekeyVault: vi.fn(async () => ({
+          status: "unlocked" as const,
+          identity: {
+            c_address: WALLET_C,
+            public_key_hex: "dd".repeat(32),
+            public_key_sha256_hex: "ee".repeat(32),
+            deploy_salt_hex: "00".repeat(32),
+          },
+          autoLockMinutes: 15,
+          wasmVersion: "0.1.0",
+        })),
+        signAdminProof: vi.fn(async () => ({
+          address: WALLET_C,
+          nonce: "nonce",
+          signatureHex: "cc".repeat(32),
+          timestamp: 1700000000,
+        })),
+        ...(overrides?.cryptoWorker ?? {}),
+      },
+    },
+  });
 }
 
 const DEFAULT_WALLET_OVERRIDES: WalletTestSlices = {
@@ -164,24 +139,6 @@ const DEFAULT_WALLET_OVERRIDES: WalletTestSlices = {
     ],
   }),
 };
-
-function setCheckboxChecked(input: FakeElement, checked: boolean) {
-  input.checked = checked;
-  const reactPropsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
-  expect(reactPropsKey).toBeTruthy();
-  const onChange = (
-    input as unknown as Record<string, { onChange?: (e: { target: { checked: boolean } }) => void }>
-  )[reactPropsKey!]?.onChange;
-  onChange?.({ target: { checked } });
-}
-
-function findParentForm(el: FakeNode | null): FakeElement | null {
-  let cur = el;
-  while (cur && !(cur instanceof FakeElement && cur.tagName === "FORM")) {
-    cur = cur.parentNode;
-  }
-  return cur instanceof FakeElement ? cur : null;
-}
 
 describe("useFocusTransition", () => {
   let root: Root | null = null;

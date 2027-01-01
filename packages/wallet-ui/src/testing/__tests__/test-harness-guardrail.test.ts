@@ -3,7 +3,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../../..");
-const COMPONENT_TESTS_DIR = path.join(REPO_ROOT, "packages/wallet-ui/src/components/__tests__");
+const WALLET_UI_SRC_DIR = path.join(REPO_ROOT, "packages/wallet-ui/src");
+const WALLET_UI_TESTING_DIR = path.join(WALLET_UI_SRC_DIR, "testing");
 const TEST_FILE_PATTERN = /\.(?:test|spec)\.(?:ts|tsx|mts)$/;
 
 /**
@@ -14,8 +15,15 @@ const ALLOWED_DEFAULT_SERVICES_TESTS = new Set([
   "packages/wallet-ui/src/components/__tests__/dapp-approval-review.test.tsx",
 ]);
 
-const LOCAL_INPUT_HELPER_PATTERN =
-  /^\s*(?:export\s+)?(?:function\s+(?:setInputValue|setCheckboxChecked|toggleCheckbox)\b|(?:const|let)\s+(?:setInputValue|setCheckboxChecked|toggleCheckbox)\s*=)/m;
+const SHARED_DOM_HELPER_NAMES =
+  "setInputValue|setCheckboxChecked|toggleCheckbox|blurInput|findParentForm|findByTestId|getReactProps|createDeferred";
+
+const LOCAL_DOM_HELPER_PATTERN = new RegExp(
+  `^\\s*(?:export\\s+)?(?:function\\s+(?:${SHARED_DOM_HELPER_NAMES})\\b|(?:const|let)\\s+(?:${SHARED_DOM_HELPER_NAMES})\\s*=)`,
+  "m",
+);
+
+const RAW_REACT_PROPS_PATTERN = /__reactProps\$/;
 
 const LOCAL_WALLET_BUILDER_PATTERN =
   /^\s*(?:export\s+)?(?:function\s+(?:makeWallet|makeWalletContext)\b|(?:const|let)\s+(?:makeWallet|makeWalletContext)\s*=)/m;
@@ -25,20 +33,28 @@ const MANUAL_PLATFORM_SERVICES_PATTERN = /\bcreateDefaultPlatformServices\s*\(/;
 const MANUAL_PLATFORM_ADAPTER_LITERAL_PATTERN =
   /\b(?:const|let)\s+\w+\s*:\s*PlatformAdapter\s*=\s*\{/;
 
-function collectComponentTestFiles(dir: string, out: string[]): void {
+function collectWalletUiTestFiles(dir: string, out: string[]): void {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      collectComponentTestFiles(path.join(dir, entry.name), out);
+      if (fullPath === WALLET_UI_TESTING_DIR) {
+        continue;
+      }
+      collectWalletUiTestFiles(fullPath, out);
       continue;
     }
     if (entry.isFile() && TEST_FILE_PATTERN.test(entry.name)) {
-      out.push(path.join(dir, entry.name));
+      out.push(fullPath);
     }
   }
 }
 
-function hasLocalInputHelperDefinition(source: string): boolean {
-  return LOCAL_INPUT_HELPER_PATTERN.test(source);
+function hasLocalDomHelperDefinition(source: string): boolean {
+  return LOCAL_DOM_HELPER_PATTERN.test(source);
+}
+
+function hasRawReactPropsLookup(source: string): boolean {
+  return RAW_REACT_PROPS_PATTERN.test(source);
 }
 
 function hasLocalWalletBuilderDefinition(source: string): boolean {
@@ -52,22 +68,46 @@ function hasManualPlatformAdapterConstruction(source: string): boolean {
   );
 }
 
-describe("component test harness consolidation guardrail", () => {
-  it("detects synthetic local input/checkbox helpers, wallet builders, and manual PlatformAdapter definitions", () => {
-    expect(hasLocalInputHelperDefinition(`function ${"setInputValue"}(el: FakeElement) {}`)).toBe(
+describe("wallet-ui test harness consolidation guardrail", () => {
+  it("detects synthetic local dom-shim helpers, raw __reactProps$ lookups, wallet builders, and manual PlatformAdapter definitions", () => {
+    expect(hasLocalDomHelperDefinition(`function ${"setInputValue"}(el: FakeElement) {}`)).toBe(
       true,
     );
     expect(
-      hasLocalInputHelperDefinition(`const ${"setCheckboxChecked"} = (el: FakeElement) => {};`),
+      hasLocalDomHelperDefinition(`const ${"setCheckboxChecked"} = (el: FakeElement) => {};`),
     ).toBe(true);
-    expect(hasLocalInputHelperDefinition(`function ${"toggleCheckbox"}(el: FakeElement) {}`)).toBe(
+    expect(hasLocalDomHelperDefinition(`function ${"toggleCheckbox"}(el: FakeElement) {}`)).toBe(
+      true,
+    );
+    expect(hasLocalDomHelperDefinition(`const ${"blurInput"} = (el: FakeElement) => {};`)).toBe(
       true,
     );
     expect(
-      hasLocalInputHelperDefinition(
-        'import { setInputValue, setCheckboxChecked, toggleCheckbox } from "../../testing/dom-shim";',
+      hasLocalDomHelperDefinition(
+        `function ${"findParentForm"}(el: FakeNode | null): FakeElement | null { return null; }`,
+      ),
+    ).toBe(true);
+    expect(
+      hasLocalDomHelperDefinition(
+        `function ${"findByTestId"}(root: FakeNode, id: string) { return null; }`,
+      ),
+    ).toBe(true);
+    expect(hasLocalDomHelperDefinition(`function ${"getReactProps"}<T>(el: unknown): T {}`)).toBe(
+      true,
+    );
+    expect(hasLocalDomHelperDefinition(`function ${"createDeferred"}<T>() {}`)).toBe(true);
+    expect(
+      hasLocalDomHelperDefinition(
+        'import { blurInput, createDeferred, findByTestId, findParentForm, getReactProps, setInputValue, setCheckboxChecked, toggleCheckbox } from "../../testing/dom-shim";',
       ),
     ).toBe(false);
+
+    expect(
+      hasRawReactPropsLookup(
+        `const key = Object.keys(el).find((k) => k.startsWith("${"__reactProps$"}"));`,
+      ),
+    ).toBe(true);
+    expect(hasRawReactPropsLookup(`const props = getReactProps(el);`)).toBe(false);
 
     expect(hasLocalWalletBuilderDefinition(`function ${"makeWallet"}() { return {}; }`)).toBe(true);
     expect(
@@ -92,11 +132,21 @@ describe("component test harness consolidation guardrail", () => {
     ).toBe(false);
   });
 
-  it("forbids local input helpers, wallet builders, and manual PlatformAdapter construction in wallet-ui component tests", () => {
+  it("forbids local dom-shim helpers, raw __reactProps$ lookups, wallet builders, and manual PlatformAdapter construction across wallet-ui tests", () => {
     const testFiles: string[] = [];
-    collectComponentTestFiles(COMPONENT_TESTS_DIR, testFiles);
+    collectWalletUiTestFiles(WALLET_UI_SRC_DIR, testFiles);
 
-    const inputHelperViolations: string[] = [];
+    const relPaths = testFiles.map((absPath) =>
+      path.relative(REPO_ROOT, absPath).split(path.sep).join("/"),
+    );
+    expect(relPaths.some((p) => p.startsWith("packages/wallet-ui/src/components/__tests__/"))).toBe(
+      true,
+    );
+    expect(relPaths.some((p) => p.startsWith("packages/wallet-ui/src/lib/__tests__/"))).toBe(true);
+    expect(relPaths.some((p) => p.startsWith("packages/wallet-ui/src/testing/"))).toBe(false);
+
+    const domHelperViolations: string[] = [];
+    const reactPropsViolations: string[] = [];
     const walletBuilderViolations: string[] = [];
     const adapterViolations: string[] = [];
 
@@ -104,8 +154,11 @@ describe("component test harness consolidation guardrail", () => {
       const relPath = path.relative(REPO_ROOT, absPath).split(path.sep).join("/");
       const source = readFileSync(absPath, "utf8");
 
-      if (hasLocalInputHelperDefinition(source)) {
-        inputHelperViolations.push(relPath);
+      if (hasLocalDomHelperDefinition(source)) {
+        domHelperViolations.push(relPath);
+      }
+      if (hasRawReactPropsLookup(source)) {
+        reactPropsViolations.push(relPath);
       }
       if (hasLocalWalletBuilderDefinition(source)) {
         walletBuilderViolations.push(relPath);
@@ -119,8 +172,13 @@ describe("component test harness consolidation guardrail", () => {
     }
 
     expect(
-      inputHelperViolations,
-      `Import setInputValue/setCheckboxChecked/toggleCheckbox from ../../testing/dom-shim instead of defining them locally in: ${inputHelperViolations.join(", ")}`,
+      domHelperViolations,
+      `Import setInputValue/setCheckboxChecked/toggleCheckbox/blurInput/findParentForm/findByTestId/getReactProps/createDeferred from ../../testing/dom-shim instead of defining them locally in: ${domHelperViolations.join(", ")}`,
+    ).toEqual([]);
+
+    expect(
+      reactPropsViolations,
+      `Use getReactProps/setInputValue/setCheckboxChecked/blurInput from ../../testing/dom-shim instead of scanning __reactProps$ directly in: ${reactPropsViolations.join(", ")}`,
     ).toEqual([]);
 
     expect(

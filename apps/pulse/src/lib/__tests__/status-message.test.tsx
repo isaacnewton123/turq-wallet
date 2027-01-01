@@ -1,22 +1,13 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StatusMessage } from "@turq/wallet-ui/primitives";
+import { createDeferred, getReactProps } from "@turq/wallet-ui/testing/dom-shim";
 import { getWebWalletUrl } from "../constants";
 import { createPulseDomMount, type PulseMountEnv } from "./pulse-mount-harness";
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 const RELAYER_G = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 const PULSE_CONTRACT = "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB2KM";
-
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 const mockFetchPulseHealth = vi.fn<
   () => Promise<{ pulseContractId: string; relayerAddress: string }>
@@ -60,14 +51,6 @@ vi.mock("../turq-wallet-client", () => ({
 }));
 
 import App from "../../App";
-
-function getReactProps<T>(el: unknown): T {
-  const key = Object.keys(el as Record<string, unknown>).find((k) => k.startsWith("__reactProps$"));
-  if (!key) {
-    throw new Error("Missing __reactProps$ on element");
-  }
-  return (el as Record<string, T>)[key]!;
-}
 
 describe("TurqPulse persistent StatusMessage live regions", () => {
   let env: PulseMountEnv | null = null;

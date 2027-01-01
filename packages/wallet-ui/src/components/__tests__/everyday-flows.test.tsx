@@ -14,6 +14,7 @@ import {
 } from "../../index";
 import {
   FakeElement,
+  blurInput,
   findElement,
   findElements,
   setInputValue,
@@ -666,14 +667,6 @@ describe("Refactored upgrade, settings, and assistant flows", () => {
     const amountInput = findElement(dom.container, (el) => el.id === "migrate-amount-units");
     expect(amountInput).not.toBeNull();
 
-    const blurInput = (input: FakeElement) => {
-      const reactPropsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
-      expect(reactPropsKey).toBeTruthy();
-      const onBlur = (input as unknown as Record<string, { onBlur?: () => void }>)[reactPropsKey!]
-        ?.onBlur;
-      expect(typeof onBlur).toBe("function");
-      onBlur!();
-    };
     act(() => {
       setInputValue(amountInput!, "");
     });

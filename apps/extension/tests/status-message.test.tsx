@@ -13,6 +13,7 @@ import {
   type ApprovalItemResponse,
   type PlatformAdapter,
 } from "@turq/wallet-ui";
+import { getReactProps, setInputValue } from "@turq/wallet-ui/testing/dom-shim";
 import { createFakeDomMount, type FakeDomMountEnv } from "@turq/wallet-ui/testing/mount-harness";
 import { createMockPlatformAdapter as createBaseMockPlatformAdapter } from "@turq/wallet-ui/testing/platform-adapter";
 import {
@@ -461,17 +462,9 @@ describe("StatusMessage", () => {
     const searchInput = env.container.findAll(
       (el) => el.getAttribute("id") === "dapp-search-input",
     )[0]!;
-    const reactPropsKey = Object.keys(searchInput).find((key) => key.startsWith("__reactProps$"));
-    expect(reactPropsKey).toBeTruthy();
-    const onChange = (
-      searchInput as unknown as Record<
-        string,
-        { onChange: (e: { target: { value: string } }) => void }
-      >
-    )[reactPropsKey!]!.onChange;
 
     await act(async () => {
-      onChange({ target: { value: "no-such-dapp" } });
+      setInputValue(searchInput, "no-such-dapp");
     });
     expect(liveNode.textContent).toBe("");
 
@@ -525,17 +518,9 @@ describe("StatusMessage", () => {
     const searchInput = env.container.findAll(
       (el) => el.getAttribute("data-testid") === "send-token-search",
     )[0]!;
-    const reactPropsKey = Object.keys(searchInput).find((key) => key.startsWith("__reactProps$"));
-    expect(reactPropsKey).toBeTruthy();
-    const onChange = (
-      searchInput as unknown as Record<
-        string,
-        { onChange: (e: { target: { value: string } }) => void }
-      >
-    )[reactPropsKey!]!.onChange;
 
     await act(async () => {
-      onChange({ target: { value: "z" } });
+      setInputValue(searchInput, "z");
     });
     await act(async () => {
       vi.advanceTimersByTime(150);
@@ -543,7 +528,7 @@ describe("StatusMessage", () => {
     expect(liveNode.textContent).toBe("");
 
     await act(async () => {
-      onChange({ target: { value: "zzz" } });
+      setInputValue(searchInput, "zzz");
     });
     await act(async () => {
       vi.advanceTimersByTime(200);
@@ -559,7 +544,7 @@ describe("StatusMessage", () => {
     expect(liveNode.textContent).toContain("No tokens matched “zzz”.");
 
     await act(async () => {
-      onChange({ target: { value: "xlm" } });
+      setInputValue(searchInput, "xlm");
     });
     expect(liveNode.className).toBe("sr-only");
     expect(liveNode.textContent).toBe("");
@@ -829,11 +814,7 @@ describe("StatusMessage", () => {
       (el) => el.getAttribute("data-testid") === "dapp-confirm-approve-btn",
     )[0]!;
     expect(approveBtn).toBeTruthy();
-    const reactPropsKey = Object.keys(approveBtn).find((key) => key.startsWith("__reactProps$"));
-    expect(reactPropsKey).toBeTruthy();
-    const onClick = (approveBtn as unknown as Record<string, { onClick: () => void }>)[
-      reactPropsKey!
-    ]!.onClick;
+    const { onClick } = getReactProps<{ onClick: () => void }>(approveBtn);
 
     await act(async () => {
       onClick();

@@ -511,19 +511,45 @@ export function findElement(
   return findElements(root, predicate)[0] ?? null;
 }
 
+export function findByTestId(root: FakeNode, testId: string): FakeElement | null {
+  return findElement(root, (el) => el.getAttribute("data-testid") === testId);
+}
+
+export function findParentForm(el: FakeNode | null): FakeElement | null {
+  let cur = el;
+  while (cur && !(cur instanceof FakeElement && cur.tagName === "FORM")) {
+    cur = cur.parentNode;
+  }
+  return cur instanceof FakeElement ? cur : null;
+}
+
+export function getReactProps<T = Record<string, unknown>>(el: FakeNode | null): T {
+  if (!el) {
+    throw new Error("getReactProps: element is null");
+  }
+  const reactPropsKey = Object.keys(el).find((key) => key.startsWith("__reactProps$"));
+  if (!reactPropsKey) {
+    throw new Error("getReactProps: missing __reactProps$ handler on element");
+  }
+  return (el as unknown as Record<string, T>)[reactPropsKey]!;
+}
+
 export function setInputValue(input: FakeElement | null, nextValue: string): void {
   if (!input) {
     throw new Error("setInputValue: input element is null");
   }
   input.value = nextValue;
-  const reactPropsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
-  if (!reactPropsKey) {
-    throw new Error("setInputValue: missing __reactProps$ handler on input element");
+  const props = getReactProps<{ onChange?: (e: { target: { value: string } }) => void }>(input);
+  props.onChange?.({ target: { value: nextValue } });
+}
+
+export function blurInput(input: FakeElement | null): void {
+  if (!input) {
+    throw new Error("blurInput: input element is null");
   }
-  const onChange = (
-    input as unknown as Record<string, { onChange?: (e: { target: { value: string } }) => void }>
-  )[reactPropsKey]?.onChange;
-  onChange?.({ target: { value: nextValue } });
+  input.blur();
+  const props = getReactProps<{ onBlur?: (e: { target: { value: string } }) => void }>(input);
+  props.onBlur?.({ target: { value: input.value } });
 }
 
 export function setCheckboxChecked(checkbox: FakeElement | null, checked: boolean): void {
@@ -531,17 +557,10 @@ export function setCheckboxChecked(checkbox: FakeElement | null, checked: boolea
     throw new Error("setCheckboxChecked: checkbox element is null");
   }
   checkbox.checked = checked;
-  const reactPropsKey = Object.keys(checkbox).find((key) => key.startsWith("__reactProps$"));
-  if (!reactPropsKey) {
-    throw new Error("setCheckboxChecked: missing __reactProps$ handler on checkbox element");
-  }
-  const onChange = (
-    checkbox as unknown as Record<
-      string,
-      { onChange?: (e: { target: { checked: boolean } }) => void }
-    >
-  )[reactPropsKey]?.onChange;
-  onChange?.({ target: { checked } });
+  const props = getReactProps<{ onChange?: (e: { target: { checked: boolean } }) => void }>(
+    checkbox,
+  );
+  props.onChange?.({ target: { checked } });
 }
 
 export function toggleCheckbox(checkbox: FakeElement | null): void {
@@ -549,6 +568,22 @@ export function toggleCheckbox(checkbox: FakeElement | null): void {
     throw new Error("toggleCheckbox: checkbox element is null");
   }
   setCheckboxChecked(checkbox, !checkbox.checked);
+}
+
+export interface Deferred<T> {
+  promise: Promise<T>;
+  resolve: (value: T | PromiseLike<T>) => void;
+  reject: (reason?: unknown) => void;
+}
+
+export function createDeferred<T>(): Deferred<T> {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
 }
 
 export function serializeFakeNode(node: FakeNode): string {

@@ -1,6 +1,7 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getReactProps } from "@turq/wallet-ui/testing/dom-shim";
 import { createFakeDomMount, type FakeDomMountEnv } from "@turq/wallet-ui/testing/mount-harness";
 import { LiveAnnouncerContext } from "@turq/wallet-ui/context/live-announcer";
 import { TurqConnectView } from "@/components/views/turq-connect-view";
@@ -80,11 +81,7 @@ describe("TurqConnectView persistent StatusMessage", () => {
     )[0]!;
     expect(rejectBtn).toBeTruthy();
 
-    const reactPropsKey = Object.keys(rejectBtn).find((key) => key.startsWith("__reactProps$"));
-    expect(reactPropsKey).toBeTruthy();
-    const onClick = (rejectBtn as unknown as Record<string, { onClick: () => void }>)[
-      reactPropsKey!
-    ]!.onClick;
+    const { onClick } = getReactProps<{ onClick: () => void }>(rejectBtn);
 
     await act(async () => {
       onClick();
@@ -181,11 +178,7 @@ describe("TurqConnectView persistent StatusMessage", () => {
     )[0]!;
     expect(approveBtn).toBeTruthy();
 
-    const reactPropsKey = Object.keys(approveBtn).find((key) => key.startsWith("__reactProps$"));
-    expect(reactPropsKey).toBeTruthy();
-    const onClick = (approveBtn as unknown as Record<string, { onClick: () => void }>)[
-      reactPropsKey!
-    ]!.onClick;
+    const { onClick } = getReactProps<{ onClick: () => void }>(approveBtn);
 
     await act(async () => {
       onClick();

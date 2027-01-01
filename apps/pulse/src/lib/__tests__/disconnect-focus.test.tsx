@@ -1,6 +1,6 @@
 import { StrictMode, act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FakeEvent, findElement } from "@turq/wallet-ui/testing/dom-shim";
+import { FakeEvent, findElement, setInputValue } from "@turq/wallet-ui/testing/dom-shim";
 import { DEFAULT_PULSE_CONTRACT_ID } from "../constants";
 import { createPulseDomMount, type PulseMountEnv } from "./pulse-mount-harness";
 
@@ -253,22 +253,9 @@ describe("TurqPulse disconnect focus transition", () => {
     expect(form).not.toBeNull();
 
     // Trigger an action error by submitting a valid amount when simulation fails.
-    const reactPropsKey = Object.keys(amountInput!).find((key) => key.startsWith("__reactProps$"));
-    expect(reactPropsKey).toBeTruthy();
-    const triggerAmountChange = (value: string) => {
-      const onChange = (
-        amountInput as unknown as Record<
-          string,
-          { onChange?: (e: { target: { value: string } }) => void }
-        >
-      )[reactPropsKey!]?.onChange;
-      amountInput!.value = value;
-      onChange?.({ target: { value } });
-    };
-
     mockBuildSimulatedCallXdr.mockRejectedValueOnce(new Error("Simulation rejected"));
     await act(async () => {
-      triggerAmountChange("1");
+      setInputValue(amountInput, "1");
     });
     await act(async () => {
       form?.dispatchEvent(new FakeEvent("submit"));
@@ -328,7 +315,7 @@ describe("TurqPulse disconnect focus transition", () => {
 
     // Simulate input onChange while focus is on another control -> unarmed clear must not steal focus.
     await act(async () => {
-      triggerAmountChange("10");
+      setInputValue(amountInput, "10");
     });
 
     expect(

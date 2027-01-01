@@ -24,7 +24,7 @@ import {
   type PlatformStellarXdr,
 } from "../../index";
 import { StatusMessage as PrimitiveStatusMessage } from "../../primitives";
-import { setupFakeDom, type FakeElement } from "../../testing/dom-shim";
+import { createDeferred, setupFakeDom, type FakeElement } from "../../testing/dom-shim";
 import { createMockPlatformAdapter, makeAccountInfo } from "../../testing/platform-adapter";
 import {
   TEST_RELAYER_G,
@@ -33,16 +33,6 @@ import {
   makeSorobanTxXdr,
 } from "../../testing/soroban-fixtures";
 import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
-
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 function createTestAdapter(overrides?: {
   searchParams?: URLSearchParams;

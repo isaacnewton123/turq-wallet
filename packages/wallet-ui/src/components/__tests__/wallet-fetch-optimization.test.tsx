@@ -31,7 +31,7 @@ import {
   type WalletDataContextValue,
   type WalletSurface,
 } from "../../index";
-import { FakeEvent } from "../../testing/dom-shim";
+import { FakeEvent, createDeferred } from "../../testing/dom-shim";
 import { createFakeDomMount, type FakeDomMountEnv } from "../../testing/mount-harness";
 import {
   MOCK_C_ADDRESS,
@@ -49,16 +49,6 @@ const TEST_C_OLD = MOCK_C_ADDRESS;
 const TEST_C_NEW = "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ7Q7";
 const TEST_FACTORY = MOCK_FACTORY_ID;
 const TEST_PK_HEX = MOCK_PUBLIC_KEY_HEX;
-
-function createDeferred<T>() {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 function makeIdentity(cAddress: string, factoryId = TEST_FACTORY): PublicWalletIdentity {
   return makeBaseIdentity(cAddress, { factory_contract_id: factoryId });

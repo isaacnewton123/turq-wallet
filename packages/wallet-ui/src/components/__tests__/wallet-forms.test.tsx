@@ -37,8 +37,10 @@ import { NON_PROSE_INPUT_PROPS as PRIMITIVES_NON_PROSE_INPUT_PROPS } from "../..
 import {
   FakeElement,
   FakeEvent,
+  blurInput,
   findElement,
   findElements,
+  findParentForm,
   setCheckboxChecked,
   setInputValue,
   type FakeNode,
@@ -863,22 +865,6 @@ describe("Wallet form hardening", () => {
       win.dispatchEvent = prevDispatch;
     }
   });
-
-  const blurInput = (input: FakeElement) => {
-    const reactPropsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
-    expect(reactPropsKey).toBeTruthy();
-    const onBlur = (
-      input as unknown as Record<string, { onBlur?: (e: { target: { value: string } }) => void }>
-    )[reactPropsKey!]?.onBlur;
-    onBlur?.({ target: { value: input.value } });
-  };
-  const findParentForm = (el: FakeNode | null): FakeElement | null => {
-    let cur = el;
-    while (cur && !(cur instanceof FakeElement && cur.tagName === "FORM")) {
-      cur = cur.parentNode;
-    }
-    return cur instanceof FakeElement ? cur : null;
-  };
 
   it("SettingsView renders a visible label and inline errors with focus routing for recovery-phrase reveal", async () => {
     const exportMnemonic = vi.fn(async () => {
