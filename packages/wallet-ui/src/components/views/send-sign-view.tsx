@@ -1,15 +1,22 @@
 "use client";
 
+import { friendlyKnownContractLabel } from "@turq/wallet-core/stroops-format";
 import { AlertOctagon, ChevronRight, Droplets, Plus, Search, Send, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
-import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
+import {
+  INITIAL_RESOURCE_STATUS,
+  useWalletActions,
+  useWalletAuth,
+  useWalletData,
+} from "../../context/wallet-context";
 import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import { useFocusTransition } from "../../lib/use-focus-transition";
 import type { BalanceEntry, RiskFlag } from "../../types";
 import { CompactIconButton } from "../compact-target";
 import { fluidButtonClassName } from "../fluid-button";
 import { FormField, focusFirstInvalidField, useFormErrors, type FieldErrors } from "../form-field";
+import { StatusBanner } from "../status-banner";
 import { StatusMessage } from "../status-message";
 import { TechDetails } from "../tech-details";
 
@@ -26,8 +33,14 @@ export function SendSignView() {
   const navigation = usePlatformNavigation();
   const { services } = usePlatformServices();
   const { identity } = useWalletAuth();
-  const { accountInfo, approvals, activity } = useWalletData();
-  const { requestTxApproval, fundFromFaucet, openFreezeModal, announceNotice } = useWalletActions();
+  const {
+    accountInfo,
+    approvals,
+    activity,
+    accountStatus = INITIAL_RESOURCE_STATUS,
+  } = useWalletData();
+  const { requestTxApproval, fundFromFaucet, openFreezeModal, refreshWalletState, announceNotice } =
+    useWalletActions();
 
   const initialAsset = navigation.searchParams.get("asset")?.trim() ?? "";
   const [selectedChoice, setSelectedChoice] = useState<string | null>(null);
@@ -39,6 +52,7 @@ export function SendSignView() {
   const [amountDirty, setAmountDirty] = useState(false);
   const [memoNote, setMemoNote] = useState("");
   const [faucetBusy, setFaucetBusy] = useState(false);
+  const [refreshBusy, setRefreshBusy] = useState(false);
 
   const { errors, setError, setErrors, clearError, clearAllErrors } = useFormErrors<
     "customSac" | "recipient" | "amount"
@@ -50,16 +64,17 @@ export function SendSignView() {
   const unpauseBtnRef = useRef<HTMLButtonElement>(null);
 
   const isFrozen = accountInfo?.is_frozen ?? false;
-  const accountBalances = accountInfo?.balances;
   const tokenOptions = useMemo<BalanceEntry[]>(
-    () => services.stroops.orderedWalletBalances(accountBalances ?? []),
-    [accountBalances, services.stroops],
+    () => (accountInfo ? services.stroops.orderedWalletBalances(accountInfo.balances ?? []) : []),
+    [accountInfo, services.stroops],
   );
 
   const activeChoice = useMemo<string | null>(() => {
     if (selectedChoice !== null) return selectedChoice;
     if (!didClearInitialAsset && initialAsset && services.stroops.isValidCAddress(initialAsset)) {
-      const known = tokenOptions.some((t) => t.sac_address === initialAsset);
+      const known =
+        tokenOptions.some((t) => t.sac_address === initialAsset) ||
+        friendlyKnownContractLabel(initialAsset) !== null;
       return known ? initialAsset : "custom";
     }
     return null;
@@ -86,7 +101,9 @@ export function SendSignView() {
     [selectedSac, tokenOptions],
   );
   const selectedBalance = selectedBalanceEntry?.amount_stroops ?? "0";
-  const isKnownToken = selectedBalanceEntry !== null;
+  const isKnownToken =
+    selectedBalanceEntry !== null || (activeChoice !== null && activeChoice !== "custom");
+  const hasLoadedKnownBalance = accountInfo !== null && selectedBalanceEntry !== null;
   const isNativeXlm = selectedSac === services.stroops.NATIVE_XLM_SAC_TESTNET;
 
   const selectedMeta =
@@ -144,7 +161,22 @@ export function SendSignView() {
   if (!identity) return null;
 
   const availableStroops = BigInt(selectedBalance || "0");
-  const hasZeroKnownBalance = isKnownToken && availableStroops <= 0n;
+  const hasZeroKnownBalance = hasLoadedKnownBalance && isKnownToken && availableStroops <= 0n;
+  const showSearchNoMatch =
+    Boolean(accountInfo) &&
+    Boolean(trimmedSearch) &&
+    filteredTokens.length === 0 &&
+    !searchMatchesCustomCAddress;
+
+  const handleRefresh = async () => {
+    if (refreshBusy) return;
+    setRefreshBusy(true);
+    try {
+      await refreshWalletState();
+    } finally {
+      setRefreshBusy(false);
+    }
+  };
 
   const handleFundFromFaucet = async () => {
     if (faucetBusy) return;
@@ -183,7 +215,7 @@ export function SendSignView() {
   };
 
   const handlePresetPercent = (pct: number) => {
-    if (availableStroops <= 0n) return;
+    if (!hasLoadedKnownBalance || availableStroops <= 0n) return;
     clearError("amount");
     const part = (availableStroops * BigInt(pct)) / 100n;
     if (part <= 0n) {
@@ -194,7 +226,7 @@ export function SendSignView() {
   };
 
   const validateAmountField = (rawAmount: string): { stroops: bigint | null; error?: string } => {
-    if (isKnownToken && availableStroops <= 0n) {
+    if (hasZeroKnownBalance) {
       return {
         stroops: null,
         error: isNativeXlm
@@ -204,7 +236,7 @@ export function SendSignView() {
     }
     try {
       const parsed = services.stroops.parseUserAmountToStroops(rawAmount);
-      if (isKnownToken && parsed > availableStroops) {
+      if (hasLoadedKnownBalance && parsed > availableStroops) {
         return {
           stroops: null,
           error: `Amount exceeds your available balance of ${services.stroops.formatFriendlyAmount(availableStroops)} ${selectedMeta.symbol}.`,
@@ -370,6 +402,29 @@ export function SendSignView() {
             )}
           </search>
 
+          {accountStatus.error && (
+            <StatusBanner
+              tone="alert"
+              live={false}
+              data-testid="send-account-error"
+              className="flex flex-col gap-2.5 rounded-2xl border border-danger/35 bg-well p-3.5 text-xs text-danger @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between @sm/wallet:p-4"
+            >
+              <p className="min-w-0 leading-relaxed">{accountStatus.error}</p>
+              <button
+                type="button"
+                data-testid="send-account-retry-btn"
+                onClick={() => void handleRefresh()}
+                disabled={refreshBusy}
+                className={fluidButtonClassName(
+                  "md-to-lg-wallet",
+                  "shrink-0 rounded-full bg-surface px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50",
+                )}
+              >
+                Retry
+              </button>
+            </StatusBanner>
+          )}
+
           {filteredTokens.length > 0 ? (
             <ul role="list" className="m-0 list-none divide-y divide-hairline p-0">
               {filteredTokens.map((entry, idx) => {
@@ -427,17 +482,24 @@ export function SendSignView() {
 
           <StatusMessage
             debounceMs={300}
-            messageKey={
-              filteredTokens.length === 0 && !searchMatchesCustomCAddress ? trimmedSearch : null
-            }
+            messageKey={showSearchNoMatch ? trimmedSearch : null}
             className="rounded-2xl bg-well p-4 text-center text-xs text-muted @sm/wallet:p-5"
           >
-            {filteredTokens.length === 0 && !searchMatchesCustomCAddress ? (
+            {showSearchNoMatch ? (
               <>
                 No tokens matched &ldquo;{trimmedSearch}&rdquo;. Try another name or symbol, or
                 paste a token address.
               </>
             ) : null}
+          </StatusMessage>
+
+          <StatusMessage
+            data-testid={
+              !accountInfo && accountStatus.loading ? "send-balances-loading" : undefined
+            }
+            className="rounded-2xl bg-well p-4 text-center text-xs text-muted @sm/wallet:p-5"
+          >
+            {!accountInfo && accountStatus.loading ? "Loading balances…" : null}
           </StatusMessage>
 
           <div className="border-t border-hairline pt-2.5 @sm/wallet:pt-3">
@@ -491,11 +553,38 @@ export function SendSignView() {
             </button>
           </div>
 
+          {accountStatus.error && (
+            <StatusBanner
+              tone="alert"
+              live={false}
+              data-testid="send-account-error"
+              className="mb-4 flex flex-col gap-2.5 rounded-2xl border border-danger/35 bg-well p-3.5 text-xs text-danger @sm/wallet:mb-5 @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between @sm/wallet:p-4"
+            >
+              <p className="min-w-0 leading-relaxed">{accountStatus.error}</p>
+              <button
+                type="button"
+                data-testid="send-account-retry-btn"
+                onClick={() => void handleRefresh()}
+                disabled={refreshBusy}
+                className={fluidButtonClassName(
+                  "md-to-lg-wallet",
+                  "shrink-0 rounded-full bg-surface px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50",
+                )}
+              >
+                Retry
+              </button>
+            </StatusBanner>
+          )}
+
           <StatusMessage
             politeness="polite"
             data-testid={hasZeroKnownBalance ? "send-zero-balance-guard" : undefined}
             restoreFocusTo={() => (recipient.trim() ? amountRef.current : recipientRef.current)}
-            className="mb-4 flex min-w-0 flex-col gap-2.5 rounded-2xl border border-caution/35 bg-well p-3.5 text-xs @sm/wallet:mb-5 @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between @sm/wallet:gap-3 @sm/wallet:p-4"
+            className={
+              hasZeroKnownBalance
+                ? "mb-4 flex min-w-0 flex-col gap-2.5 rounded-2xl border border-caution/35 bg-well p-3.5 text-xs @sm/wallet:mb-5 @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between @sm/wallet:gap-3 @sm/wallet:p-4"
+                : "mb-4 rounded-2xl bg-well p-3.5 text-center text-xs text-muted @sm/wallet:mb-5 @sm/wallet:p-4"
+            }
           >
             {hasZeroKnownBalance ? (
               <>
@@ -527,6 +616,8 @@ export function SendSignView() {
                   </button>
                 )}
               </>
+            ) : !accountInfo && isKnownToken && accountStatus.loading ? (
+              "Loading balance…"
             ) : null}
           </StatusMessage>
 
@@ -624,10 +715,14 @@ export function SendSignView() {
               label={`Amount (${selectedMeta.symbol})`}
               labelClassName="text-xs font-medium text-ink"
               labelTrailing={
-                isKnownToken ? (
+                hasLoadedKnownBalance ? (
                   <span className="text-caption font-medium tabular-nums text-muted @sm/wallet:text-xs">
                     Available: {services.stroops.formatFriendlyAmount(selectedBalance)}{" "}
                     {selectedMeta.symbol}
+                  </span>
+                ) : isKnownToken ? (
+                  <span className="text-caption font-medium text-muted @sm/wallet:text-xs">
+                    {accountStatus.loading ? "Loading balance…" : "Balance unavailable"}
                   </span>
                 ) : (
                   <span className="text-caption font-medium text-muted @sm/wallet:text-xs">
@@ -677,7 +772,7 @@ export function SendSignView() {
                           key={preset.pct}
                           type="button"
                           data-testid={`amount-preset-${preset.pct}`}
-                          disabled={availableStroops <= 0n}
+                          disabled={!hasLoadedKnownBalance || availableStroops <= 0n}
                           onClick={() => handlePresetPercent(preset.pct)}
                           className="rounded-full bg-well px-3 py-1 text-caption font-semibold text-ink transition-colors duration-150 hover:bg-secondary-container hover:text-on-secondary-container disabled:opacity-40"
                         >

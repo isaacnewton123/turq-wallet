@@ -622,6 +622,247 @@ describe("SendSignView streamlined UX and guards", () => {
     expect(zeroPresets).toHaveLength(4);
     expect(zeroPresets.every((btn) => btn.disabled === true)).toBe(true);
   });
+
+  it("renders Loading balances… with zero synthetic token rows and suppresses search-miss banners while accountInfo is null", async () => {
+    vi.useFakeTimers();
+    try {
+      const container = mount(
+        <PlatformAdapterProvider adapter={createMockPlatformAdapter()}>
+          <WalletTestProvider
+            value={createWalletTestSlices({
+              accountInfo: null,
+              accountStatus: { loading: true, error: null, lastUpdatedAt: null },
+            })}
+          >
+            <SendSignView />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+
+      expect(container.textContent).toContain("Loading balances…");
+      expect(
+        findElements(container, (el) =>
+          (el.getAttribute("data-testid") ?? "").startsWith("select-token-C"),
+        ),
+      ).toHaveLength(0);
+      expect(container.textContent).not.toContain("Stellar Lumens");
+      expect(container.textContent).not.toContain("USD Coin");
+      expect(container.textContent).not.toContain("No tokens matched");
+
+      const searchInput = findElement(
+        container,
+        (el) => el.getAttribute("data-testid") === "send-token-search",
+      );
+      act(() => {
+        setInputValue(searchInput, "zzz");
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(400);
+      });
+      expect(container.textContent).not.toContain("No tokens matched");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("renders an alert banner with a guarded Retry button on Step 1 when accountStatus.error is set", async () => {
+    let resolveRefresh!: () => void;
+    const refreshWalletState = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveRefresh = resolve;
+        }),
+    );
+
+    const container = mount(
+      <PlatformAdapterProvider adapter={createMockPlatformAdapter()}>
+        <WalletTestProvider
+          value={createWalletTestSlices({
+            accountInfo: null,
+            accountStatus: {
+              loading: false,
+              error: "Unable to load balances right now.",
+              lastUpdatedAt: null,
+            },
+            refreshWalletState,
+          })}
+        >
+          <SendSignView />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+
+    expect(
+      findElements(container, (el) =>
+        (el.getAttribute("data-testid") ?? "").startsWith("select-token-C"),
+      ),
+    ).toHaveLength(0);
+
+    const errorBanner = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "send-account-error",
+    );
+    expect(errorBanner).not.toBeNull();
+    expect(errorBanner?.textContent).toContain("Unable to load balances right now.");
+
+    const retryBtn = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "send-account-retry-btn",
+    );
+    expect(retryBtn).not.toBeNull();
+    expect(retryBtn?.textContent).toContain("Retry");
+    expect(retryBtn?.disabled).toBe(false);
+
+    await act(async () => {
+      retryBtn?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+    });
+    expect(refreshWalletState).toHaveBeenCalledTimes(1);
+    expect(retryBtn?.disabled).toBe(true);
+
+    // Rapid duplicate click while busy is ignored
+    await act(async () => {
+      retryBtn?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+    });
+    expect(refreshWalletState).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveRefresh();
+      await Promise.resolve();
+    });
+    expect(retryBtn?.disabled).toBe(false);
+  });
+
+  it("preserves deep-linked known tokens without false zero-balance guards while accountInfo is null, then enforces guards once loaded", async () => {
+    const refreshWalletState = vi.fn(async () => {});
+    const requestTxApproval = vi.fn(async () => null);
+    const adapter = createMockPlatformAdapter({
+      navigation: {
+        searchParams: new URLSearchParams(`asset=${stroops.NATIVE_XLM_SAC_TESTNET}`),
+      },
+      services: { loadStellarXdr: MOCK_XDR_LOADER },
+    });
+
+    const renderDeepLink = (
+      accountInfo: ReturnType<typeof makeAccountInfo> | null,
+      accountStatus: { loading: boolean; error: string | null; lastUpdatedAt: number | null },
+    ) => (
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider
+          value={createWalletTestSlices({
+            accountInfo,
+            accountStatus,
+            refreshWalletState,
+            requestTxApproval,
+          })}
+        >
+          <SendSignView />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>
+    );
+
+    // 1. Loading state with accountInfo: null
+    const container = mount(
+      renderDeepLink(null, { loading: true, error: null, lastUpdatedAt: null }),
+    );
+
+    expect(findElement(container, (el) => el.id === "custom-sac-input")).toBeNull();
+    expect(container.textContent).toContain("Stellar Lumens (XLM)");
+    expect(container.textContent).toContain("Loading balance…");
+    expect(container.textContent).not.toContain("Available: 0");
+    expect(container.textContent).not.toContain("Your XLM balance is 0");
+    expect(
+      findElement(container, (el) => el.getAttribute("data-testid") === "send-zero-balance-guard"),
+    ).toBeNull();
+
+    const loadingPresets = findElements(container, (el) =>
+      (el.getAttribute("data-testid") ?? "").startsWith("amount-preset-"),
+    );
+    expect(loadingPresets).toHaveLength(4);
+    expect(loadingPresets.every((btn) => btn.disabled === true)).toBe(true);
+
+    // 2. Error state with accountInfo: null shows Retry banner and does not block form with fake 0 balance
+    await act(async () => {
+      dom.root.render(
+        renderDeepLink(null, {
+          loading: false,
+          error: "Account fetch timed out.",
+          lastUpdatedAt: null,
+        }),
+      );
+    });
+
+    expect(findElement(container, (el) => el.id === "custom-sac-input")).toBeNull();
+    expect(container.textContent).toContain("Balance unavailable");
+    expect(
+      findElement(container, (el) => el.getAttribute("data-testid") === "send-zero-balance-guard"),
+    ).toBeNull();
+    const step2Error = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "send-account-error",
+    );
+    expect(step2Error?.textContent).toContain("Account fetch timed out.");
+
+    const retryBtn = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "send-account-retry-btn",
+    );
+    await act(async () => {
+      retryBtn?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+    });
+    expect(refreshWalletState).toHaveBeenCalledTimes(1);
+
+    const recipientInput = findElement(container, (el) => el.id === "transfer-recipient");
+    const amountInput = findElement(container, (el) => el.id === "transfer-amount");
+    const form = findElement(container, (el) => el.tagName === "FORM");
+    act(() => {
+      setInputValue(recipientInput, RECIPIENT_G);
+      setInputValue(amountInput, "5");
+    });
+    await act(async () => {
+      form?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(requestTxApproval).toHaveBeenCalledTimes(1);
+    expect(container.textContent).not.toContain("Your XLM balance is 0");
+
+    // 3. Once accountInfo loads with confirmed 0 balance, zero-balance guard and validation activate
+    await act(async () => {
+      dom.root.render(
+        renderDeepLink(
+          makeAccountInfo({
+            c_address: WALLET_C,
+            balances: [
+              {
+                asset: "XLM",
+                sac_address: stroops.NATIVE_XLM_SAC_TESTNET,
+                amount_stroops: "0",
+                display: "0.0000000",
+              },
+            ],
+          }),
+          { loading: false, error: null, lastUpdatedAt: 1_700_000_000_000 },
+        ),
+      );
+    });
+
+    expect(
+      findElement(container, (el) => el.getAttribute("data-testid") === "send-zero-balance-guard"),
+    ).not.toBeNull();
+    expect(
+      findElement(container, (el) => el.getAttribute("data-testid") === "send-faucet-btn"),
+    ).not.toBeNull();
+
+    await act(async () => {
+      form?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+    expect(requestTxApproval).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain("Your XLM balance is 0");
+  });
 });
 
 describe("TokenDetailSheet progressive disclosure and activity parity", () => {
@@ -815,7 +1056,11 @@ describe("TokenDetailSheet progressive disclosure and activity parity", () => {
         dialog!,
         (el) => el.getAttribute("data-testid") === "token-detail-copy-contract",
       );
-      const liveStatus = findElement(dialog!, (el) => el.getAttribute("role") === "status");
+      const techDetails = findElement(
+        dialog!,
+        (el) => el.getAttribute("data-testid") === "token-detail-tech-details",
+      );
+      const liveStatus = findElement(techDetails!, (el) => el.getAttribute("role") === "status");
 
       expect(receiptLink).not.toBeNull();
       expect(receiptLink!.className).toContain("touch-target-24");
@@ -869,6 +1114,176 @@ describe("TokenDetailSheet progressive disclosure and activity parity", () => {
       vi.clearAllTimers();
       vi.useRealTimers();
       vi.unstubAllGlobals();
+    }
+  });
+
+  it("distinguishes loading, error with guarded Retry, preserved rows on refresh error, and true empty activity states", async () => {
+    const token: BalanceEntry = {
+      asset: "XLM",
+      sac_address: stroops.NATIVE_XLM_SAC_TESTNET,
+      amount_stroops: "50000000",
+      display: "5.0000000",
+    };
+
+    // 1. Loading state with empty activity
+    const loadingHtml = renderToStaticMarkup(
+      <PlatformAdapterProvider adapter={createMockPlatformAdapter()}>
+        <WalletTestProvider
+          value={createWalletTestSlices({
+            accountInfo: makeAccountInfo({ c_address: WALLET_C, balances: DEFAULT_BALANCES }),
+            activity: [],
+            activityStatus: { loading: true, error: null, lastUpdatedAt: null },
+          })}
+        >
+          <TokenDetailSheet token={token} onClose={vi.fn()} />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+
+    expect(loadingHtml).toContain("Loading activity…");
+    expect(loadingHtml).not.toContain("No XLM activity yet.");
+
+    // 2. True empty state after clean fetch
+    const emptyHtml = renderToStaticMarkup(
+      <PlatformAdapterProvider adapter={createMockPlatformAdapter()}>
+        <WalletTestProvider
+          value={createWalletTestSlices({
+            accountInfo: makeAccountInfo({ c_address: WALLET_C, balances: DEFAULT_BALANCES }),
+            activity: [],
+            activityStatus: { loading: false, error: null, lastUpdatedAt: 1_700_000_000_000 },
+          })}
+        >
+          <TokenDetailSheet token={token} onClose={vi.fn()} />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+
+    expect(emptyHtml).toContain("No XLM activity yet.");
+    expect(emptyHtml).not.toContain("Loading activity…");
+    expect(emptyHtml).not.toContain('data-testid="token-detail-activity-error"');
+
+    // 3. Error state with empty activity -> shows error banner + Retry, hides empty message
+    let resolveRefresh!: () => void;
+    const refreshWalletState = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveRefresh = resolve;
+        }),
+    );
+    const dom = createFakeDomMount({ createRoot, act });
+    const adapter = createMockPlatformAdapter();
+
+    try {
+      await act(async () => {
+        dom.root.render(
+          <PlatformAdapterProvider adapter={adapter}>
+            <WalletTestProvider
+              value={createWalletTestSlices({
+                accountInfo: makeAccountInfo({ c_address: WALLET_C, balances: DEFAULT_BALANCES }),
+                activity: [],
+                activityStatus: {
+                  loading: false,
+                  error: "Activity service temporarily unavailable.",
+                  lastUpdatedAt: null,
+                },
+                refreshWalletState,
+              })}
+            >
+              <TokenDetailSheet token={token} onClose={vi.fn()} />
+            </WalletTestProvider>
+          </PlatformAdapterProvider>,
+        );
+      });
+
+      const errorBanner = findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "token-detail-activity-error",
+      );
+      expect(errorBanner).not.toBeNull();
+      expect(errorBanner?.textContent).toContain("Activity service temporarily unavailable.");
+      expect(dom.container.textContent).not.toContain("No XLM activity yet.");
+
+      const retryBtn = findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "token-detail-activity-retry-btn",
+      );
+      expect(retryBtn).not.toBeNull();
+      expect(retryBtn?.textContent).toContain("Retry");
+
+      await act(async () => {
+        retryBtn?.dispatchEvent(new FakeEvent("click"));
+        await Promise.resolve();
+      });
+      expect(refreshWalletState).toHaveBeenCalledTimes(1);
+      expect(retryBtn?.disabled).toBe(true);
+
+      // Duplicate click while busy is ignored
+      await act(async () => {
+        retryBtn?.dispatchEvent(new FakeEvent("click"));
+        await Promise.resolve();
+      });
+      expect(refreshWalletState).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        resolveRefresh();
+        await Promise.resolve();
+      });
+      expect(retryBtn?.disabled).toBe(false);
+
+      // 4. Background refresh failure preserves previously loaded rows below the error banner
+      const existingActivity: WalletActivityItem[] = [
+        {
+          id: "act-existing",
+          kind: "transfer",
+          summary: "Sent 10 XLM to Alice",
+          status: "APPROVED_SETTLED",
+          direction: "out",
+          source: "on_chain",
+          asset_sac: stroops.NATIVE_XLM_SAC_TESTNET,
+          amount_stroops: "100000000",
+          symbol: "XLM",
+          contract_id: null,
+          method: null,
+          counterparty: null,
+          tx_hash: "a".repeat(64),
+          ledger: 100,
+          approval_id: null,
+          on_chain: true,
+          created_at: "2026-01-01T12:00:00Z",
+        },
+      ];
+
+      await act(async () => {
+        dom.root.render(
+          <PlatformAdapterProvider adapter={adapter}>
+            <WalletTestProvider
+              value={createWalletTestSlices({
+                accountInfo: makeAccountInfo({ c_address: WALLET_C, balances: DEFAULT_BALANCES }),
+                activity: existingActivity,
+                activityStatus: {
+                  loading: false,
+                  error: "Could not refresh activity.",
+                  lastUpdatedAt: 1_700_000_000_000,
+                },
+                refreshWalletState,
+              })}
+            >
+              <TokenDetailSheet token={token} onClose={vi.fn()} />
+            </WalletTestProvider>
+          </PlatformAdapterProvider>,
+        );
+      });
+
+      const refreshErrorBanner = findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "token-detail-activity-error",
+      );
+      expect(refreshErrorBanner?.textContent).toContain("Could not refresh activity.");
+      expect(dom.container.textContent).toContain("Sent 10 XLM to Alice");
+      expect(dom.container.textContent).toContain("-10.00 XLM");
+      expect(dom.container.textContent).not.toContain("No XLM activity yet.");
+    } finally {
+      await dom.cleanup();
     }
   });
 });
