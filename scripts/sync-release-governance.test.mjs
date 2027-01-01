@@ -233,8 +233,9 @@ describe("release governance policy and CLI parsing", () => {
     const statusChecksRule = policy.branchRuleset.rules.find(
       (rule) => typeof rule === "object" && rule.type === "required_status_checks",
     );
+    assert.equal(statusChecksRule.parameters.strict_required_status_checks_policy, true);
     assert.deepEqual(statusChecksRule.parameters.required_status_checks, [
-      { context: "CI Status" },
+      { context: "CI Status", integration_id: 15368 },
     ]);
   });
 
@@ -471,7 +472,7 @@ describe("sync-release-governance against mock GitHub API", () => {
             {
               type: "required_status_checks",
               parameters: {
-                strict_required_status_checks_policy: true,
+                strict_required_status_checks_policy: false,
                 do_not_enforce_on_create: false,
                 required_status_checks: [{ context: "Some Other Check", integration_id: null }],
               },
@@ -533,6 +534,13 @@ describe("sync-release-governance against mock GitHub API", () => {
       assert.ok(
         driftCheck.findings.some((f) =>
           f.includes(
+            'rule "required_status_checks" parameter "strict_required_status_checks_policy" is false (expected true)',
+          ),
+        ),
+      );
+      assert.ok(
+        driftCheck.findings.some((f) =>
+          f.includes(
             'rule "pull_request" parameter "required_approving_review_count" is 2 (expected 0)',
           ),
         ),
@@ -551,15 +559,16 @@ describe("sync-release-governance against mock GitHub API", () => {
       assert.equal(applied.ok, true);
       assert.deepEqual(applied.findings, []);
 
-      // Simulate extra server-default fields returned by GitHub API (e.g. integration_id: null, allowed_merge_methods)
+      // Simulate extra server-default fields returned by GitHub API (e.g. allowed_merge_methods)
       const branchRuleset = mock.state.rulesets.find((rs) => rs.id === 88);
       assert.ok(branchRuleset);
       const prRule = branchRuleset.rules.find((r) => r.type === "pull_request");
       prRule.parameters.allowed_merge_methods = ["merge", "squash", "rebase"];
       const checksRule = branchRuleset.rules.find((r) => r.type === "required_status_checks");
-      checksRule.parameters.required_status_checks = [
-        { context: "CI Status", integration_id: null },
-      ];
+      assert.equal(checksRule.parameters.strict_required_status_checks_policy, true);
+      assert.deepEqual(checksRule.parameters.required_status_checks, [
+        { context: "CI Status", integration_id: 15368 },
+      ]);
 
       const postCheck = await checkReleaseGovernance({
         client,
@@ -568,6 +577,90 @@ describe("sync-release-governance against mock GitHub API", () => {
       });
       assert.equal(postCheck.ok, true);
       assert.deepEqual(postCheck.findings, []);
+    } finally {
+      await mock.close();
+    }
+  });
+
+  it("detects drift when strict_required_status_checks_policy is false or CI Status integration_id is null or mismatched", async () => {
+    const policy = loadPolicy(POLICY_PATH);
+    const mock = createMockGitHubServer();
+    const apiBaseUrl = await mock.listen();
+
+    try {
+      const client = createGitHubClient({ apiBaseUrl, token: "test-token" });
+
+      const applied = await applyReleaseGovernance({
+        client,
+        repo: policy.repository,
+        policy,
+      });
+      assert.equal(applied.ok, true);
+
+      const branchRuleset = mock.state.rulesets.find(
+        (rs) => rs.target === "branch" && rs.name === "Protect main branch",
+      );
+      assert.ok(branchRuleset);
+      const checksRule = branchRuleset.rules.find((r) => r.type === "required_status_checks");
+      assert.ok(checksRule);
+
+      // 1. Drift when strict_required_status_checks_policy is false
+      checksRule.parameters.strict_required_status_checks_policy = false;
+      const nonStrictCheck = await checkReleaseGovernance({
+        client,
+        repo: policy.repository,
+        policy,
+      });
+      assert.equal(nonStrictCheck.ok, false);
+      assert.ok(
+        nonStrictCheck.findings.some((f) =>
+          f.includes(
+            'rule "required_status_checks" parameter "strict_required_status_checks_policy" is false (expected true)',
+          ),
+        ),
+      );
+
+      // 2. Drift when CI Status has integration_id: null (unpinned)
+      checksRule.parameters.strict_required_status_checks_policy = true;
+      checksRule.parameters.required_status_checks = [
+        { context: "CI Status", integration_id: null },
+      ];
+      const nullIntegrationCheck = await checkReleaseGovernance({
+        client,
+        repo: policy.repository,
+        policy,
+      });
+      assert.equal(nullIntegrationCheck.ok, false);
+      assert.ok(
+        nullIntegrationCheck.findings.some((f) =>
+          f.includes('rule "required_status_checks" is missing required status check "CI Status"'),
+        ),
+      );
+
+      // 3. Drift when CI Status has a mismatched integration_id
+      checksRule.parameters.required_status_checks = [
+        { context: "CI Status", integration_id: 99999 },
+      ];
+      const wrongIntegrationCheck = await checkReleaseGovernance({
+        client,
+        repo: policy.repository,
+        policy,
+      });
+      assert.equal(wrongIntegrationCheck.ok, false);
+      assert.ok(
+        wrongIntegrationCheck.findings.some((f) =>
+          f.includes('rule "required_status_checks" is missing required status check "CI Status"'),
+        ),
+      );
+
+      // 4. Re-applying remediates the drifted status check settings
+      const remediated = await applyReleaseGovernance({
+        client,
+        repo: policy.repository,
+        policy,
+      });
+      assert.equal(remediated.ok, true);
+      assert.deepEqual(remediated.findings, []);
     } finally {
       await mock.close();
     }
