@@ -8,7 +8,15 @@ import {
   Search,
   ShieldCheck,
 } from "lucide-react";
-import { useCallback, useId, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth } from "../../context/wallet-context";
 import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
@@ -188,6 +196,30 @@ export function AuditView() {
     announceNotice,
     onReportApplied: migrationCopy.reset,
   });
+
+  const currentUnsignedXdr = migrationPlan?.unsignedXdrB64 ?? null;
+  const prevUnsignedXdrRef = useRef<string | null>(currentUnsignedXdr);
+  const resetMigrationCopy = migrationCopy.reset;
+  const resetExportCopy = exportCopy.reset;
+
+  useEffect(() => {
+    const prevUnsignedXdr = prevUnsignedXdrRef.current;
+    prevUnsignedXdrRef.current = currentUnsignedXdr;
+    if (prevUnsignedXdr !== null && prevUnsignedXdr !== currentUnsignedXdr) {
+      resetMigrationCopy();
+      resetExportCopy();
+    }
+  }, [currentUnsignedXdr, resetExportCopy, resetMigrationCopy]);
+
+  const hasNonEmptyMigrationAmountDraft = migrationUnitsInput.trim().length > 0;
+  const visibleMigrationAmountError =
+    selectedMaxStroopsBigInt > 0n && (hasNonEmptyMigrationAmountDraft || migrationAmountBlurred)
+      ? migrationAmountError
+      : null;
+  const showMigrationStep3 =
+    selectedMaxStroopsBigInt > 0n &&
+    (transferState === "idle" || transferState === "ready" || transferState === "refreshing");
+  const canCopyTransfer = migrationPlan !== null && transferState !== "idle";
 
   const runAudit = useCallback(
     async (targetG: string) => {
@@ -657,11 +689,7 @@ export function AuditView() {
                         Max
                       </CompactTextButton>
                     }
-                    error={
-                      selectedMaxStroopsBigInt > 0n && migrationAmountBlurred
-                        ? migrationAmountError
-                        : null
-                    }
+                    error={visibleMigrationAmountError}
                     required
                   >
                     {(fieldProps) => (
@@ -680,11 +708,7 @@ export function AuditView() {
                         }}
                         onBlur={() => setMigrationAmountBlurred(true)}
                         className={`mt-1.5 w-full rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-sm tabular-nums text-ink disabled:cursor-not-allowed disabled:opacity-50 @sm/wallet:px-4 ${
-                          selectedMaxStroopsBigInt > 0n &&
-                          migrationAmountBlurred &&
-                          migrationAmountError
-                            ? "border-danger"
-                            : "border-input-border"
+                          visibleMigrationAmountError ? "border-danger" : "border-input-border"
                         }`}
                       />
                     )}
@@ -725,8 +749,11 @@ export function AuditView() {
                   </div>
                 )}
 
-                {(transferState === "ready" || transferState === "refreshing") && migrationPlan && (
-                  <div className="space-y-3 rounded-2xl bg-well p-3.5 text-xs @sm/wallet:p-4">
+                {showMigrationStep3 && (
+                  <div
+                    data-testid="migration-step3-panel"
+                    className="space-y-3 rounded-2xl bg-well p-3.5 text-xs @sm/wallet:p-4"
+                  >
                     <div className="space-y-1.5">
                       <p className="font-medium text-ink">3. Sign the transfer in Stellar Lab</p>
                       <ol className="list-decimal space-y-1 pl-4 text-muted">
@@ -750,11 +777,22 @@ export function AuditView() {
                       isRefreshing={isRefreshing}
                     />
 
+                    {transferState === "idle" && (
+                      <p data-testid="migration-idle-hint" className="text-caption text-muted">
+                        Enter a valid amount in Step 2 to prepare your unsigned transfer.
+                      </p>
+                    )}
+
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <CopyButton
-                          status={migrationCopy.status}
-                          onCopy={() => migrationCopy.copy(migrationPlan.unsignedXdrB64)}
+                          status={canCopyTransfer ? migrationCopy.status : "idle"}
+                          disabled={!canCopyTransfer}
+                          onCopy={() => {
+                            if (migrationPlan) {
+                              void migrationCopy.copy(migrationPlan.unsignedXdrB64);
+                            }
+                          }}
                           label="Copy unsigned transfer"
                           copiedLabel="Copied"
                           errorLabel="Copy failed"
@@ -766,7 +804,7 @@ export function AuditView() {
                             testId: "migration-copy-status",
                           }}
                           data-testid="copy-unsigned-transfer-button"
-                          className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-primary px-4 py-2 font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-primary px-4 py-2 font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                         />
                         <a
                           href={services.stroops.STELLAR_LAB_TESTNET_IMPORT_URL}
@@ -795,67 +833,69 @@ export function AuditView() {
                       </button>
                     </div>
 
-                    {migrationCopy.status === "error" && (
+                    {canCopyTransfer && migrationCopy.status === "error" && (
                       <p className="text-caption text-danger">
                         Clipboard access was denied. Open Advanced export below to copy the unsigned
                         transfer manually.
                       </p>
                     )}
 
-                    <TechDetails label="Advanced export">
-                      <div className="min-w-0 space-y-3">
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-semibold text-ink">Command-line export</span>
-                            <CopyButton
-                              status={exportCopy.getStatus("cli")}
-                              onCopy={() => exportCopy.copy(migrationPlan.cliCommand, "cli")}
-                              label="Copy command"
-                              copiedLabel="Copied"
-                              errorLabel="Copy failed"
-                              iconClassName="h-3 w-3"
-                              errorIconClassName="text-danger"
-                              errorClassName="text-danger"
-                              className="inline-flex items-center justify-center touch-target-24 gap-1 rounded-full bg-card px-2.5 py-0.5 text-caption font-medium text-primary transition-colors duration-150 hover:bg-container-high"
-                            />
+                    {canCopyTransfer && migrationPlan && (
+                      <TechDetails label="Advanced export">
+                        <div className="min-w-0 space-y-3">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-ink">Command-line export</span>
+                              <CopyButton
+                                status={exportCopy.getStatus("cli")}
+                                onCopy={() => exportCopy.copy(migrationPlan.cliCommand, "cli")}
+                                label="Copy command"
+                                copiedLabel="Copied"
+                                errorLabel="Copy failed"
+                                iconClassName="h-3 w-3"
+                                errorIconClassName="text-danger"
+                                errorClassName="text-danger"
+                                className="inline-flex items-center justify-center touch-target-24 gap-1 rounded-full bg-card px-2.5 py-0.5 text-caption font-medium text-primary transition-colors duration-150 hover:bg-container-high"
+                              />
+                            </div>
+                            <ScrollableRegion
+                              as="pre"
+                              code
+                              label="Migration CLI command"
+                              data-testid="migration-cli-command"
+                              className="mt-1.5 w-full max-w-full overflow-x-auto rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-ink"
+                            >
+                              {migrationPlan.cliCommand}
+                            </ScrollableRegion>
                           </div>
-                          <ScrollableRegion
-                            as="pre"
-                            code
-                            label="Migration CLI command"
-                            data-testid="migration-cli-command"
-                            className="mt-1.5 w-full max-w-full overflow-x-auto rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-ink"
-                          >
-                            {migrationPlan.cliCommand}
-                          </ScrollableRegion>
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-semibold text-ink">Transaction payload</span>
-                            <CopyButton
-                              status={exportCopy.getStatus("xdr")}
-                              onCopy={() => exportCopy.copy(migrationPlan.unsignedXdrB64, "xdr")}
-                              label="Copy payload"
-                              copiedLabel="Copied"
-                              errorLabel="Copy failed"
-                              iconClassName="h-3 w-3"
-                              errorIconClassName="text-danger"
-                              errorClassName="text-danger"
-                              className="inline-flex items-center justify-center touch-target-24 gap-1 rounded-full bg-card px-2.5 py-0.5 text-caption font-medium text-primary transition-colors duration-150 hover:bg-container-high"
-                            />
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-ink">Transaction payload</span>
+                              <CopyButton
+                                status={exportCopy.getStatus("xdr")}
+                                onCopy={() => exportCopy.copy(migrationPlan.unsignedXdrB64, "xdr")}
+                                label="Copy payload"
+                                copiedLabel="Copied"
+                                errorLabel="Copy failed"
+                                iconClassName="h-3 w-3"
+                                errorIconClassName="text-danger"
+                                errorClassName="text-danger"
+                                className="inline-flex items-center justify-center touch-target-24 gap-1 rounded-full bg-card px-2.5 py-0.5 text-caption font-medium text-primary transition-colors duration-150 hover:bg-container-high"
+                              />
+                            </div>
+                            <ScrollableRegion
+                              as="pre"
+                              code
+                              label="Migration transaction payload XDR"
+                              data-testid="migration-unsigned-xdr"
+                              className="mt-1.5 max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-muted"
+                            >
+                              {migrationPlan.unsignedXdrB64}
+                            </ScrollableRegion>
                           </div>
-                          <ScrollableRegion
-                            as="pre"
-                            code
-                            label="Migration transaction payload XDR"
-                            data-testid="migration-unsigned-xdr"
-                            className="mt-1.5 max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-muted"
-                          >
-                            {migrationPlan.unsignedXdrB64}
-                          </ScrollableRegion>
                         </div>
-                      </div>
-                    </TechDetails>
+                      </TechDetails>
+                    )}
                   </div>
                 )}
               </>

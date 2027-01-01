@@ -2,7 +2,7 @@ import React, { act, memo } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PlatformAdapterProvider, type PlatformStellarXdr } from "../../context/platform-adapter";
-import { findElement, findElements } from "../../testing/dom-shim";
+import { type FakeElement, findElement, findElements, setInputValue } from "../../testing/dom-shim";
 import { createFakeDomMount, type FakeDomMountEnv } from "../../testing/mount-harness";
 import {
   MOCK_RELAYER_ADDRESS,
@@ -60,6 +60,19 @@ function makeAuditReport(overrides?: Partial<ClassicAuditReport>): ClassicAuditR
     recommended_action_plain: "Move 9 XLM to your Turq wallet.",
     ...overrides,
   };
+}
+
+function blurInput(input: FakeElement | null): void {
+  if (!input) {
+    throw new Error("blurInput: input element is null");
+  }
+  const reactPropsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
+  if (!reactPropsKey) {
+    throw new Error("blurInput: missing __reactProps$ handler on input element");
+  }
+  const onBlur = (input as unknown as Record<string, { onBlur?: () => void }>)[reactPropsKey]
+    ?.onBlur;
+  onBlur?.();
 }
 
 function makeMockXdr(): PlatformStellarXdr {
@@ -328,5 +341,316 @@ describe("AuditView migration state machine & live destination balance card", ()
     expect(announceNotice).toHaveBeenCalledWith("success", "Balances refreshed.", {
       durationMs: 2400,
     });
+  });
+
+  it("keeps Step 3 mounted with disabled copy action during empty-draft editing and validates empty drafts on blur", async () => {
+    const xdrMod = makeMockXdr();
+    const adapter = createMockPlatformAdapter({
+      navigation: {
+        pathname: "/audit",
+        searchParams: new URLSearchParams(`g=${MOCK_RELAYER_ADDRESS}`),
+      },
+      services: {
+        api: { auditClassicAccount: vi.fn(async () => makeAuditReport()) },
+        loadStellarXdr: vi.fn(async () => xdrMod),
+      },
+    });
+
+    await act(async () => {
+      env.root.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={createWalletTestSlices()}>
+            <AuditView />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const amountInput = findElement(env.container, (el) => el.id === "migrate-amount-units");
+    expect(amountInput).not.toBeNull();
+    expect(xdrMod.buildClassicMigrationXdrAndCli).toHaveBeenCalledTimes(1);
+
+    // Clear amount while focused -> Step 3, destination card, and Refresh balance stay mounted
+    act(() => {
+      setInputValue(amountInput, "");
+    });
+
+    expect(
+      findElement(
+        env.container,
+        (el) => el.getAttribute("data-testid") === "migration-step3-panel",
+      ),
+    ).not.toBeNull();
+    expect(
+      findElement(
+        env.container,
+        (el) => el.getAttribute("data-testid") === "migration-destination-card",
+      ),
+    ).not.toBeNull();
+    const refreshBtn = findElement(
+      env.container,
+      (el) => el.getAttribute("data-testid") === "migration-refresh-balance-button",
+    );
+    expect(refreshBtn).not.toBeNull();
+    expect(refreshBtn?.getAttribute("disabled")).toBeNull();
+
+    // Empty focused draft suppresses premature error border/message and disables transfer copy
+    expect(amountInput?.getAttribute("aria-invalid")).toBe("false");
+    expect(amountInput?.getAttribute("aria-describedby")).toBeNull();
+    expect(amountInput?.getAttribute("class") ?? "").not.toContain("border-danger");
+    expect(findElement(env.container, (el) => el.id === "migrate-amount-units-error")).toBeNull();
+
+    const copyBtn = findElement(
+      env.container,
+      (el) => el.getAttribute("data-testid") === "copy-unsigned-transfer-button",
+    );
+    expect(copyBtn).not.toBeNull();
+    expect(copyBtn?.getAttribute("disabled")).not.toBeNull();
+    expect(
+      findElement(env.container, (el) => el.getAttribute("data-testid") === "migration-idle-hint")
+        ?.textContent,
+    ).toContain("Enter a valid amount in Step 2");
+    expect(
+      findElement(
+        env.container,
+        (el) => el.getAttribute("data-testid") === "migration-cli-command",
+      ),
+    ).toBeNull();
+    expect(
+      findElement(
+        env.container,
+        (el) => el.getAttribute("data-testid") === "migration-unsigned-xdr",
+      ),
+    ).toBeNull();
+
+    // Blurring empty draft shows required error with ARIA linkage
+    act(() => {
+      blurInput(amountInput);
+    });
+    expect(amountInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(amountInput?.getAttribute("aria-describedby")).toBe("migrate-amount-units-error");
+    expect(amountInput?.getAttribute("class") ?? "").toContain("border-danger");
+    expect(
+      findElement(env.container, (el) => el.id === "migrate-amount-units-error")?.textContent,
+    ).toContain("Enter an amount to move.");
+
+    // Did not call buildClassicMigrationXdrAndCli while amount was null
+    expect(xdrMod.buildClassicMigrationXdrAndCli).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows immediate inline errors for over-balance and malformed typing, clears stale copy state, and restores actions on valid input", async () => {
+    const writeText = vi.fn(async () => {});
+    const originalNavigator = globalThis.navigator;
+    Object.defineProperty(globalThis, "navigator", {
+      value: { clipboard: { writeText } },
+      configurable: true,
+    });
+
+    try {
+      const xdrMod = makeMockXdr();
+      const adapter = createMockPlatformAdapter({
+        navigation: {
+          pathname: "/audit",
+          searchParams: new URLSearchParams(`g=${MOCK_RELAYER_ADDRESS}`),
+        },
+        services: {
+          api: { auditClassicAccount: vi.fn(async () => makeAuditReport()) },
+          loadStellarXdr: vi.fn(async () => xdrMod),
+        },
+      });
+
+      await act(async () => {
+        env.root.render(
+          <PlatformAdapterProvider adapter={adapter}>
+            <WalletTestProvider value={createWalletTestSlices()}>
+              <AuditView />
+            </WalletTestProvider>
+          </PlatformAdapterProvider>,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const amountInput = findElement(env.container, (el) => el.id === "migrate-amount-units");
+      const copyBtn = findElement(
+        env.container,
+        (el) => el.getAttribute("data-testid") === "copy-unsigned-transfer-button",
+      );
+      expect(copyBtn?.getAttribute("disabled")).toBeNull();
+
+      // Copy initial transfer so status becomes "copied"
+      await act(async () => {
+        copyBtn!.click();
+        await Promise.resolve();
+      });
+      expect(writeText).toHaveBeenCalledWith("UNSIGNED_XDR_90000000");
+      expect(copyBtn?.getAttribute("data-copy-status")).toBe("copied");
+
+      // Typing an over-balance amount immediately shows error while keeping Step 3 mounted and clearing stale copy state
+      await act(async () => {
+        setInputValue(amountInput, "999");
+        await Promise.resolve();
+      });
+      expect(amountInput?.getAttribute("aria-invalid")).toBe("true");
+      expect(amountInput?.getAttribute("aria-describedby")).toBe("migrate-amount-units-error");
+      expect(amountInput?.getAttribute("class") ?? "").toContain("border-danger");
+      expect(
+        findElement(env.container, (el) => el.id === "migrate-amount-units-error")?.textContent,
+      ).toContain("exceeds the migratable balance");
+      expect(
+        findElement(
+          env.container,
+          (el) => el.getAttribute("data-testid") === "migration-step3-panel",
+        ),
+      ).not.toBeNull();
+      expect(copyBtn?.getAttribute("disabled")).not.toBeNull();
+      expect(copyBtn?.getAttribute("data-copy-status")).toBe("idle");
+      expect(
+        findElement(
+          env.container,
+          (el) => el.getAttribute("data-testid") === "migration-idle-hint",
+        ),
+      ).not.toBeNull();
+      expect(
+        findElement(
+          env.container,
+          (el) => el.getAttribute("data-testid") === "migration-unsigned-xdr",
+        ),
+      ).toBeNull();
+
+      // Typing a malformed non-empty amount immediately shows error without blur
+      act(() => {
+        setInputValue(amountInput, "abc");
+      });
+      expect(amountInput?.getAttribute("aria-invalid")).toBe("true");
+      expect(
+        findElement(env.container, (el) => el.id === "migrate-amount-units-error")?.textContent,
+      ).toContain("Enter a valid number");
+      expect(copyBtn?.getAttribute("disabled")).not.toBeNull();
+
+      // Entering a valid amount clears error, re-enables Copy (still idle, not stale "copied"), and restores Advanced export
+      act(() => {
+        setInputValue(amountInput, "4");
+      });
+      expect(amountInput?.getAttribute("aria-invalid")).toBe("false");
+      expect(amountInput?.getAttribute("aria-describedby")).toBeNull();
+      expect(findElement(env.container, (el) => el.id === "migrate-amount-units-error")).toBeNull();
+      expect(copyBtn?.getAttribute("disabled")).toBeNull();
+      expect(copyBtn?.getAttribute("data-copy-status")).toBe("idle");
+      expect(
+        findElement(
+          env.container,
+          (el) => el.getAttribute("data-testid") === "migration-idle-hint",
+        ),
+      ).toBeNull();
+      expect(
+        findElement(
+          env.container,
+          (el) => el.getAttribute("data-testid") === "migration-unsigned-xdr",
+        )?.textContent,
+      ).toContain("UNSIGNED_XDR_40000000");
+    } finally {
+      Object.defineProperty(globalThis, "navigator", {
+        value: originalNavigator,
+        configurable: true,
+      });
+    }
+  });
+
+  it("refreshes balances from Step 3 while amount is empty (idle) without unmounting Step 3", async () => {
+    const refreshWalletDeferred = createDeferred<void>();
+    const reauditDeferred = createDeferred<ClassicAuditReport>();
+    const announceNotice = vi.fn();
+    const refreshWalletState = vi.fn(() => refreshWalletDeferred.promise);
+    const auditClassicAccount = vi
+      .fn()
+      .mockResolvedValueOnce(makeAuditReport())
+      .mockReturnValueOnce(reauditDeferred.promise);
+
+    const adapter = createMockPlatformAdapter({
+      navigation: {
+        pathname: "/audit",
+        searchParams: new URLSearchParams(`g=${MOCK_RELAYER_ADDRESS}`),
+      },
+      services: {
+        api: { auditClassicAccount },
+        loadStellarXdr: vi.fn(async () => makeMockXdr()),
+      },
+    });
+
+    await act(async () => {
+      env.root.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider
+            value={createWalletTestSlices({ refreshWalletState, announceNotice })}
+          >
+            <AuditView />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const amountInput = findElement(env.container, (el) => el.id === "migrate-amount-units");
+    act(() => {
+      setInputValue(amountInput, "");
+    });
+
+    const refreshBtn = findElement(
+      env.container,
+      (el) => el.getAttribute("data-testid") === "migration-refresh-balance-button",
+    );
+    expect(refreshBtn).not.toBeNull();
+    expect(refreshBtn?.getAttribute("disabled")).toBeNull();
+
+    // Trigger refresh while transferState === "idle" and migrationPlan === null
+    await act(async () => {
+      refreshBtn!.click();
+      await Promise.resolve();
+    });
+
+    expect(
+      findElement(
+        env.container,
+        (el) => el.getAttribute("data-testid") === "migration-step3-panel",
+      ),
+    ).not.toBeNull();
+    expect(refreshBtn?.getAttribute("disabled")).not.toBeNull();
+    expect(refreshBtn?.getAttribute("aria-busy")).toBe("true");
+    expect(
+      findElement(
+        env.container,
+        (el) => el.getAttribute("data-testid") === "copy-unsigned-transfer-button",
+      )?.getAttribute("disabled"),
+    ).not.toBeNull();
+
+    // Complete refresh -> restores refreshed migratable amount and ready state
+    await act(async () => {
+      refreshWalletDeferred.resolve();
+      reauditDeferred.resolve(makeAuditReport({ xlm_migratable_stroops: "50000000" }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(refreshWalletState).toHaveBeenCalledTimes(1);
+    expect(auditClassicAccount).toHaveBeenCalledTimes(2);
+    expect(announceNotice).toHaveBeenCalledWith("success", "Balances refreshed.", {
+      durationMs: 2400,
+    });
+    expect(
+      findElement(
+        env.container,
+        (el) => el.getAttribute("data-testid") === "copy-unsigned-transfer-button",
+      )?.getAttribute("disabled"),
+    ).toBeNull();
+    expect(
+      findElement(
+        env.container,
+        (el) => el.getAttribute("data-testid") === "migration-unsigned-xdr",
+      )?.textContent,
+    ).toContain("UNSIGNED_XDR_50000000");
   });
 });
