@@ -135,7 +135,11 @@ export function TechDetailsRow({
         <dd {...ddProps} className={`m-0 min-w-0 ${ddTypographyClass}`.trim()}>
           {renderedValue}
         </dd>
-        {actions ? <div className="flex items-center gap-1.5 @sm:gap-2">{actions}</div> : null}
+        {actions ? (
+          <div className="flex flex-wrap items-center gap-1.5 @sm:gap-2 pointer-coarse:gap-2">
+            {actions}
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -145,7 +149,9 @@ export function TechDetailsRow({
       <div className={`min-w-0 space-y-2 ${className}`.trim()}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <dt className={`font-medium text-muted ${labelClassName}`.trim()}>{label}</dt>
-          <div className="flex items-center gap-1.5 @sm:gap-2">{actions}</div>
+          <div className="flex flex-wrap items-center gap-1.5 @sm:gap-2 pointer-coarse:gap-2">
+            {actions}
+          </div>
         </div>
         <dd {...ddProps} className={`m-0 min-w-0 ${ddTypographyClass}`.trim()}>
           {renderedValue}
@@ -160,7 +166,11 @@ export function TechDetailsRow({
       <dd {...ddProps} className={`m-0 mt-0.5 min-w-0 ${ddTypographyClass}`.trim()}>
         {renderedValue}
       </dd>
-      {actions ? <div className="mt-1 flex items-center gap-1.5 @sm:gap-2">{actions}</div> : null}
+      {actions ? (
+        <div className="mt-1 flex flex-wrap items-center gap-1.5 @sm:gap-2 pointer-coarse:gap-2">
+          {actions}
+        </div>
+      ) : null}
     </div>
   );
 }

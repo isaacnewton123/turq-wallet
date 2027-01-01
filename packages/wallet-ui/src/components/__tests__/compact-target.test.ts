@@ -12,16 +12,57 @@ import {
   compactTextLinkClassName,
 } from "../compact-target";
 
+import { PasswordInput } from "../password-input";
+import { TechDetailsList, TechDetailsRow } from "../tech-details";
+
 const currentDir = import.meta.dirname;
 
 describe("24px hit-target utility and compact primitives", () => {
-  it("defines @utility touch-target-24 in shared a11y.css imported by base.css", () => {
+  it("defines --turq-target-size (24px default, 44px coarse pointer) and binds @utility touch-target-24 in shared a11y.css imported by base.css", () => {
     const baseCss = readFileSync(resolve(currentDir, "../../styles/base.css"), "utf8");
     expect(baseCss).toContain('@import "./a11y.css"');
     const a11yCss = readFileSync(resolve(currentDir, "../../styles/a11y.css"), "utf8");
+    expect(a11yCss).toMatch(/:root\s*\{[\s\S]*--turq-target-size:\s*24px;/);
     expect(a11yCss).toMatch(
-      /@utility\s+touch-target-24\s*\{[\s\S]*min-width:\s*24px;[\s\S]*min-height:\s*24px;/,
+      /@media\s*\(pointer:\s*coarse\)\s*\{[\s\S]*:root\s*\{[\s\S]*--turq-target-size:\s*44px;/,
     );
+    expect(a11yCss).toMatch(
+      /@utility\s+touch-target-24\s*\{[\s\S]*min-width:\s*var\(--turq-target-size,\s*24px\);[\s\S]*min-height:\s*var\(--turq-target-size,\s*24px\);/,
+    );
+  });
+
+  it("adapts PasswordInput right padding and toggle inset for coarse-pointer 44px hit targets while preserving pr-10 on fine pointers", () => {
+    const html = renderToStaticMarkup(
+      createElement(PasswordInput, {
+        name: "password",
+        autoComplete: "current-password",
+      }),
+    );
+    expect(html).toContain("pr-10");
+    expect(html).toContain("pointer-coarse:pr-14");
+    expect(html).toContain("pointer-coarse:min-h-11");
+    expect(html).toContain("touch-target-24");
+    expect(html).toContain("pointer-coarse:right-1");
+  });
+
+  it("wraps TechDetailsRow action pills with coarse-pointer gap separation", () => {
+    const html = renderToStaticMarkup(
+      createElement(TechDetailsList, {
+        layout: "stacked",
+        children: createElement(TechDetailsRow, {
+          label: "Token contract",
+          value: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
+          code: true,
+          actions: createElement(
+            "button",
+            { type: "button", className: "touch-target-24" },
+            "Copy",
+          ),
+        }),
+      }),
+    );
+    expect(html).toContain("flex-wrap");
+    expect(html).toContain("pointer-coarse:gap-2");
   });
 
   it("renders CompactIconButton with touch-target-24 and button defaults", () => {

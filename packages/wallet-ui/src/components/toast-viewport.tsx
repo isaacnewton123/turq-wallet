@@ -186,7 +186,7 @@ function ToastCard({
       onMouseLeave={handleResume}
       onFocus={handlePause}
       onBlur={handleResume}
-      className={`turq-toast-enter pointer-events-auto flex w-full max-w-[380px] min-w-0 items-start gap-2.5 overflow-clip rounded-2xl border bg-card px-3.5 py-2.5 sm:gap-3 sm:px-4 sm:py-3 ${borderStyle}`}
+      className={`turq-toast-enter pointer-events-auto flex w-full max-w-[380px] min-w-0 items-start gap-2.5 pointer-coarse:gap-3 overflow-clip rounded-2xl border bg-card px-3.5 py-2.5 sm:gap-3 sm:px-4 sm:py-3 ${borderStyle}`}
     >
       <span
         aria-hidden="true"
@@ -206,16 +206,16 @@ function ToastCard({
               href={toast.action.href}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex touch-target-24 items-center gap-1 text-caption font-semibold text-primary hover:underline"
+              className="inline-flex max-w-full touch-target-24 items-center gap-1 text-caption font-semibold text-primary hover:underline"
             >
               <span>{toast.action.label}</span>
-              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
             </a>
           ) : (
             <LinkComponent
               href={toast.action.href}
               onClick={() => onDismiss(toast.id)}
-              className="inline-flex touch-target-24 items-center gap-1 text-caption font-semibold text-primary hover:underline"
+              className="inline-flex max-w-full touch-target-24 items-center gap-1 text-caption font-semibold text-primary hover:underline"
             >
               {toast.action.label}
             </LinkComponent>

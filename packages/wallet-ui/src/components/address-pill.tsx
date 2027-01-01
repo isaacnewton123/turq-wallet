@@ -86,7 +86,7 @@ export function AddressPill({
           onClick={() => void copy(address)}
           translate="no"
           data-copy-status={status}
-          className={`inline-flex min-w-0 ${fluidButtonSizeClassName("sm-to-md")} items-center gap-1.5 rounded-l-full border border-hairline bg-well px-2.5 font-mono text-xs text-ink transition-colors duration-150 ease-out hover:border-primary/40 hover:bg-container-high focus-visible:z-10 sm:px-3 ${
+          className={`inline-flex min-w-0 ${fluidButtonSizeClassName("sm-to-md")} touch-target-24 items-center gap-1.5 rounded-l-full border border-hairline bg-well px-2.5 font-mono text-xs text-ink transition-colors duration-150 ease-out hover:border-primary/40 hover:bg-container-high focus-visible:z-10 sm:px-3 ${
             status === "error" ? "border-danger/60 text-danger" : ""
           }`.trim()}
         >
