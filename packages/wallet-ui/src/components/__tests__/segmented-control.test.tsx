@@ -320,6 +320,7 @@ describe("SegmentedControl primitive", () => {
                 daily_limit_stroops: "1000000000",
                 daily_spent_or_pending_stroops: "100000000",
                 per_tx_limit_stroops: "250000000",
+                expires_at: "2099-01-01T00:00:00Z",
                 revoked_at: null,
               },
             ]),

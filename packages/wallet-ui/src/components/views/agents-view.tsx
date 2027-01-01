@@ -18,12 +18,22 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
 import { useRovingTablist } from "../../lib/a11y-controls";
-import { ALL_SCOPES, toggleAgentScope, validateAgentPolicy } from "../../lib/agent-policy";
+import {
+  ALL_SCOPES,
+  resolveTokenLifecycleStatus,
+  toggleAgentScope,
+  validateAgentPolicy,
+} from "../../lib/agent-policy";
 import { restoreFocus } from "../../lib/dialog-focus";
 import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import { useCopyToClipboard } from "../../lib/use-copy-to-clipboard";
 import { useFocusTransition } from "../../lib/use-focus-transition";
-import type { CreateTokenResponse, ScopedTokenSummary, TokenScope } from "../../types";
+import type {
+  CreateTokenResponse,
+  ScopedTokenSummary,
+  TokenLifecycleStatus,
+  TokenScope,
+} from "../../types";
 import { AccessibleDialog } from "../accessible-dialog";
 import { AgentPolicyFields } from "../agent-policy-fields";
 import { AgentSetupCard } from "../agent-setup-card";
@@ -61,6 +71,20 @@ export function formatShortDate(iso: string | null): string | null {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return null;
   return getShortDateFormatter().format(date);
+}
+
+function tokenStatusBadgeProps(status: TokenLifecycleStatus): {
+  label: string;
+  className: string;
+} {
+  switch (status) {
+    case "active":
+      return { label: "Connected", className: "text-success" };
+    case "expired":
+      return { label: "Expired", className: "text-muted" };
+    case "revoked":
+      return { label: "Disconnected", className: "text-danger" };
+  }
 }
 
 export function AgentsView() {
@@ -221,12 +245,15 @@ export function AgentsView() {
     () => approvals.filter((a) => a.status !== "PENDING_APPROVAL"),
     [approvals],
   );
-  const activeTokens = useMemo(() => tokens.filter((t) => !t.revoked_at), [tokens]);
+  const activeTokens = useMemo(
+    () => tokens.filter((t) => resolveTokenLifecycleStatus(t) === "active"),
+    [tokens],
+  );
   const tokenLabelById = useMemo(() => new Map(tokens.map((t) => [t.token_id, t.label])), [tokens]);
   const disconnectedTokens = useMemo(() => {
     const list: ScopedTokenSummary[] = [];
     for (const t of tokens) {
-      if (t.revoked_at) list.push(t);
+      if (resolveTokenLifecycleStatus(t) !== "active") list.push(t);
     }
     return list;
   }, [tokens]);
@@ -761,7 +788,7 @@ export function AgentsView() {
                   onSelect: () => setTokenFilter("disconnected"),
                   label: (
                     <>
-                      <span>Disconnected</span>
+                      <span>Inactive</span>
                       <span className="rounded-full bg-surface px-1.5 py-0.5 text-2xs tabular-nums text-muted">
                         {disconnectedTokens.length}
                       </span>
@@ -791,7 +818,7 @@ export function AgentsView() {
                     )}
                   </>
                 ) : (
-                  <p className="text-xs text-muted">No disconnected assistants.</p>
+                  <p className="text-xs text-muted">No inactive assistants.</p>
                 )}
               </div>
             ) : (
@@ -807,6 +834,8 @@ export function AgentsView() {
                       ? Math.min(100, Number((dailyUsed * 100n + dailyMax / 2n) / dailyMax))
                       : 0;
                   const isDeferred = idx >= EAGER_LIST_ROW_COUNT;
+                  const tokenStatus = resolveTokenLifecycleStatus(tok);
+                  const statusBadge = tokenStatusBadgeProps(tokenStatus);
                   const formattedExpiry = formatShortDate(tok.expires_at);
                   const formattedRevoked = formatShortDate(tok.revoked_at);
                   return (
@@ -825,24 +854,34 @@ export function AgentsView() {
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            {!tok.revoked_at && (
+                            {tokenStatus === "active" && (
                               <span className="h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
                             )}
                             <span className="text-sm font-semibold text-ink">{tok.label}</span>
                             <span
-                              className={`rounded-full bg-well px-2.5 py-0.5 text-caption font-medium ${
-                                tok.revoked_at ? "text-danger" : "text-success"
-                              }`}
+                              className={`rounded-full bg-well px-2.5 py-0.5 text-caption font-medium ${statusBadge.className}`}
                             >
-                              {tok.revoked_at ? "Disconnected" : "Connected"}
+                              {statusBadge.label}
                             </span>
                           </div>
                           <p className="text-caption text-muted">
-                            {tok.revoked_at && formattedRevoked ? (
-                              <>
-                                Disconnected{" "}
-                                <time dateTime={tok.revoked_at}>{formattedRevoked}</time>
-                              </>
+                            {tokenStatus === "revoked" ? (
+                              tok.revoked_at && formattedRevoked ? (
+                                <>
+                                  Disconnected{" "}
+                                  <time dateTime={tok.revoked_at}>{formattedRevoked}</time>
+                                </>
+                              ) : (
+                                "Disconnected"
+                              )
+                            ) : tokenStatus === "expired" ? (
+                              formattedExpiry ? (
+                                <>
+                                  Expired <time dateTime={tok.expires_at}>{formattedExpiry}</time>
+                                </>
+                              ) : (
+                                "Expired"
+                              )
                             ) : formattedExpiry ? (
                               <>
                                 Expires <time dateTime={tok.expires_at}>{formattedExpiry}</time>
@@ -1211,7 +1250,10 @@ export function AgentsView() {
           const waitingForInspectedCount = pendingApprovals.filter(
             (item) => item.token_id === inspectedToken.token_id,
           ).length;
+          const inspectedStatus = resolveTokenLifecycleStatus(inspectedToken);
+          const inspectedBadge = tokenStatusBadgeProps(inspectedStatus);
           const formattedRevoked = formatShortDate(inspectedToken.revoked_at);
+          const formattedExpiry = formatShortDate(inspectedToken.expires_at);
 
           return (
             <AccessibleDialog
@@ -1236,17 +1278,23 @@ export function AgentsView() {
                           {inspectedToken.label}
                         </h1>
                         <span
-                          className={`rounded-full bg-well px-2.5 py-0.5 text-caption font-medium ${
-                            inspectedToken.revoked_at ? "text-danger" : "text-success"
-                          }`}
+                          className={`rounded-full bg-well px-2.5 py-0.5 text-caption font-medium ${inspectedBadge.className}`}
                         >
-                          {inspectedToken.revoked_at ? "Disconnected" : "Connected"}
+                          {inspectedBadge.label}
                         </span>
                       </div>
-                      {inspectedToken.revoked_at && formattedRevoked && (
+                      {inspectedStatus === "revoked" &&
+                        inspectedToken.revoked_at &&
+                        formattedRevoked && (
+                          <p className="mt-0.5 text-caption text-muted">
+                            Disconnected{" "}
+                            <time dateTime={inspectedToken.revoked_at}>{formattedRevoked}</time>
+                          </p>
+                        )}
+                      {inspectedStatus === "expired" && formattedExpiry && (
                         <p className="mt-0.5 text-caption text-muted">
-                          Disconnected{" "}
-                          <time dateTime={inspectedToken.revoked_at}>{formattedRevoked}</time>
+                          Expired{" "}
+                          <time dateTime={inspectedToken.expires_at}>{formattedExpiry}</time>
                         </p>
                       )}
                     </div>
@@ -1302,13 +1350,20 @@ export function AgentsView() {
                     dailyLimit={`${services.stroops.formatFriendlyAmount(inspectedToken.daily_limit_stroops)} XLM`}
                     perTxLimit={`${services.stroops.formatFriendlyAmount(inspectedToken.per_tx_limit_stroops)} XLM`}
                     expiresAt={inspectedToken.expires_at}
+                    isExpired={
+                      inspectedStatus === "expired"
+                        ? true
+                        : inspectedStatus === "active"
+                          ? false
+                          : undefined
+                    }
                     allowedRecipients={inspectedToken.allowed_recipients}
                     allowedContracts={inspectedToken.allowed_contracts}
                     showPrivateKeyNote={false}
                     testId="inspector-policy-summary"
                   />
 
-                  {!inspectedToken.revoked_at && (
+                  {inspectedStatus === "active" && (
                     <div className="space-y-3 border-t border-hairline pt-3.5">
                       <div
                         id="assistant-disconnect-warning"

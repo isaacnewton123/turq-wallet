@@ -318,6 +318,7 @@ export {
   PER_TX_EXCEEDS_DAILY_ERROR,
   formatExpirationLabel,
   parsePairingInput,
+  resolveTokenLifecycleStatus,
   toggleAgentScope,
   validateAgentPolicy,
   type AgentExpirationOption,
