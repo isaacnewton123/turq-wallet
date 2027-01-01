@@ -5,7 +5,6 @@
 @source "../../../packages/wallet-ui/src/components/fluid-button.tsx";
 @source "../../../packages/wallet-ui/src/components/segmented-control.tsx";
 @source "../../../packages/wallet-ui/src/components/skip-link.tsx";
-@source "../../../packages/wallet-ui/src/components/status-banner.tsx";
 @source "../../../packages/wallet-ui/src/components/status-message.tsx";
 @source "../../../packages/wallet-ui/src/components/testnet-badge.tsx";
 @import "@turq/wallet-ui/styles/base.css";
