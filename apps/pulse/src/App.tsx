@@ -106,6 +106,7 @@ export default function App() {
   const accountPopoverId = `${accountMenuBaseId}-popover`;
   const accountTriggerRef = useRef<HTMLButtonElement>(null);
   const accountPopoverRef = useRef<HTMLDivElement>(null);
+  const amountInputRef = useRef<HTMLInputElement>(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [balanceController] = useState(() => createLatestRequestController());
   const isDisconnected = !account;
@@ -114,6 +115,20 @@ export default function App() {
     requireArmed: true,
     enabled: isDisconnected,
     resolveTarget: () => connectTriggerRef.current,
+  });
+  const { arm: armSwitchToDepositFocus } = useFocusTransition({
+    transitionKey: vaultAction,
+    requireArmed: true,
+    enabled: vaultAction === "deposit",
+    resolveTarget: () => {
+      const input = amountInputRef.current;
+      if (input && !input.disabled) {
+        return input;
+      }
+      return typeof document !== "undefined"
+        ? document.querySelector<HTMLElement>('[data-testid="pulse-action-deposit"]')
+        : null;
+    },
   });
 
   useEffect(() => {
@@ -188,7 +203,6 @@ export default function App() {
 
   const actionErrorId = useId();
   const amountErrorId = useId();
-  const amountInputRef = useRef<HTMLInputElement>(null);
   const xlmAssetButtonRef = useRef<HTMLButtonElement>(null);
   const usdcAssetButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -1059,7 +1073,10 @@ export default function App() {
                   <span>No {activeAsset.symbol} in your vault yet.</span>
                   <CompactTextButton
                     data-testid="pulse-switch-to-deposit-btn"
-                    onClick={() => dispatch({ type: "VAULT_ACTION_SELECT", action: "deposit" })}
+                    onClick={() => {
+                      armSwitchToDepositFocus();
+                      dispatch({ type: "VAULT_ACTION_SELECT", action: "deposit" });
+                    }}
                     className="-my-1 shrink-0 rounded-md px-1 font-semibold text-primary underline"
                   >
                     Switch to Deposit
