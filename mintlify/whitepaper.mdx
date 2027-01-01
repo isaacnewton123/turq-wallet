@@ -28,7 +28,7 @@ Stellar Protocol 30 (`CAP-0087`) introduced native Soroban host verification for
 ## 2. Design principles
 
 - **Zero server custody.** `turq-server`, SQLite, URLs, and logs never receive, store, or process a 24-word mnemonic, BIP-39 seed, HKDF output, unlock passphrase, or ML-DSA-65 secret key.
-- **Native contract verification.** Authorization runs inside Soroban `CustomAccountInterface::__check_auth` via the Protocol 30 `ml_dsa_65_verify` host function rather than off-chain signature proxies.
+- **Native contract verification.** Authorization runs inside Soroban `CustomAccountInterface::__check_auth` via the `soroban-sdk` wrapper `env.crypto().ml_dsa_65_verify`, which invokes the Protocol 30 (`CAP-0087`) host function `verify_sig_ml_dsa_65`, rather than off-chain signature proxies.
 - **Strict cryptographic domain separation.** Three distinct FIPS 204 context strings prevent cross-protocol signature replay between on-chain auth, dApp messages, and administrative API proofs.
 - **Bounded delegation.** AI assistants read state and queue proposals using revocable `turq_tok_...` tokens; only a human holding the unlocked local vault can sign and settle a transaction.
 - **Integer accounting.** All amounts, caps, and rolling 24-hour budgets use `i128` stroops (`1 XLM = 10,000,000` stroops) serialized as base-10 integer strings.
@@ -105,7 +105,7 @@ On privileged REST endpoints, `turq-server` enforces pre-authentication per-IP (
 
 ### 4.2 Client vault and browser extension isolation
 
-- **Encrypted vault.** Both the web wallet and browser extension store your encrypted mnemonic locally in IndexedDB (`turq_wallet_vault_v1`, store `vaults`). Argon2id (`m = 65,536 KiB`, `t = 3`, `p = 1`) derives a 32-byte wrapping key for AES-256-GCM with fresh random salt (16 B) and nonce (12 B), binding public identity metadata as AAD. Imported vault parameters are clamped (`m` in `8–256 MiB`, `t` in `1–16`, `p` in `1–4`) to prevent resource exhaustion.
+- **Encrypted vault.** Both the web wallet and browser extension store your encrypted mnemonic locally in IndexedDB (`turq_wallet_vault_v1`, store `vaults`). Argon2id (`m = 65,536 KiB`, `t = 3`, `p = 1`) derives a 32-byte wrapping key for AES-256-GCM with fresh random salt (16 B) and nonce (12 B), binding public identity metadata as AAD. Imported vault parameters are validated (`m` in `8–256 MiB`, `t` in `1–16`, `p` in `1–4`) and rejected on out-of-range values to prevent resource exhaustion.
 - **Memory zeroization.** `crates/turq-crypto` wraps mnemonics, seeds, expanded signing keys, and wrapping keys in `Zeroize` / `ZeroizeOnDrop` buffers. Locking the wallet or reaching the auto-lock timeout drops `WasmUnlockedSigner` inside the Web Worker.
 - **Extension session sealing (`v3`).** While unlocked, the extension restricts `browser.storage.session` to `TRUSTED_CONTEXTS` and seals the passphrase and 32-byte seed inside a v3 AAD-bound AES-256-GCM envelope (`turq-session:v3|`). The non-extractable `CryptoKey` lives in extension IndexedDB (`turq_session_seal_v1`) and is deleted on explicit lock, auto-lock alarm expiry, install, or browser startup.
 - **Extension CSP and origin checks.** Manifest V3 extension pages enforce `require-trusted-types-for 'script'`, `trusted-types turq-worker`, `form-action 'self'`, `worker-src 'self'`, and `script-src 'self' 'wasm-unsafe-eval'`. Every `window.turq` request requires `frameId === 0` with matching sender origin and tab URL before reaching the wallet, and site connection approval (`4100` gate) before account disclosure or signing.
@@ -146,7 +146,7 @@ See [MCP Tools Reference](/mcp-tools-reference) and [Wallet Review and Approvals
 | Browser extension | [GitHub Releases v0.1.6](https://github.com/isaacnewton123/turq-wallet/releases/tag/v0.1.6) | Chrome, Brave, Edge, Opera, and Firefox builds with `window.turq` provider and SLSA attestations |
 | TurqPulse | [pulse.turqwallet.xyz](https://pulse.turqwallet.xyz) | Standalone XLM and USDC savings vault UI (`deposit` and `withdraw` only) |
 | Relayer and MCP API | `https://api.turqwallet.xyz` | Fee sponsorship, SAC faucet, classic auditor, SSE approvals, pairing, and `/mcp` |
-| Backup API | `https://turq-api.duckdns.org` | Secondary endpoint serving the same stateless relayer and API contract |
+| Backup API | `https://turq-api.duckdns.org` | Secondary endpoint serving the same relayer and API contract |
 
 All wallet apps pull Activity directly from the Stellar Testnet blockchain (enriched with server activity records) so the web wallet and browser extension show consistent history for the same `C...` address.
 

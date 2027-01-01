@@ -86,7 +86,8 @@ The extension requests access only to the Stellar Testnet and Turq API endpoints
 | `browser.storage.local` | `turq_connected_sites_v1` | Origins you approved for `window.turq` access | Removed per site in **Settings**, on disconnect all, or on uninstall |
 | `browser.storage.local` | `turq_auto_lock_minutes_v1` | Inactivity auto-lock duration (default `15`, range `0` to `240`) | Retained until changed or extension removed |
 | `browser.storage.local` | `turq_endpoints_v1` | Optional custom API / Soroban RPC endpoint overrides | Retained until changed or extension removed |
-| `browser.storage.local` | Theme preference key | Dark or light theme selection | Retained until changed or extension removed |
+| `browser.storage.local` (mirrored to extension page `window.localStorage`) | `turq_theme` | Dark or light theme selection (reconciled on extension page load) | Retained until changed or extension removed |
+| Extension page `window.localStorage` | `turq_tour_v1_done` | Onboarding tour completion state (`"1"` once completed) | Retained until site/extension storage is cleared or extension removed |
 | `browser.storage.session` (`TRUSTED_CONTEXTS`) | `turq_session_envelope_v1` | v3 AAD-bound AES-256-GCM envelope sealing your unlock passphrase and 32-byte seed while unlocked (never stores plaintext secrets or raw `keyB64`) | Cleared on lock, auto-lock alarm, browser startup, or extension install |
 | `browser.storage.session` (`TRUSTED_CONTEXTS`) | `turq_pending_dapp_v1` | Transient pending dApp approval requests | Expires after 5 minutes or on approval/rejection |
 | `browser.storage.session` (falls back to `local` if unavailable) | `turq_onboarding_draft_v1` | Temporary onboarding step state | Cleared when onboarding completes or is cancelled |
