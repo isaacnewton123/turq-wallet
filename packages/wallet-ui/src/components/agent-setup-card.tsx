@@ -184,7 +184,10 @@ export function AgentSetupCard({
         ) : null}
       </div>
 
-      <ol className="space-y-2.5 rounded-2xl border border-hairline bg-well p-4 text-xs text-muted">
+      <ol
+        role="list"
+        className="space-y-2.5 rounded-2xl border border-hairline bg-well p-4 text-xs text-muted"
+      >
         <li className="flex items-start gap-2.5">
           <Bot className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
           <span>
