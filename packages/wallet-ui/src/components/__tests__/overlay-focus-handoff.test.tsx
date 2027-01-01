@@ -14,6 +14,7 @@ import {
 import {
   FakeEvent,
   findElement,
+  getReactProps,
   setupFakeDom,
   type FakeDomEnv,
   type FakeElement,
@@ -90,10 +91,12 @@ function createOverlayDom(options?: {
 }
 
 function dispatchClick(el: FakeElement) {
-  const reactPropsKey = Object.keys(el).find((k) => k.startsWith("__reactProps$"));
-  const onClick = reactPropsKey
-    ? (el as unknown as Record<string, { onClick?: () => void }>)[reactPropsKey]?.onClick
-    : undefined;
+  let onClick: (() => void) | undefined;
+  try {
+    onClick = getReactProps<{ onClick?: () => void }>(el).onClick;
+  } catch {
+    onClick = undefined;
+  }
   if (typeof onClick === "function") {
     onClick();
   } else {

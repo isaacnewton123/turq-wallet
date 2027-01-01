@@ -22,13 +22,13 @@ import {
   type PlatformStellarXdr,
 } from "../../index";
 import { encodeTypedScVal } from "@turq/wallet-core/stellar-xdr";
-import { serializeFakeNode } from "../../testing/dom-shim";
 import {
-  findElement,
+  createDeferred,
+  findByTestId,
+  serializeFakeNode,
   setupFakeDom,
   type FakeDomEnv,
   type FakeElement,
-  type FakeNode,
 } from "../../testing/dom-shim";
 import { createMockPlatformAdapter } from "../../testing/platform-adapter";
 import {
@@ -384,20 +384,6 @@ describe("DappApprovalReview", () => {
     }
   });
 });
-
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
-function findByTestId(node: FakeNode, testId: string): FakeElement | null {
-  return findElement(node, (el) => el.getAttribute("data-testid") === testId);
-}
 
 function makeTestAdapter(loadStellarXdr: () => Promise<PlatformStellarXdr>): PlatformAdapter {
   return createMockPlatformAdapter({

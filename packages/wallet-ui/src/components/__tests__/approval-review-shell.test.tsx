@@ -22,6 +22,7 @@ import {
 } from "../../index";
 import {
   FakeEvent,
+  findByTestId,
   serializeFakeNode,
   setupFakeDom,
   type FakeElement,
@@ -77,10 +78,6 @@ function createTestWallet(overrides?: WalletTestSlices): WalletTestSlices {
     unlock: vi.fn(),
     ...overrides,
   };
-}
-
-function findByTestId(container: FakeElement, testId: string): FakeElement | undefined {
-  return container.findAll((el) => el.getAttribute("data-testid") === testId)[0];
 }
 
 function clickButton(button: FakeElement | null | undefined) {
@@ -312,7 +309,7 @@ describe("ApprovalReviewShell unified review flows", () => {
       clickButton(stayOpenBtn);
     });
 
-    expect(findByTestId(dom.container, "approval-cancel-autoclose-btn")).toBeUndefined();
+    expect(findByTestId(dom.container, "approval-cancel-autoclose-btn")).toBeNull();
     expect(autoCloseBanner?.className).toContain("sr-only");
     expect(dom.doc.activeElement).toBe(closeBtn);
     expect(dom.doc.activeElement?.isConnected).toBe(true);
@@ -603,7 +600,7 @@ describe("ApprovalReviewShell unified review flows", () => {
     const aboveFold = html.slice(0, techIdx);
     expect(aboveFold).toContain("Transfer XLM");
     expect(aboveFold).not.toContain("transfer");
-    expect(findByTestId(dom.container, "approval-retry-check-btn")).toBeUndefined();
+    expect(findByTestId(dom.container, "approval-retry-check-btn")).toBeNull();
   });
 
   it("ApproveDetailView separates verified vs unverified recipients and auto-expands bundled actions", async () => {
@@ -1046,7 +1043,7 @@ describe("ApprovalReviewShell unified review flows", () => {
       });
 
       const alertBox = findByTestId(dom.container, "sim-error-box");
-      expect(alertBox).toBeDefined();
+      expect(alertBox).not.toBeNull();
       expect(alertBox?.getAttribute("role")).toBe("alert");
       expect(alertBox?.getAttribute("aria-live")).toBe("assertive");
       expect(alertBox?.getAttribute("aria-atomic")).toBe("true");
@@ -1081,11 +1078,11 @@ describe("ApprovalReviewShell unified review flows", () => {
       );
 
       const copyBtn = findByTestId(dom.container, "sim-error-box-copy-tech-detail");
-      expect(copyBtn).toBeDefined();
+      expect(copyBtn).not.toBeNull();
       expect(copyBtn?.classList.contains("touch-target-24")).toBe(true);
 
       const liveStatus = findByTestId(dom.container, "sim-error-box-copy-tech-detail-status");
-      expect(liveStatus).toBeDefined();
+      expect(liveStatus).not.toBeNull();
       expect(liveStatus?.getAttribute("role")).toBe("status");
       expect(liveStatus?.getAttribute("aria-live")).toBe("polite");
       expect(liveStatus?.getAttribute("aria-atomic")).toBe("true");

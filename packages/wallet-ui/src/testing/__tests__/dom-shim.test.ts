@@ -3,8 +3,13 @@ import {
   FakeEvent,
   FakeIFrameElement,
   FakeShadowRoot,
+  blurInput,
+  createDeferred,
+  findByTestId,
   findElement,
   findElements,
+  findParentForm,
+  getReactProps,
   setCheckboxChecked,
   setInputValue,
   setupFakeDom,
@@ -138,5 +143,100 @@ describe("shared Node DOM test shim", () => {
     } finally {
       dom.cleanup();
     }
+  });
+
+  it("extracts __reactProps$ with getReactProps and throws on null or missing props", () => {
+    const dom = setupFakeDom();
+    try {
+      const button = dom.doc.createElement("button");
+      expect(() => getReactProps(null)).toThrow(/element is null/);
+      expect(() => getReactProps(button)).toThrow(/missing __reactProps\$/);
+
+      const onClick = () => "clicked";
+      (button as unknown as Record<string, unknown>).__reactProps$unit = { onClick };
+
+      const props = getReactProps<{ onClick: () => string }>(button);
+      expect(props.onClick()).toBe("clicked");
+    } finally {
+      dom.cleanup();
+    }
+  });
+
+  it("blurs input and dispatches __reactProps$ onBlur in blurInput, throwing on null or missing props", () => {
+    const dom = setupFakeDom();
+    try {
+      const input = dom.doc.createElement("input");
+      expect(() => blurInput(null)).toThrow(/input element is null/);
+      expect(() => blurInput(input)).toThrow(/missing __reactProps\$/);
+
+      const seen: string[] = [];
+      (input as unknown as Record<string, unknown>).__reactProps$unit = {
+        onBlur: (ev: { target: { value: string } }) => seen.push(ev.target.value),
+      };
+      input.value = "42";
+      input.focus();
+      expect(input.focused).toBe(true);
+      expect(dom.doc.activeElement).toBe(input);
+
+      blurInput(input);
+      expect(input.focused).toBe(false);
+      expect(dom.doc.activeElement).toBeNull();
+      expect(seen).toEqual(["42"]);
+
+      // Succeeds without throwing if __reactProps$ is present without an onBlur handler
+      const passiveInput = dom.doc.createElement("input");
+      (passiveInput as unknown as Record<string, unknown>).__reactProps$unit = {};
+      expect(() => blurInput(passiveInput)).not.toThrow();
+    } finally {
+      dom.cleanup();
+    }
+  });
+
+  it("finds enclosing form elements with findParentForm and returns null when none exists", () => {
+    const dom = setupFakeDom();
+    try {
+      const form = dom.doc.createElement("form");
+      const wrapper = dom.doc.createElement("div");
+      const input = dom.doc.createElement("input");
+      const standalone = dom.doc.createElement("div");
+
+      wrapper.appendChild(input);
+      form.appendChild(wrapper);
+      dom.container.appendChild(form);
+      dom.container.appendChild(standalone);
+
+      expect(findParentForm(input)).toBe(form);
+      expect(findParentForm(form)).toBe(form);
+      expect(findParentForm(standalone)).toBeNull();
+      expect(findParentForm(null)).toBeNull();
+    } finally {
+      dom.cleanup();
+    }
+  });
+
+  it("queries data-testid attributes with findByTestId and returns null when absent", () => {
+    const dom = setupFakeDom();
+    try {
+      const section = dom.doc.createElement("section");
+      const badge = dom.doc.createElement("span");
+      badge.setAttribute("data-testid", "status-badge");
+      section.appendChild(badge);
+      dom.container.appendChild(section);
+
+      expect(findByTestId(dom.container, "status-badge")).toBe(badge);
+      expect(findByTestId(dom.container, "missing-id")).toBeNull();
+    } finally {
+      dom.cleanup();
+    }
+  });
+
+  it("resolves and rejects promises via createDeferred", async () => {
+    const ok = createDeferred<string>();
+    ok.resolve("done");
+    await expect(ok.promise).resolves.toBe("done");
+
+    const err = createDeferred<number>();
+    err.reject(new Error("boom"));
+    await expect(err.promise).rejects.toThrow("boom");
   });
 });

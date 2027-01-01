@@ -2,7 +2,13 @@ import React, { act, memo } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PlatformAdapterProvider, type PlatformStellarXdr } from "../../context/platform-adapter";
-import { type FakeElement, findElement, findElements, setInputValue } from "../../testing/dom-shim";
+import {
+  blurInput,
+  createDeferred,
+  findElement,
+  findElements,
+  setInputValue,
+} from "../../testing/dom-shim";
 import { createFakeDomMount, type FakeDomMountEnv } from "../../testing/mount-harness";
 import {
   MOCK_RELAYER_ADDRESS,
@@ -14,16 +20,6 @@ import type { ClassicAuditReport } from "../../types";
 import { AuditView } from "../views/audit-view";
 
 const FROZEN_SAC = "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75";
-
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 function makeAuditReport(overrides?: Partial<ClassicAuditReport>): ClassicAuditReport {
   return {
@@ -60,19 +56,6 @@ function makeAuditReport(overrides?: Partial<ClassicAuditReport>): ClassicAuditR
     recommended_action_plain: "Move 9 XLM to your Turq wallet.",
     ...overrides,
   };
-}
-
-function blurInput(input: FakeElement | null): void {
-  if (!input) {
-    throw new Error("blurInput: input element is null");
-  }
-  const reactPropsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
-  if (!reactPropsKey) {
-    throw new Error("blurInput: missing __reactProps$ handler on input element");
-  }
-  const onBlur = (input as unknown as Record<string, { onBlur?: () => void }>)[reactPropsKey]
-    ?.onBlur;
-  onBlur?.();
 }
 
 function makeMockXdr(): PlatformStellarXdr {
@@ -352,19 +335,8 @@ describe("AuditView migration state machine & live destination balance card", ()
     gAddressInput!.focus();
     expect(env.doc.activeElement === gAddressInput).toBe(true);
 
-    const amountPropsKey = Object.keys(amountInput!).find((k) => k.startsWith("__reactProps$"));
-    const amountOnChange = amountPropsKey
-      ? (
-          amountInput as unknown as Record<
-            string,
-            { onChange?: (e: { target: { value: string } }) => void }
-          >
-        )[amountPropsKey]?.onChange
-      : undefined;
-    expect(amountOnChange).toBeTypeOf("function");
-
     await act(async () => {
-      amountOnChange!({ target: { value: "" } });
+      setInputValue(amountInput!, "");
       await Promise.resolve();
     });
 

@@ -15,6 +15,7 @@ import {
 import {
   FakeEvent,
   findElements,
+  getReactProps,
   setupFakeDom,
   type FakeDomEnv,
   type FakeElement,
@@ -400,13 +401,9 @@ describe("a11y-controls", () => {
       const newScrollSpy = vi.spyOn(newTab, "scrollIntoView");
 
       // Keyboard navigation via React props onKeyDown (ArrowRight -> connected)
-      const propsKey = Object.keys(requestsTab).find((k) => k.startsWith("__reactProps$"));
-      expect(propsKey).toBeTruthy();
-      const reactProps = (requestsTab as unknown as Record<string, Record<string, unknown>>)[
-        propsKey!
-      ];
-      const onKeyDown = reactProps?.onKeyDown as
-        ((ev: { key: string; preventDefault: () => void }) => void) | undefined;
+      const { onKeyDown } = getReactProps<{
+        onKeyDown?: (ev: { key: string; preventDefault: () => void }) => void;
+      }>(requestsTab);
       expect(typeof onKeyDown).toBe("function");
 
       await act(async () => {

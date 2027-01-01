@@ -28,6 +28,7 @@ import {
 } from "../../index";
 import {
   FakeEvent,
+  createDeferred,
   findElement,
   setCheckboxChecked,
   setInputValue,
@@ -51,16 +52,6 @@ import {
 } from "../../testing/wallet-test-provider";
 
 const OTHER_WALLET_C = "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB3M5W";
-
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 const BASE_WALLET_OVERRIDES: WalletTestSlices = {
   identity: makeIdentity(TEST_WALLET_C),

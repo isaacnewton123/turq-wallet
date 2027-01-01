@@ -7,6 +7,7 @@ import {
   type UseMigrationTransferStateOptions,
   type UseMigrationTransferStateResult,
 } from "../use-migration-transfer-state";
+import { createDeferred } from "../../testing/dom-shim";
 import { createFakeDomMount, type FakeDomMountEnv } from "../../testing/mount-harness";
 import {
   MOCK_C_ADDRESS,
@@ -17,16 +18,6 @@ import type { ClassicAuditReport } from "../../types";
 
 const USDC_SAC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 const FROZEN_SAC = "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75";
-
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 function makeReport(overrides?: Partial<ClassicAuditReport>): ClassicAuditReport {
   return {

@@ -15,9 +15,9 @@ import {
   FakeEvent,
   findElement,
   findElements,
+  findParentForm,
   setCheckboxChecked,
   setInputValue,
-  type FakeNode,
 } from "../../testing/dom-shim";
 import { createFakeDomMount, type FakeDomMountEnv } from "../../testing/mount-harness";
 import { createMockPlatformAdapter } from "../../testing/platform-adapter";
@@ -64,14 +64,6 @@ function makeAdapter(cryptoWorkerOverrides?: Partial<PlatformCryptoWorker>): Pla
       },
     },
   });
-}
-
-function findParentForm(el: FakeNode | null): FakeElement | null {
-  let cur: FakeNode | null = el;
-  while (cur && !(cur instanceof FakeElement && cur.tagName === "FORM")) {
-    cur = cur.parentNode;
-  }
-  return cur instanceof FakeElement ? cur : null;
 }
 
 function findCopyStatusRegion(rootEl: FakeElement): FakeElement | null {

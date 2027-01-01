@@ -7,7 +7,7 @@ import {
   PlatformAdapterProvider,
   type PlatformStellarXdr,
 } from "../../index";
-import { findElement, type FakeElement } from "../../testing/dom-shim";
+import { findElement, getReactProps, type FakeElement } from "../../testing/dom-shim";
 import { createFakeDomMount, type FakeDomMountEnv } from "../../testing/mount-harness";
 import {
   MOCK_C_ADDRESS,
@@ -26,10 +26,12 @@ function mountDom(): FakeDomMountEnv<Root> {
 }
 
 function dispatchClick(el: FakeElement) {
-  const reactPropsKey = Object.keys(el).find((k) => k.startsWith("__reactProps$"));
-  const onClick = reactPropsKey
-    ? (el as unknown as Record<string, { onClick?: () => void }>)[reactPropsKey]?.onClick
-    : undefined;
+  let onClick: (() => void) | undefined;
+  try {
+    onClick = getReactProps<{ onClick?: () => void }>(el).onClick;
+  } catch {
+    onClick = undefined;
+  }
   if (typeof onClick === "function") {
     onClick();
   } else {

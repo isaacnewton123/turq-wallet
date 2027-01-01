@@ -11,13 +11,12 @@ import {
   type PlatformCryptoWorker,
 } from "../../index";
 import {
-  FakeElement,
   FakeEvent,
   findElement,
   findElements,
+  findParentForm,
   setCheckboxChecked,
   setInputValue,
-  type FakeNode,
 } from "../../testing/dom-shim";
 import { createFakeDomMount, type FakeDomMountEnv } from "../../testing/mount-harness";
 import { createMockPlatformAdapter, makeIdentity } from "../../testing/platform-adapter";
@@ -90,14 +89,6 @@ const BASE_WALLET_OVERRIDES: WalletTestSlices = {
   }),
   factoryContractId: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
 };
-
-function findParentForm(el: FakeNode | null): FakeElement | null {
-  let cur: FakeNode | null = el;
-  while (cur && !(cur instanceof FakeElement && cur.tagName === "FORM")) {
-    cur = cur.parentNode;
-  }
-  return cur instanceof FakeElement ? cur : null;
-}
 
 afterEach(async () => {
   vi.useRealTimers();
