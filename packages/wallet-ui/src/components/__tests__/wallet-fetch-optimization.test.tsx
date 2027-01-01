@@ -6,6 +6,7 @@ import type {
   AccountInfoResponse,
   ApprovalItemResponse,
   ApprovalRecord,
+  ApprovalSseEvent,
   DeployAccountResponse,
   HealthResponse,
   PublicWalletIdentity,
@@ -15,16 +16,19 @@ import type {
 } from "@turq/wallet-core";
 import {
   ApproveDetailView,
+  INITIAL_RESOURCE_STATUS,
   OnboardingStudio,
   PlatformAdapterProvider,
   SettingsView,
   WalletProvider,
   useWalletActions,
   useWalletAuth,
+  useWalletData,
   type PlatformAdapter,
   type RuntimeEndpointConfig,
   type WalletActionsContextValue,
   type WalletAuthContextValue,
+  type WalletDataContextValue,
   type WalletSurface,
 } from "../../index";
 import { FakeEvent } from "../../testing/dom-shim";
@@ -208,7 +212,16 @@ function createHarnessAdapter(options?: {
     },
   );
   const subscribeApprovalStream = vi.fn(
-    (cAddress: string, signAdmin: (m: string, p: string, b: string) => Promise<unknown>) => {
+    (
+      cAddress: string,
+      signAdmin: (m: string, p: string, b: string) => Promise<unknown>,
+      onEvent?: (event: ApprovalSseEvent) => void,
+      onError?: () => void,
+      onReconnect?: () => void,
+    ) => {
+      void onEvent;
+      void onError;
+      void onReconnect;
       void signAdmin("GET", `/api/v1/approvals/${cAddress}/stream`, "");
       return () => {};
     },
@@ -1602,5 +1615,154 @@ describe("wallet UI fetch parallelization and deduplication", () => {
     // Late resolution after unmount does not throw or update state
     secondHealth.resolve(makeHealth(31));
     await secondHealth.promise;
+  });
+
+  it("emits error toast on manual refresh failure, suppresses toast on background SSE failure with cached data, and preserves cached data", async () => {
+    vi.useFakeTimers();
+    try {
+      const harness = createHarnessAdapter();
+      let onSseReconnect: (() => void) | undefined;
+      harness.mocks.subscribeApprovalStream.mockImplementation(
+        (_cAddress, _signAdmin, _onEvent, _onError, onReconnect) => {
+          onSseReconnect = onReconnect;
+          return () => {};
+        },
+      );
+
+      let latestActions: WalletActionsContextValue | null = null;
+      let latestData: WalletDataContextValue | null = null;
+      function Capture() {
+        latestActions = useWalletActions();
+        latestData = useWalletData();
+        return null;
+      }
+
+      await act(async () => {
+        env!.root.render(
+          React.createElement(
+            PlatformAdapterProvider,
+            { adapter: harness.adapter },
+            React.createElement(WalletProvider, null, React.createElement(Capture)),
+          ),
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(latestData!.accountInfo?.c_address).toBe(TEST_C_OLD);
+      expect(latestData!.accountStatus.loading).toBe(false);
+      expect(latestData!.accountStatus.error).toBeNull();
+      expect(latestData!.accountStatus.lastUpdatedAt).not.toBeNull();
+      expect(latestData!.activityStatus.error).toBeNull();
+      expect(latestData!.activityStatus.lastUpdatedAt).not.toBeNull();
+
+      // 1. Background SSE refresh fails on activity while account succeeds ->
+      //    updates activityStatus.error, preserves cached accountInfo, and emits 0 error toasts.
+      harness.toastsRecorded.length = 0;
+      harness.mocks.listAccountActivity.mockRejectedValueOnce(new Error("Activity backend down"));
+
+      await act(async () => {
+        onSseReconnect?.();
+        await vi.advanceTimersByTimeAsync(250);
+      });
+
+      expect(latestData!.accountInfo?.c_address).toBe(TEST_C_OLD);
+      expect(latestData!.accountStatus.error).toBeNull();
+      expect(latestData!.activityStatus.loading).toBe(false);
+      expect(latestData!.activityStatus.error).toContain("Activity backend down");
+      expect(latestData!.activityStatus.lastUpdatedAt).not.toBeNull();
+      expect(harness.toastsRecorded.filter((t) => t.kind === "error")).toEqual([]);
+
+      // 2. Manual refresh fails on account ->
+      //    updates accountStatus.error, preserves cached accountInfo, and fires announceNotice("error", ...).
+      harness.toastsRecorded.length = 0;
+      harness.mocks.getAccount.mockRejectedValueOnce(new Error("Balances endpoint unavailable"));
+
+      await act(async () => {
+        await latestActions!.refreshWalletState();
+      });
+
+      expect(latestData!.accountInfo?.c_address).toBe(TEST_C_OLD);
+      expect(latestData!.accountStatus.loading).toBe(false);
+      expect(latestData!.accountStatus.error).toContain("Balances endpoint unavailable");
+      expect(latestData!.activityStatus.error).toBeNull();
+      expect(harness.toastsRecorded).toHaveLength(1);
+      expect(harness.toastsRecorded[0]?.kind).toBe("error");
+      expect(harness.toastsRecorded[0]?.text).toContain("Balances endpoint unavailable");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("resets per-resource status on wipeVault and when active c_address changes", async () => {
+    const harness = createHarnessAdapter();
+    harness.mocks.listAccountActivity.mockRejectedValueOnce(new Error("Initial activity failure"));
+    harness.adapter.services.cryptoWorker.wipeVault = vi.fn(async () => ({
+      status: "no_vault" as const,
+      identity: null,
+      autoLockMinutes: 15,
+      wasmVersion: "0.1.0",
+    }));
+
+    let latestActions: WalletActionsContextValue | null = null;
+    let latestData: WalletDataContextValue | null = null;
+    function Capture() {
+      latestActions = useWalletActions();
+      latestData = useWalletData();
+      return null;
+    }
+
+    await act(async () => {
+      env!.root.render(
+        React.createElement(
+          PlatformAdapterProvider,
+          { adapter: harness.adapter },
+          React.createElement(WalletProvider, null, React.createElement(Capture)),
+        ),
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(latestData!.activityStatus.error).toContain("Initial activity failure");
+    expect(latestData!.accountStatus.lastUpdatedAt).not.toBeNull();
+
+    // Changing active c_address via deployCurrentAccount resets prior status before new load
+    const nextAccountDeferred = createDeferred<AccountInfoResponse>();
+    harness.mocks.getAccount.mockImplementationOnce(() => nextAccountDeferred.promise);
+    harness.mocks.deployAccount.mockResolvedValueOnce({
+      c_address: TEST_C_NEW,
+      factory_contract_id: TEST_FACTORY,
+      deployed: true,
+      already_deployed: false,
+      tx_hash: "tx_rebind",
+    });
+
+    await act(async () => {
+      await latestActions!.deployCurrentAccount();
+    });
+
+    expect(latestData!.accountStatus.loading).toBe(true);
+    expect(latestData!.accountStatus.error).toBeNull();
+    expect(latestData!.accountStatus.lastUpdatedAt).toBeNull();
+    expect(latestData!.activityStatus.error).toBeNull();
+
+    nextAccountDeferred.resolve(makeAccount(TEST_C_NEW, true));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(latestData!.accountStatus.loading).toBe(false);
+    expect(latestData!.accountStatus.lastUpdatedAt).not.toBeNull();
+
+    // Wiping vault resets all three resource statuses to INITIAL_RESOURCE_STATUS
+    await act(async () => {
+      await latestActions!.wipeVault();
+    });
+
+    expect(latestData!.accountStatus).toEqual(INITIAL_RESOURCE_STATUS);
+    expect(latestData!.activityStatus).toEqual(INITIAL_RESOURCE_STATUS);
+    expect(latestData!.approvalsStatus).toEqual(INITIAL_RESOURCE_STATUS);
   });
 });

@@ -43,6 +43,7 @@ export {
 } from "./context/live-announcer";
 
 export {
+  INITIAL_RESOURCE_STATUS,
   WalletActionsContext,
   WalletAuthContext,
   WalletDataContext,
@@ -54,6 +55,7 @@ export {
   useWalletData,
   useWalletUi,
   type ApprovalModalTarget,
+  type ResourceStatus,
   type UserApprovalInput,
   type WalletActionsContextValue,
   type WalletAuthContextValue,

@@ -39,6 +39,9 @@ import { createHealthLoader } from "@turq/wallet-core/health-loader";
 import {
   createSseRefreshScheduler,
   createWalletDataRefresher,
+  type WalletDataRefreshOptions,
+  type WalletDataRefreshResult,
+  type WalletRefreshSource,
 } from "@turq/wallet-core/wallet-refresh";
 import React, { createContext, useContext, useMemo } from "react";
 import type {
@@ -419,12 +422,17 @@ export interface PlatformServicesAdapter {
       onAccount: (account: AccountInfoResponse) => void;
       onApprovals: (approvals: ApprovalSummary[]) => void;
       onActivity: (activity: WalletActivityItem[]) => void;
+      onStart?: (source: WalletRefreshSource) => void;
+      onSettled?: (result: WalletDataRefreshResult) => void;
     }) => {
-      refresh: (cAddress: string) => Promise<void>;
+      refresh: (
+        cAddress: string,
+        options?: WalletDataRefreshOptions,
+      ) => Promise<WalletDataRefreshResult>;
       cancel: () => void;
     };
     createSseRefreshScheduler: (options: {
-      onRefresh: () => void | Promise<void>;
+      onRefresh: () => void | Promise<unknown>;
       debounceMs?: number;
     }) => {
       schedule: () => void;
