@@ -4,6 +4,7 @@
     "name": "release",
     "waitTimer": 0,
     "preventSelfReview": false,
+    "canAdminsBypass": false,
     "reviewers": [
       {
         "type": "User",
