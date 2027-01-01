@@ -1,9 +1,12 @@
 import { defineConfig } from "e2e";
 import { web } from "@e2e-dev/web";
 import { turqService } from "./tests/support/turq-service";
+import { registerWebEngine } from "./tests/support/web-engine";
 
 const ci = !["", "0", "false"].includes(process.env.CI?.trim().toLowerCase() ?? "");
 const useProdBuild = ci || process.env.E2E_USE_PROD_BUILD === "1";
+const webEngine = web();
+registerWebEngine(webEngine);
 
 export default defineConfig({
   projectId: "turq-wallet-web",
@@ -25,7 +28,7 @@ export default defineConfig({
   targets: [
     {
       name: "web",
-      engine: web(),
+      engine: webEngine,
       app: {
         url: "http://localhost:3100",
         command: {

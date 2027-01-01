@@ -40,7 +40,7 @@ export function PasswordInput({
         minLength={minLength}
         enterKeyHint={enterKeyHint}
         disabled={disabled}
-        className={`${className} pr-10`.trim()}
+        className={`${className} pr-10 pointer-coarse:min-h-11 pointer-coarse:pr-14`.trim()}
       />
       <button
         type="button"
@@ -48,7 +48,7 @@ export function PasswordInput({
         disabled={disabled}
         aria-pressed={visible}
         aria-label={showLabel}
-        className="absolute right-2 inline-flex h-8 w-8 items-center justify-center rounded-full touch-target-24 text-muted transition-colors duration-150 hover:bg-container-high hover:text-ink disabled:opacity-40"
+        className="absolute right-2 pointer-coarse:right-1 inline-flex h-8 w-8 items-center justify-center rounded-full touch-target-24 text-muted transition-colors duration-150 hover:bg-container-high hover:text-ink disabled:opacity-40"
       >
         {visible ? (
           <EyeOff className="h-4 w-4" aria-hidden="true" />

@@ -752,7 +752,7 @@ export function SettingsView() {
                   placeholder="Enter password to view your 24 words"
                   required
                   wrapperClassName="min-w-0 w-full @sm/wallet:flex-1"
-                  className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2 text-xs text-ink placeholder:text-muted @sm/wallet:px-4 @sm/wallet:py-2.5 ${
+                  className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2 text-xs text-ink placeholder:text-muted @sm/wallet:pl-4 @sm/wallet:py-2.5 ${
                     revealForm.errors.revealPassphrase ? "border-danger" : "border-input-border"
                   }`}
                 />

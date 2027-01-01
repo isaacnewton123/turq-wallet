@@ -314,13 +314,13 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
                       errorMessage:
                         "Could not copy token contract address. Select and copy it manually.",
                     }}
-                    className="inline-flex items-center gap-1 touch-target-24 rounded-full bg-card px-2.5 py-1 text-caption font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+                    className="inline-flex items-center justify-center gap-1 touch-target-24 rounded-full bg-card px-2.5 py-1 pointer-coarse:px-3.5 text-caption font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
                   />
                   <a
                     href={stroops.stellarExpertContractUrl(token.sac_address)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 touch-target-24 rounded-full bg-card px-2.5 py-1 text-caption font-semibold text-primary transition-colors duration-150 hover:bg-container-high"
+                    className="inline-flex items-center justify-center gap-1 touch-target-24 rounded-full bg-card px-2.5 py-1 pointer-coarse:px-3.5 text-caption font-semibold text-primary transition-colors duration-150 hover:bg-container-high"
                   >
                     Explorer
                     <ExternalLink className="h-3 w-3" aria-hidden="true" />
