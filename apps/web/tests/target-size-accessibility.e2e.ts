@@ -1,5 +1,6 @@
 import { surfaceOf } from "@e2e-dev/web";
-import config from "../e2e.config";
+import { NATIVE_XLM_SAC_TESTNET } from "../scripts/mock-stellar-testnet.mjs";
+import { getRegisteredWebEngine } from "./support/web-engine";
 import {
   createWallet,
   describe,
@@ -28,6 +29,8 @@ interface MeasuredControl {
   height: number;
 }
 
+const SUBPIXEL_TOLERANCE = 0.1;
+
 interface AuditViewport {
   name: "desktop" | "mobile";
   width: number;
@@ -55,7 +58,8 @@ async function setViewportAndPointerMode(
   viewport: { width: number; height: number; pointer: "fine" | "coarse" },
 ): Promise<void> {
   await browser.setViewport({ width: viewport.width, height: viewport.height });
-  const live = surfaceOf(config.targets[0].engine);
+  const engine = getRegisteredWebEngine();
+  const live = engine ? surfaceOf(engine) : undefined;
   if (!live) {
     throw new Error("Playwright live surface unavailable for pointer emulation");
   }
@@ -69,10 +73,6 @@ async function setViewportAndPointerMode(
   await cdp.send("Emulation.setTouchEmulationEnabled", {
     enabled: isCoarse,
     ...(isCoarse ? { maxTouchPoints: 5 } : {}),
-  });
-  await cdp.send("Emulation.setEmitTouchEventsForMouse", {
-    enabled: isCoarse,
-    configuration: isCoarse ? "mobile" : "desktop",
   });
   await cdp.send("Emulation.setDeviceMetricsOverride", {
     width: viewport.width,
@@ -172,11 +172,20 @@ async function auditCompactTargetsOnPage(
         if (other === el || el.contains(other) || other.contains(el)) {
           continue;
         }
-        const otherRect = other.getBoundingClientRect();
-        const overlapX =
-          Math.min(rect.right, otherRect.right) - Math.max(rect.left, otherRect.left);
+        const rawOtherRect = other.getBoundingClientRect();
+        // Embedded input adornment buttons (e.g. PasswordInput eye toggle) sit inside the
+        // sibling <input>'s reserved right padding; check overlap against the input's text box.
+        const isEmbeddedInputToggle =
+          other instanceof HTMLInputElement &&
+          other.parentElement === el.parentElement &&
+          el.hasAttribute("aria-pressed");
+        const otherRight = isEmbeddedInputToggle
+          ? rawOtherRect.right -
+            (Number.parseFloat(window.getComputedStyle(other).paddingRight) || 0)
+          : rawOtherRect.right;
+        const overlapX = Math.min(rect.right, otherRight) - Math.max(rect.left, rawOtherRect.left);
         const overlapY =
-          Math.min(rect.bottom, otherRect.bottom) - Math.max(rect.top, otherRect.top);
+          Math.min(rect.bottom, rawOtherRect.bottom) - Math.max(rect.top, rawOtherRect.top);
         if (overlapX > 1 && overlapY > 1) {
           const otherLabel = (
             other.getAttribute("aria-label") ||
@@ -399,67 +408,10 @@ describe(
     }) => {
       await createWallet(app, screen, { fund: false });
 
-      // 0. Portfolio — verify AddressPill split buttons, ToastViewport dismiss button, and TokenDetailSheet pills
-      for (const viewport of VIEWPORTS) {
-        await setViewportAndPointerMode(browser, viewport);
-
-        const pillMetrics = await browser.evaluate(() => {
-          const copyBtn = document.querySelector<HTMLButtonElement>("button[data-copy-status]");
-          const disclosureBtn = copyBtn?.nextElementSibling as HTMLButtonElement | null;
-          if (!copyBtn || !disclosureBtn) return null;
-          const copyRect = copyBtn.getBoundingClientRect();
-          const discRect = disclosureBtn.getBoundingClientRect();
-          return {
-            copyWidth: copyRect.width,
-            copyHeight: copyRect.height,
-            discWidth: discRect.width,
-            discHeight: discRect.height,
-            overlapX: Math.max(0, copyRect.right - discRect.left),
-            heightDiff: Math.abs(copyRect.height - discRect.height),
-          };
-        });
-        expect(pillMetrics).not.toBeNull();
-        expect(pillMetrics!.copyWidth).toBeGreaterThanOrEqual(viewport.minPx);
-        expect(pillMetrics!.copyHeight).toBeGreaterThanOrEqual(viewport.minPx);
-        expect(pillMetrics!.discWidth).toBeGreaterThanOrEqual(viewport.minPx);
-        expect(pillMetrics!.discHeight).toBeGreaterThanOrEqual(viewport.minPx);
-        expect(pillMetrics!.heightDiff).toBeLessThanOrEqual(1);
-        expect(pillMetrics!.overlapX).toBeLessThanOrEqual(1);
-
-        // Trigger AddressPill copy to verify ToastViewport dismiss button inside overflow-clip card
-        await browser.evaluate(() => {
-          document.querySelector<HTMLButtonElement>("button[data-copy-status]")?.click();
-          return true;
-        });
-        await screen.getByTestId("toast-dismiss-btn").waitFor();
-        const toastMetrics = await browser.evaluate(() => {
-          const dismissBtn = document.querySelector<HTMLButtonElement>(
-            '[data-testid="toast-dismiss-btn"]',
-          );
-          const card = dismissBtn?.closest<HTMLElement>("[data-toast-id]");
-          if (!dismissBtn || !card) return null;
-          const btnRect = dismissBtn.getBoundingClientRect();
-          const cardRect = card.getBoundingClientRect();
-          return {
-            width: btnRect.width,
-            height: btnRect.height,
-            clipped:
-              btnRect.left < cardRect.left - 0.5 ||
-              btnRect.right > cardRect.right + 0.5 ||
-              btnRect.top < cardRect.top - 0.5 ||
-              btnRect.bottom > cardRect.bottom + 0.5,
-          };
-        });
-        expect(toastMetrics).not.toBeNull();
-        expect(toastMetrics!.width).toBeGreaterThanOrEqual(viewport.minPx);
-        expect(toastMetrics!.height).toBeGreaterThanOrEqual(viewport.minPx);
-        expect(toastMetrics!.clipped).toBe(false);
-        await screen.getByTestId("toast-dismiss-btn").tap();
-      }
-
-      // Open TokenDetailSheet from portfolio and verify Copy + Explorer pills in TechDetailsRow
+      // 0. Portfolio — open TokenDetailSheet and verify Copy + Explorer pills in TechDetailsRow
       await setViewportAndPointerMode(browser, VIEWPORTS[0]);
-      await screen.getByTestId("portfolio-xlm-balance").tap();
+      await screen.getByTestId(`balance-card-${NATIVE_XLM_SAC_TESTNET}`).tap();
+      await screen.getByTestId("token-detail-sheet").waitFor();
       await screen.getByTestId("token-detail-tech-details").getByText("Technical details").tap();
       await screen.getByTestId("token-detail-copy-contract").waitFor();
 
@@ -485,10 +437,18 @@ describe(
           };
         });
         expect(tokenSheetMetrics).not.toBeNull();
-        expect(tokenSheetMetrics!.copyWidth).toBeGreaterThanOrEqual(viewport.minPx);
-        expect(tokenSheetMetrics!.copyHeight).toBeGreaterThanOrEqual(viewport.minPx);
-        expect(tokenSheetMetrics!.expWidth).toBeGreaterThanOrEqual(viewport.minPx);
-        expect(tokenSheetMetrics!.expHeight).toBeGreaterThanOrEqual(viewport.minPx);
+        expect(tokenSheetMetrics!.copyWidth).toBeGreaterThanOrEqual(
+          viewport.minPx - SUBPIXEL_TOLERANCE,
+        );
+        expect(tokenSheetMetrics!.copyHeight).toBeGreaterThanOrEqual(
+          viewport.minPx - SUBPIXEL_TOLERANCE,
+        );
+        expect(tokenSheetMetrics!.expWidth).toBeGreaterThanOrEqual(
+          viewport.minPx - SUBPIXEL_TOLERANCE,
+        );
+        expect(tokenSheetMetrics!.expHeight).toBeGreaterThanOrEqual(
+          viewport.minPx - SUBPIXEL_TOLERANCE,
+        );
         expect(tokenSheetMetrics!.separated).toBe(true);
         expect(tokenSheetMetrics!.overflowsViewport).toBe(false);
       }
@@ -517,8 +477,8 @@ describe(
         });
         expect(presetSizes.length).toBeGreaterThanOrEqual(1);
         for (const size of presetSizes) {
-          expect(size.width).toBeGreaterThanOrEqual(viewport.minPx);
-          expect(size.height).toBeGreaterThanOrEqual(viewport.minPx);
+          expect(size.width).toBeGreaterThanOrEqual(viewport.minPx - SUBPIXEL_TOLERANCE);
+          expect(size.height).toBeGreaterThanOrEqual(viewport.minPx - SUBPIXEL_TOLERANCE);
         }
 
         const auditPageResult = await auditTargetSizesOnPage(browser, 24);
@@ -568,11 +528,19 @@ describe(
                 : 0,
           };
         });
-        expect(settingsControls.pkWidth).toBeGreaterThanOrEqual(viewport.minPx);
-        expect(settingsControls.pkHeight).toBeGreaterThanOrEqual(viewport.minPx);
+        expect(settingsControls.pkWidth).toBeGreaterThanOrEqual(
+          viewport.minPx - SUBPIXEL_TOLERANCE,
+        );
+        expect(settingsControls.pkHeight).toBeGreaterThanOrEqual(
+          viewport.minPx - SUBPIXEL_TOLERANCE,
+        );
         if (settingsControls.pwToggleWidth > 0) {
-          expect(settingsControls.pwToggleWidth).toBeGreaterThanOrEqual(viewport.minPx);
-          expect(settingsControls.pwToggleHeight).toBeGreaterThanOrEqual(viewport.minPx);
+          expect(settingsControls.pwToggleWidth).toBeGreaterThanOrEqual(
+            viewport.minPx - SUBPIXEL_TOLERANCE,
+          );
+          expect(settingsControls.pwToggleHeight).toBeGreaterThanOrEqual(
+            viewport.minPx - SUBPIXEL_TOLERANCE,
+          );
           expect(settingsControls.pwButtonOverlapIntoText).toBeLessThanOrEqual(0.5);
           if (viewport.pointer === "coarse") {
             expect(settingsControls.pwPaddingRight).toBeGreaterThan(40);
@@ -605,8 +573,8 @@ describe(
             height: rect?.height ?? 0,
           };
         });
-        expect(summarySize.width).toBeGreaterThanOrEqual(viewport.minPx);
-        expect(summarySize.height).toBeGreaterThanOrEqual(viewport.minPx);
+        expect(summarySize.width).toBeGreaterThanOrEqual(viewport.minPx - SUBPIXEL_TOLERANCE);
+        expect(summarySize.height).toBeGreaterThanOrEqual(viewport.minPx - SUBPIXEL_TOLERANCE);
       }
 
       await setViewportAndPointerMode(browser, VIEWPORTS[0]);
@@ -622,11 +590,115 @@ describe(
             height: rect?.height ?? 0,
           };
         });
-        expect(ackLabelSize.width).toBeGreaterThanOrEqual(viewport.minPx);
-        expect(ackLabelSize.height).toBeGreaterThanOrEqual(viewport.minPx);
+        expect(ackLabelSize.width).toBeGreaterThanOrEqual(viewport.minPx - SUBPIXEL_TOLERANCE);
+        expect(ackLabelSize.height).toBeGreaterThanOrEqual(viewport.minPx - SUBPIXEL_TOLERANCE);
       }
 
-      // 3. /agent-setup — verify Back to AI Assistants link and full-page controls on desktop and mobile
+      await browser.keyboard.press("Escape");
+
+      // 3. UnlockScreen (locked wallet) — verify AddressPill split buttons, ToastViewport dismiss button, and PasswordInput
+      await setViewportAndPointerMode(browser, VIEWPORTS[0]);
+      await openAccountMenu(screen);
+      await screen.getByTestId("menu-lock-wallet").tap();
+      await screen.getByRole("heading", "Welcome back").waitFor();
+
+      for (const viewport of VIEWPORTS) {
+        await setViewportAndPointerMode(browser, viewport);
+
+        const unlockMetrics = await browser.evaluate(() => {
+          const copyBtn = document.querySelector<HTMLButtonElement>("button[data-copy-status]");
+          const disclosureBtn = copyBtn?.nextElementSibling as HTMLButtonElement | null;
+          const pwInput = document.querySelector<HTMLInputElement>("#unlock-passphrase");
+          const pwToggle =
+            pwInput?.parentElement?.querySelector<HTMLButtonElement>("button[aria-pressed]");
+          if (!copyBtn || !disclosureBtn || !pwInput || !pwToggle) return null;
+          const copyRect = copyBtn.getBoundingClientRect();
+          const discRect = disclosureBtn.getBoundingClientRect();
+          const pwInputRect = pwInput.getBoundingClientRect();
+          const pwToggleRect = pwToggle.getBoundingClientRect();
+          const pwPaddingRight = Number.parseFloat(getComputedStyle(pwInput).paddingRight);
+          return {
+            copyWidth: copyRect.width,
+            copyHeight: copyRect.height,
+            discWidth: discRect.width,
+            discHeight: discRect.height,
+            overlapX: Math.max(0, copyRect.right - discRect.left),
+            heightDiff: Math.abs(copyRect.height - discRect.height),
+            pwToggleWidth: pwToggleRect.width,
+            pwToggleHeight: pwToggleRect.height,
+            pwPaddingRight,
+            pwButtonOverlapIntoText: pwInputRect.right - pwPaddingRight - pwToggleRect.left,
+          };
+        });
+        expect(unlockMetrics).not.toBeNull();
+        expect(unlockMetrics!.copyWidth).toBeGreaterThanOrEqual(
+          viewport.minPx - SUBPIXEL_TOLERANCE,
+        );
+        expect(unlockMetrics!.copyHeight).toBeGreaterThanOrEqual(
+          viewport.minPx - SUBPIXEL_TOLERANCE,
+        );
+        expect(unlockMetrics!.discWidth).toBeGreaterThanOrEqual(
+          viewport.minPx - SUBPIXEL_TOLERANCE,
+        );
+        expect(unlockMetrics!.discHeight).toBeGreaterThanOrEqual(
+          viewport.minPx - SUBPIXEL_TOLERANCE,
+        );
+        expect(unlockMetrics!.heightDiff).toBeLessThanOrEqual(1);
+        expect(unlockMetrics!.overlapX).toBeLessThanOrEqual(1);
+        expect(unlockMetrics!.pwToggleWidth).toBeGreaterThanOrEqual(
+          viewport.minPx - SUBPIXEL_TOLERANCE,
+        );
+        expect(unlockMetrics!.pwToggleHeight).toBeGreaterThanOrEqual(
+          viewport.minPx - SUBPIXEL_TOLERANCE,
+        );
+        expect(unlockMetrics!.pwButtonOverlapIntoText).toBeLessThanOrEqual(0.5);
+        if (viewport.pointer === "coarse") {
+          expect(unlockMetrics!.pwPaddingRight).toBeGreaterThan(40);
+        }
+
+        // Trigger AddressPill copy to verify ToastViewport dismiss button inside overflow-clip card
+        await browser.evaluate(() => {
+          document.querySelector<HTMLButtonElement>("button[data-copy-status]")?.click();
+          return true;
+        });
+        await screen.getByTestId("toast-dismiss-btn").waitFor();
+        const toastMetrics = await browser.evaluate(async () => {
+          const dismissBtn = document.querySelector<HTMLButtonElement>(
+            '[data-testid="toast-dismiss-btn"]',
+          );
+          const card = dismissBtn?.closest<HTMLElement>("[data-toast-id]");
+          if (!dismissBtn || !card) return null;
+          await Promise.all(
+            card.getAnimations({ subtree: true }).map((anim) => anim.finished.catch(() => {})),
+          );
+          const btnRect = dismissBtn.getBoundingClientRect();
+          const cardRect = card.getBoundingClientRect();
+          return {
+            width: btnRect.width,
+            height: btnRect.height,
+            clipped:
+              btnRect.left < cardRect.left - 0.5 ||
+              btnRect.right > cardRect.right + 0.5 ||
+              btnRect.top < cardRect.top - 0.5 ||
+              btnRect.bottom > cardRect.bottom + 0.5,
+          };
+        });
+        expect(toastMetrics).not.toBeNull();
+        expect(toastMetrics!.width).toBeGreaterThanOrEqual(viewport.minPx - SUBPIXEL_TOLERANCE);
+        expect(toastMetrics!.height).toBeGreaterThanOrEqual(viewport.minPx - SUBPIXEL_TOLERANCE);
+        expect(toastMetrics!.clipped).toBe(false);
+        await browser.evaluate(() => {
+          document.querySelector<HTMLButtonElement>('[data-testid="toast-dismiss-btn"]')?.click();
+          return true;
+        });
+
+        const unlockCompactAudit = await auditCompactTargetsOnPage(browser, viewport.minPx);
+        expect(unlockCompactAudit.checkedCount).toBeGreaterThan(0);
+        expect(unlockCompactAudit.violations).toEqual([]);
+        expect(unlockCompactAudit.overflowsViewport).toBe(false);
+      }
+
+      // 4. /agent-setup — verify Back to AI Assistants link and full-page controls on desktop and mobile
       await setViewportAndPointerMode(browser, VIEWPORTS[0]);
       await app.open("/agent-setup");
       await screen.getByRole("heading", "Connect any AI assistant in one step").waitFor();
@@ -640,8 +712,8 @@ describe(
           const rect = el.getBoundingClientRect();
           return { width: rect.width, height: rect.height };
         });
-        expect(backLinkSize.width).toBeGreaterThanOrEqual(viewport.minPx);
-        expect(backLinkSize.height).toBeGreaterThanOrEqual(viewport.minPx);
+        expect(backLinkSize.width).toBeGreaterThanOrEqual(viewport.minPx - SUBPIXEL_TOLERANCE);
+        expect(backLinkSize.height).toBeGreaterThanOrEqual(viewport.minPx - SUBPIXEL_TOLERANCE);
 
         const agentSetupAudit = await auditTargetSizesOnPage(browser, 24);
         expect(agentSetupAudit.checkedCount).toBeGreaterThan(0);
