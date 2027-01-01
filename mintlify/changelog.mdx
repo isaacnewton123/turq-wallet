@@ -9,6 +9,24 @@ Release notes for Turq Wallet web app, browser extension, TurqPulse, and `turq-s
 
 <Update
   label="2027-01-01"
+  description="MV3 Trusted Types & API Diagnostics, Wallet & TurqPulse UX, Accessibility & Forced Colors, and CI Parity"
+  tags={["Security", "API", "UI", "TurqPulse", "Accessibility", "CI"]}
+  rss={{
+    title: "MV3 Trusted Types & API Diagnostics, Wallet & TurqPulse UX, Accessibility & Forced Colors, and CI Parity",
+    description: "Enforced MV3 Trusted Types worker policies, separated user-facing error summaries from optional technical_detail, and added server token lifecycle status, shipped the migration state machine with a live Turq balance card, per-resource refresh status, and modal TurqPulse wallet chooser, upgraded WalletTour to a native modal dialog with Forced Colors status classes, list/timer roles, and @container/dialog migrations, and decoupled wallet-ui into a standalone CI job with an API docs parity node:test suite and synchronized docs.",
+    date: "2027-01-01"
+  }}
+>
+  Consolidated 42 commits on `main` across the web wallet, browser extension, TurqPulse, shared packages, `turq-server`, docs, and CI (`0006105..3f9b1dd`, PR `#357` and PRs `#359`–`#399`):
+
+  - **Security & API:** Added a shared Trusted Types worker helper and enforced MV3 CSP (`9dab670`, `#398`), separated user-facing error summaries from optional `technical_detail` diagnostics (`0966f69`, `#392`), added server token lifecycle status with `@turq/wallet-ui` updates (`ad3dfa8`, `#376`), indexed `turq-server` rate-limit buckets in an `EndpointClass` array (`#394`), extracted private XDR envelope validation and network helpers in `@turq/wallet-core` (`#384`) and shared `parseSigningSeed` in extension `session-seal` (`#386`), switched expiration ledger reads to `fetchWithTimeout` and forwarded TurqPulse health abort signals (`#377`), and removed unused `schemars` dependencies from `turq-server` and `turq-agent-demo` (`#397`).
+  - **Wallet & TurqPulse UX:** Extracted the migration state machine hook with a live Turq balance card (`466eb90`, `#396`), tracked per-resource refresh status across manual and background modes (`e97d421`, `#367`), switched TurqPulse to a modal wallet chooser dialog with an in-card status region (`2ed220e`, `#366`), guarded key rotation dismissal, errors, and empty copy states (`#357`), aligned settings spending limit inputs with busy/error handling and updated dark theme copy (`#359`), guarded the paused send form and fixed custom token UI (`#368`), cached `Intl` formatters across policy, agents, and auth views (`#375`), and cleaned up orphaned `StatusBanner` CSS, the `InspectableAddress` re-export shim, unreachable deferred receipt rendering, and unused UI props, helper parameters, and subpath exports (`#379`, `#381`, `#382`, `#387`).
+  - **Accessibility & Styling:** Switched `WalletTour` to a native modal `AccessibleDialog` (`9f797ee`, `#399`), added shared Forced Colors classes for status dots and pills (`3f9b1dd`, `#391`), added list roles, semantic readouts, timer role, and regression tests (`7e761bf`, `#389`), standardized modal dialog headings to level 1 (`#378`) and fixed accessibility labels, headings, and inspectable settings addresses (`#380`), announced approval outcomes in `ApprovalReviewShell` and fixed `ConfirmDappView` live regions (`#372`), adopted `useFocusTransition` and `StatusMessage` across TurqPulse deposit switching and inline cancel/stay-open controls (`#360`, `#371`), kept the `RecoveryPhraseModal` pause timer label static (`#361`) and kept modal copy feedback in-dialog with enlarged link targets (`#362`), added keyboard-operable full-address disclosure to `AddressPill` (`#369`), migrated `ResetWalletModal` and `assistant-inspector-dialog` to `@container/dialog` (`#370`), and added overscroll containment to `@turq/wallet-ui` scroll containers (`#373`).
+  - **CI, Testing & Docs Parity:** Decoupled `wallet-ui` into a standalone CI job with app triggers (`fb3487c`, `#393`), exported API docs parity helpers with a `node:test` suite and pre-commit hook (`b1acc4a`, `#388`), consolidated docs-parity checks and YAML scalar parsing (`#385`), adopted `createFakeDomMount` with a TurqPulse mount helper (`#390`), extracted composable `turq-server` RPC helpers into `tests/common` (`#395`), documented required `load-rust-tool-versions` steps and passed Chrome setup outputs via step env in reusable Rust verification workflows (`#374`, `#383`), and synchronized CI, testing, admin auth rate-limit, UX, and Mintlify docs with automated parity guards (`#363`, `#364`, `#365`).
+</Update>
+
+<Update
+  label="2027-01-01"
   description="Pre-Auth Rate Limiting & Approval Enrichment, Wallet Safety Flows, UI Performance & Accessibility, and CI Parity"
   tags={["Security", "API", "UI", "Performance", "Accessibility", "CI"]}
   rss={{
