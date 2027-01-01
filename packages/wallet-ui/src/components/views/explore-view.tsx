@@ -8,8 +8,8 @@ import { usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth } from "../../context/wallet-context";
 import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import type { DappEntry } from "../../types";
+import { ActionRetryBanner } from "../action-retry-banner";
 import { fluidButtonClassName } from "../fluid-button";
-import { StatusBanner } from "../status-banner";
 import { StatusMessage } from "../status-message";
 import { TechDetails } from "../tech-details";
 import { TestnetBadge } from "../testnet-badge";
@@ -72,6 +72,7 @@ export function ExploreView() {
   const customUrlHintId = useId();
   const customUrlErrorId = useId();
   const customUrlInputRef = useRef<HTMLInputElement>(null);
+  const dappSearchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -167,6 +168,7 @@ export function ExploreView() {
                 Search apps
               </label>
               <input
+                ref={dappSearchInputRef}
                 id="dapp-search-input"
                 name="query"
                 type="search"
@@ -336,27 +338,14 @@ export function ExploreView() {
         >
           {dappsLoading ? "Loading apps…" : hasNoMatches ? "No apps matched your search." : null}
         </StatusMessage>
-        {!dappsLoading && dappsError && (
-          <StatusBanner
-            tone="alert"
-            live={false}
-            data-testid="explore-dapps-error"
-            className="my-3 flex flex-col gap-2.5 rounded-2xl border border-danger/35 bg-well p-3.5 text-xs text-danger @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between @sm/wallet:p-4"
-          >
-            <p className="min-w-0 leading-relaxed">{dappsError}</p>
-            <button
-              type="button"
-              data-testid="explore-dapps-retry-btn"
-              onClick={handleRetryDapps}
-              className={fluidButtonClassName(
-                "md-to-lg-wallet",
-                "shrink-0 rounded-full bg-surface px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high",
-              )}
-            >
-              Retry
-            </button>
-          </StatusBanner>
-        )}
+        <ActionRetryBanner
+          message={!dappsLoading ? dappsError : null}
+          onRetry={handleRetryDapps}
+          restoreFocusTo={dappSearchInputRef}
+          data-testid="explore-dapps-error"
+          retryTestId="explore-dapps-retry-btn"
+          className="my-3"
+        />
         {!dappsLoading && filteredDapps.length > 0 && (
           <ul role="list" className="m-0 list-none divide-y divide-hairline p-0">
             {filteredDapps.map((entry, idx) => {

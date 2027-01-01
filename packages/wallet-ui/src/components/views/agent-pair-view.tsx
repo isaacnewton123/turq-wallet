@@ -18,6 +18,7 @@ import type { PairingSessionPublic, PairingStatus, TokenScope } from "../../type
 import { AgentPolicyFields } from "../agent-policy-fields";
 import { AssistantPolicySummary } from "../assistant-policy-summary";
 import { fluidButtonClassName } from "../fluid-button";
+import { FocusRecoveryBoundary } from "../focus-recovery-boundary";
 import { focusFirstInvalidField, useFormErrors } from "../form-field";
 import { FullReviewGateScaffold, FullReviewScaffold } from "../full-approval-screen";
 import { ReviewErrorBox, ReviewTwoButtonFooter, ReviewWarningBox } from "../review-card";
@@ -109,6 +110,7 @@ export function AgentPairView() {
   const perTxRef = useRef<HTMLInputElement>(null);
   const dailyRef = useRef<HTMLInputElement>(null);
   const firstScopeRef = useRef<HTMLInputElement>(null);
+  const postActionFooterRef = useRef<HTMLDivElement>(null);
   const lastAnnouncedStatusKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -324,28 +326,41 @@ export function AgentPairView() {
         backLabel="Back to AI Assistants"
         backDisabled={busy}
         footer={
-          isPending ? (
-            <ReviewTwoButtonFooter
-              cancelLabel="Cancel"
-              onCancel={() => void handleReject()}
-              confirmLabel={busy ? "Signing…" : "Allow & Sign In"}
-              confirmForm="agent-pair-form"
-              cancelDisabled={busy}
-              confirmDisabled={busy}
-              cancelTestId="pair-reject-btn"
-              confirmTestId="pair-approve-btn"
-            />
-          ) : (
-            <Link
-              href="/agents"
-              className={fluidButtonClassName(
-                "lg-to-xl",
-                "w-full rounded-full bg-well px-5 text-xs font-semibold text-ink hover:bg-container-high",
-              )}
+          <>
+            <FocusRecoveryBoundary
+              active={isPending}
+              restoreFocusTo={() => {
+                const firstChild = postActionFooterRef.current?.firstChild;
+                return firstChild && "focus" in firstChild
+                  ? (firstChild as HTMLElement)
+                  : postActionFooterRef.current;
+              }}
             >
-              Go to AI Assistants
-            </Link>
-          )
+              <ReviewTwoButtonFooter
+                cancelLabel="Cancel"
+                onCancel={() => void handleReject()}
+                confirmLabel={busy ? "Signing…" : "Allow & Sign In"}
+                confirmForm="agent-pair-form"
+                cancelDisabled={busy}
+                confirmDisabled={busy}
+                cancelTestId="pair-reject-btn"
+                confirmTestId="pair-approve-btn"
+              />
+            </FocusRecoveryBoundary>
+            {!isPending && (
+              <div ref={postActionFooterRef} className="w-full">
+                <Link
+                  href="/agents"
+                  className={fluidButtonClassName(
+                    "lg-to-xl",
+                    "w-full rounded-full bg-well px-5 text-xs font-semibold text-ink hover:bg-container-high",
+                  )}
+                >
+                  Go to AI Assistants
+                </Link>
+              </div>
+            )}
+          </>
         }
       >
         {isApproved && (

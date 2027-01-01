@@ -2,6 +2,11 @@
 
 export { AccessibleDialog, type AccessibleDialogProps } from "./components/accessible-dialog";
 export {
+  ACTION_RETRY_BANNER_BASE_CLASS,
+  ActionRetryBanner,
+  type ActionRetryBannerProps,
+} from "./components/action-retry-banner";
+export {
   BrandLogoPicture,
   resolveBrandLogoPictureSources,
   type BrandLogoPictureProps,
@@ -30,6 +35,10 @@ export {
   type FluidButtonResponsiveSize,
   type FluidButtonSize,
 } from "./components/fluid-button";
+export {
+  FocusRecoveryBoundary,
+  type FocusRecoveryBoundaryProps,
+} from "./components/focus-recovery-boundary";
 export { ScrollableRegion, type ScrollableRegionProps } from "./components/scrollable-region";
 export {
   SEGMENTED_ITEM_ACTIVE_CLASS,

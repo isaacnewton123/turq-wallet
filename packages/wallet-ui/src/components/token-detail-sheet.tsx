@@ -10,10 +10,10 @@ import {
 } from "../context/wallet-context";
 import type { ApprovalStatus, BalanceEntry } from "../types";
 import { AccessibleDialog } from "./accessible-dialog";
+import { ActionRetryBanner } from "./action-retry-banner";
 import { CompactTextLink } from "./compact-target";
 import { CopyButton } from "./copy-button";
 import { fluidButtonClassName } from "./fluid-button";
-import { StatusBanner } from "./status-banner";
 import { StatusMessage } from "./status-message";
 import { TechDetails, TechDetailsList, TechDetailsRow } from "./tech-details";
 import { TestnetBadge } from "./testnet-badge";
@@ -84,6 +84,7 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
   const [refreshBusy, setRefreshBusy] = useState(false);
 
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const activityHeadingRef = useRef<HTMLHeadingElement>(null);
   const meta = stroops.friendlyAssetMeta(token.sac_address, token.asset);
 
   const tokenActivity = useMemo(
@@ -190,29 +191,22 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
         </div>
 
         <div className="min-w-0 space-y-2 @sm/dialog:space-y-2.5">
-          <h2 className="text-xs font-semibold text-muted">Recent {meta.symbol} activity</h2>
-          {activityStatus.error && (
-            <StatusBanner
-              tone="alert"
-              live={false}
-              data-testid="token-detail-activity-error"
-              className="flex flex-col gap-2.5 rounded-2xl border border-danger/35 bg-well p-3.5 text-xs text-danger @sm/dialog:flex-row @sm/dialog:items-center @sm/dialog:justify-between @sm/dialog:p-4"
-            >
-              <p className="min-w-0 leading-relaxed">{activityStatus.error}</p>
-              <button
-                type="button"
-                data-testid="token-detail-activity-retry-btn"
-                onClick={() => void handleRefresh()}
-                disabled={refreshBusy}
-                className={fluidButtonClassName(
-                  "md",
-                  "shrink-0 rounded-full bg-surface px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50",
-                )}
-              >
-                Retry
-              </button>
-            </StatusBanner>
-          )}
+          <h2
+            ref={activityHeadingRef}
+            tabIndex={-1}
+            className="text-xs font-semibold text-muted focus:outline-none"
+          >
+            Recent {meta.symbol} activity
+          </h2>
+          <ActionRetryBanner
+            message={activityStatus.error}
+            onRetry={() => void handleRefresh()}
+            retryDisabled={refreshBusy}
+            restoreFocusTo={activityHeadingRef}
+            responsiveMode="dialog"
+            data-testid="token-detail-activity-error"
+            retryTestId="token-detail-activity-retry-btn"
+          />
           <StatusMessage className="rounded-2xl bg-well p-3.5 text-center text-xs text-muted @sm/dialog:p-4">
             {tokenActivity.length === 0 && activityStatus.loading && !activityStatus.error
               ? "Loading activity…"
