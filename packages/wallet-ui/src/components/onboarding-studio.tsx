@@ -3,9 +3,10 @@
 import { ArrowLeft, CheckCircle2, KeyRound, Maximize2, RefreshCw } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLiveAnnouncer } from "../context/live-announcer";
-import { usePlatformServices } from "../context/platform-adapter";
+import { usePlatformNavigation, usePlatformServices } from "../context/platform-adapter";
 import { useWalletActions, useWalletAuth } from "../context/wallet-context";
 import { NON_PROSE_INPUT_PROPS } from "../lib/non-prose-input";
+import { validateSafeReturnTo } from "../lib/return-to";
 import { useFocusTransition } from "../lib/use-focus-transition";
 import type { PublicWalletIdentity } from "../types";
 import { BrandLogo } from "./brand-logo";
@@ -33,7 +34,12 @@ function formatRecoveryWordCountError(wordCount: number): string {
 }
 
 export function OnboardingStudio() {
+  const navigation = usePlatformNavigation();
   const { extension, services } = usePlatformServices();
+  const safeReturnTo = useMemo(
+    () => validateSafeReturnTo(navigation.searchParams.get("returnTo")),
+    [navigation.searchParams],
+  );
   const { surface, isCompact, identity, factoryContractId, onboardingCompletePending } =
     useWalletAuth();
   const { ensureHealth, createOrRestoreAndDeploy, finishOnboarding, announceNotice } =
@@ -824,15 +830,22 @@ export function OnboardingStudio() {
                   <button
                     type="button"
                     data-testid="open-wallet-btn"
-                    onClick={() => finishOnboarding({ startTour: flow === "create" })}
+                    onClick={() => {
+                      if (safeReturnTo) {
+                        finishOnboarding({ startTour: false });
+                        navigation.replace(safeReturnTo);
+                        return;
+                      }
+                      finishOnboarding({ startTour: flow === "create" });
+                    }}
                     className={fluidButtonClassName(
                       "xl",
                       "w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90",
                     )}
                   >
-                    Open wallet
+                    {safeReturnTo ? "Continue to request" : "Open wallet"}
                   </button>
-                  {flow === "create" && (
+                  {flow === "create" && !safeReturnTo && (
                     <button
                       type="button"
                       onClick={() => finishOnboarding({ startTour: false })}

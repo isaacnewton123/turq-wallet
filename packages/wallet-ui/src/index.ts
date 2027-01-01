@@ -31,13 +31,18 @@ export {
   LiveAnnouncerContext,
   LiveAnnouncerProvider,
   QUEUE_ANNOUNCE_DELAY_MS,
+  REPEAT_ANNOUNCE_DELAY_MS,
   createLiveAnnouncer,
   useLiveAnnouncer,
   useOptionalLiveAnnouncer,
+  type AriaNotifyFn,
+  type AriaNotifyOptions,
+  type AriaNotifyPriority,
   type CreateLiveAnnouncerOptions,
   type LiveAnnouncer,
   type LiveAnnouncerContextValue,
   type LiveAnnouncerProviderProps,
+  type LiveRegionNode,
   type LiveRegionPoliteness,
   type LiveRegionTargets,
 } from "./context/live-announcer";
@@ -269,15 +274,9 @@ export {
   type ViewportThemeColor,
 } from "@turq/wallet-ui/theme-bootstrap";
 export {
-  REPEAT_ANNOUNCE_DELAY_MS,
   ToastViewport,
   createToastLiveAnnouncer,
   formatToastAnnouncement,
-  type AriaNotifyFn,
-  type AriaNotifyOptions,
-  type AriaNotifyPriority,
-  type LiveRegionNode,
-  type ToastLiveRegionTargets,
 } from "./components/toast-viewport";
 export { TokenDetailSheet } from "./components/token-detail-sheet";
 export { UnlockScreen } from "./components/unlock-screen";
@@ -340,6 +339,8 @@ export {
 } from "./lib/use-focus-transition";
 
 export { NON_PROSE_INPUT_PROPS } from "./lib/non-prose-input";
+
+export { buildOnboardingSetupHref, validateSafeReturnTo } from "./lib/return-to";
 
 export {
   DEFAULT_POPOVER_GAP_PX,

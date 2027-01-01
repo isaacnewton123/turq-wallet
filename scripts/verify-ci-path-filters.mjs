@@ -23,11 +23,14 @@
  *    `SECURITY_DOCS_PARITY_PATHS` (exported by
  *    `scripts/verify-security-docs-parity.mjs`) triggers `security-docs-parity`
  *    in both `.github/workflows/ci.yml` and `lefthook.yml`, every path in
- *    `UX_DOCS_PARITY_PATHS` triggers `wallet-ui` in
- *    `.github/workflows/ci.yml` and `ux-docs-parity` in `lefthook.yml`, and the
- *    `ci-path-filters` hook in `lefthook.yml` covers core workflow/parity
- *    files, contributor guides (`AGENTS.md`, `CONTRIBUTING.md`), workspace
- *    manifests, local composite actions (`.github/actions/**`), app
+ *    `UX_DOCS_PARITY_PATHS` (derived dynamically from
+ *    `packages/wallet-ui/src/lib/__tests__/ux-docs-parity.test.ts`) triggers
+ *    `wallet-ui` in `.github/workflows/ci.yml` and `ux-docs-parity` in
+ *    `lefthook.yml`, and the `ci-path-filters` hook in `lefthook.yml` covers
+ *    core workflow/parity files, contributor guides (`AGENTS.md`,
+ *    `CONTRIBUTING.md`), UX docs parity reference docs
+ *    (`docs/security-and-testing.md`, `.github/PULL_REQUEST_TEMPLATE.md`),
+ *    workspace manifests, local composite actions (`.github/actions/**`), app
  *    scripts/tests (`apps/* /scripts/**`, `apps/* /tests/**`), and package
  *    guardrail tests (`packages/* /src/** /__tests__/*.{ts,tsx}`), and the
  *    `workflow-lint` hook in `lefthook.yml` covers workflow files and composite
@@ -68,9 +71,11 @@ const PACKAGE_GUARDRAIL_TEST_PATTERN =
   /^packages\/[^/]+\/src\/(?:.+\/)?__tests__\/[^/]+\.(?:ts|tsx)$/;
 
 const SCRIPT_EXTENSIONS = new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]);
+const WORKSPACE_SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
 const PARITY_SCRIPT_REL = "scripts/verify-ci-path-filters.mjs";
 const API_DOCS_PARITY_SCRIPT_REL = "scripts/verify-api-docs-parity.mjs";
 const SECURITY_DOCS_PARITY_SCRIPT_REL = "scripts/verify-security-docs-parity.mjs";
+const UX_DOCS_PARITY_TEST_REL = "packages/wallet-ui/src/lib/__tests__/ux-docs-parity.test.ts";
 const CI_WORKFLOW_REL = ".github/workflows/ci.yml";
 const RELEASE_WORKFLOW_REL = ".github/workflows/release.yml";
 const REUSABLE_RUST_BUILD_WORKFLOW_REL = ".github/workflows/reusable-rust-build.yml";
@@ -85,13 +90,6 @@ export const UX_DOCS_PARITY_REFERENCE_DOC_PATHS = Object.freeze([
   "docs/security-and-testing.md",
   ".github/PULL_REQUEST_TEMPLATE.md",
 ]);
-
-export const UX_DOCS_PARITY_PATHS = [
-  "docs/ux-and-design-system.md",
-  "packages/wallet-ui/src/styles/base.css",
-  "packages/wallet-ui/package.json",
-  "packages/wallet-ui/src/lib/__tests__/ux-docs-parity.test.ts",
-];
 
 function toPosix(filePath) {
   return filePath.split(path.sep).join("/");
@@ -468,6 +466,108 @@ function resolveImportTarget(fromFileAbs, specifier) {
   }
   return base;
 }
+
+function resolveWorkspaceImportTarget(fromFileAbs, specifier) {
+  const base = path.resolve(path.dirname(fromFileAbs), specifier);
+  if (fs.existsSync(base) && fs.statSync(base).isFile()) {
+    return base;
+  }
+  for (const ext of WORKSPACE_SOURCE_EXTENSIONS) {
+    const candidate = `${base}${ext}`;
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      return candidate;
+    }
+  }
+  const existingExt = path.extname(base);
+  if (existingExt === ".js" || existingExt === ".mjs" || existingExt === ".cjs") {
+    const stem = base.slice(0, -existingExt.length);
+    const tsAlts =
+      existingExt === ".mjs"
+        ? [".mts"]
+        : existingExt === ".cjs"
+          ? [".cts"]
+          : [".ts", ".tsx", ".jsx"];
+    for (const ext of tsAlts) {
+      const candidate = `${stem}${ext}`;
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        return candidate;
+      }
+    }
+  }
+  for (const ext of WORKSPACE_SOURCE_EXTENSIONS) {
+    const indexCandidate = path.join(base, `index${ext}`);
+    if (fs.existsSync(indexCandidate) && fs.statSync(indexCandidate).isFile()) {
+      return indexCandidate;
+    }
+  }
+  return base;
+}
+
+export function discoverUxDocsParityPaths(
+  testFileRel = UX_DOCS_PARITY_TEST_REL,
+  repoRoot = REPO_ROOT,
+) {
+  const normalizedTestRel = toPosix(testFileRel);
+  const testFileAbs = path.resolve(repoRoot, normalizedTestRel);
+  const source = fs.readFileSync(testFileAbs, "utf8");
+  const cleaned = stripJsComments(source);
+
+  const discovered = new Set([normalizedTestRel]);
+
+  // 1. Collect string literal constants (e.g. `const UX_DOC_PATH = "docs/ux-and-design-system.md";`).
+  const stringConstants = new Map();
+  for (const match of cleaned.matchAll(
+    /\bconst\s+([A-Za-z_$][A-Za-z0-9_$]*)(?:\s*:\s*[^=]+)?\s*=\s*(["'])([^"'\r\n]+)\2(?:\s+as\s+const)?\s*(?:;|$)/gm,
+  )) {
+    stringConstants.set(match[1], match[3]);
+  }
+
+  // 2. Collect every repo-relative path passed to `readFileSync(resolve(repoRoot, ...))`.
+  for (const match of cleaned.matchAll(
+    /(?:^|[^A-Za-z0-9_$.])(?:fs\.)?readFileSync\s*\(\s*(?:path\.)?(?:resolve|join)\s*\(([^)]+)\)/g,
+  )) {
+    const rawArgs = match[1]
+      .split(",")
+      .map((arg) => arg.trim())
+      .filter(Boolean);
+    if (rawArgs.length < 2) continue;
+    if (!/^repo_?root$/i.test(rawArgs[0])) continue;
+
+    const segments = [];
+    let resolvedAll = true;
+    for (const arg of rawArgs.slice(1)) {
+      const literalMatch = arg.match(/^(["'])([^"'\r\n]+)\1$/);
+      if (literalMatch) {
+        segments.push(literalMatch[2]);
+      } else if (stringConstants.has(arg)) {
+        segments.push(stringConstants.get(arg));
+      } else {
+        resolvedAll = false;
+        break;
+      }
+    }
+    if (!resolvedAll || segments.length === 0) continue;
+
+    const targetAbs = path.resolve(repoRoot, ...segments);
+    const targetRel = toPosix(path.relative(repoRoot, targetAbs));
+    if (targetRel && !targetRel.startsWith("../") && targetRel !== "..") {
+      discovered.add(targetRel);
+    }
+  }
+
+  // 3. Collect every local relative import resolved to its workspace source file.
+  for (const specifier of extractRelativeImportSpecifiers(source)) {
+    const targetAbs = resolveWorkspaceImportTarget(testFileAbs, specifier);
+    const targetRel = toPosix(path.relative(repoRoot, targetAbs));
+    if (targetRel && !targetRel.startsWith("../") && targetRel !== "..") {
+      discovered.add(targetRel);
+    }
+  }
+
+  return Object.freeze([...discovered].sort());
+}
+
+export const UX_DOCS_PARITY_PATHS = discoverUxDocsParityPaths();
 
 function findOwnerWorkspace(relPath, workspaces) {
   for (const wsDir of workspaces.keys()) {
@@ -1320,7 +1420,7 @@ export function verifyRustArtifactsCacheKey(workflow) {
   return errors;
 }
 
-function classifyPath(relPath, caseRules) {
+export function classifyPath(relPath, caseRules) {
   for (const rule of caseRules) {
     if (rule.regexes.some((re) => re.test(relPath))) {
       return [...rule.flags];
@@ -1374,14 +1474,75 @@ function verifyDocsParity(
   return errors;
 }
 
-export function verifyUxDocsParity(workflow, lefthookContent) {
+export function verifyUxDocsParity(workflow, lefthookContent, paths = UX_DOCS_PARITY_PATHS) {
   return verifyDocsParity(workflow, lefthookContent, {
     ciJobName: "wallet-ui",
     hookName: "ux-docs-parity",
     label: "UX docs parity",
     errorTag: "ux-docs-parity",
-    paths: UX_DOCS_PARITY_PATHS,
+    paths,
   });
+}
+
+export function verifyLefthookCiPathFilters(
+  lefthookContent,
+  workspaces,
+  requiredActionPaths = [".github/actions/example/action.yml"],
+) {
+  const errors = [];
+  const lefthookCiPathFilterGlobs = parseLefthookCommandGlobs(lefthookContent, "ci-path-filters");
+  if (!lefthookCiPathFilterGlobs || lefthookCiPathFilterGlobs.length === 0) {
+    errors.push(
+      "[lefthook.yml] Pre-commit hook 'ci-path-filters' is missing or has an empty 'glob' list.",
+    );
+    return errors;
+  }
+
+  const lefthookCiFilterRegexes = lefthookCiPathFilterGlobs.map(lefthookGlobToRegExp);
+  const appWorkspaceDirs = [...workspaces.keys()].filter((wsDir) => wsDir.startsWith("apps/"));
+  const probeAppDirs = appWorkspaceDirs.length > 0 ? appWorkspaceDirs : ["apps/example"];
+  const packageWorkspaceDirs = [...workspaces.keys()].filter((wsDir) =>
+    wsDir.startsWith("packages/"),
+  );
+  const probePackageDirs =
+    packageWorkspaceDirs.length > 0 ? packageWorkspaceDirs : ["packages/example"];
+  const requiredCiPathFilterPaths = [
+    CI_WORKFLOW_REL,
+    RELEASE_WORKFLOW_REL,
+    REUSABLE_RUST_BUILD_WORKFLOW_REL,
+    LEFTHOOK_REL,
+    PARITY_SCRIPT_REL,
+    API_DOCS_PARITY_SCRIPT_REL,
+    SECURITY_DOCS_PARITY_SCRIPT_REL,
+    ...CONTRIBUTOR_DOC_PATHS,
+    ...UX_DOCS_PARITY_REFERENCE_DOC_PATHS,
+    ...[...workspaces.keys()].map((wsDir) => `${wsDir}/package.json`),
+    ...requiredActionPaths,
+  ];
+  for (const wsDir of probeAppDirs) {
+    for (const subDir of ["scripts", "tests"]) {
+      for (const ext of SCRIPT_EXTENSIONS) {
+        requiredCiPathFilterPaths.push(`${wsDir}/${subDir}/sample${ext}`);
+        requiredCiPathFilterPaths.push(`${wsDir}/${subDir}/nested/sample${ext}`);
+      }
+    }
+  }
+  for (const pkgDir of probePackageDirs) {
+    for (const ext of [".ts", ".tsx"]) {
+      requiredCiPathFilterPaths.push(`${pkgDir}/src/__tests__/sample${ext}`);
+      requiredCiPathFilterPaths.push(`${pkgDir}/src/nested/__tests__/sample${ext}`);
+    }
+  }
+
+  for (const requiredPath of requiredCiPathFilterPaths) {
+    if (!lefthookCiFilterRegexes.some((re) => re.test(requiredPath))) {
+      errors.push(
+        `[lefthook.yml] Pre-commit hook 'ci-path-filters' glob does not cover '${requiredPath}'.`,
+      );
+    }
+  }
+
+  return errors;
 }
 
 function stripFencedCodeBlocks(markdown) {
@@ -1791,57 +1952,10 @@ function verify() {
   errors.push(...verifyUxDocsParity(workflow, lefthookContent));
 
   // 8d. Verify pre-commit hook `ci-path-filters` in `lefthook.yml` covers core
-  //     workflow/parity files, workspace manifests, composite actions, app scripts/tests,
-  //     and package cross-app guardrail tests.
-  const lefthookCiPathFilterGlobs = parseLefthookCommandGlobs(lefthookContent, "ci-path-filters");
-  if (!lefthookCiPathFilterGlobs || lefthookCiPathFilterGlobs.length === 0) {
-    errors.push(
-      "[lefthook.yml] Pre-commit hook 'ci-path-filters' is missing or has an empty 'glob' list.",
-    );
-  } else {
-    const lefthookCiFilterRegexes = lefthookCiPathFilterGlobs.map(lefthookGlobToRegExp);
-    const appWorkspaceDirs = [...workspaces.keys()].filter((wsDir) => wsDir.startsWith("apps/"));
-    const probeAppDirs = appWorkspaceDirs.length > 0 ? appWorkspaceDirs : ["apps/example"];
-    const packageWorkspaceDirs = [...workspaces.keys()].filter((wsDir) =>
-      wsDir.startsWith("packages/"),
-    );
-    const probePackageDirs =
-      packageWorkspaceDirs.length > 0 ? packageWorkspaceDirs : ["packages/example"];
-    const requiredCiPathFilterPaths = [
-      CI_WORKFLOW_REL,
-      RELEASE_WORKFLOW_REL,
-      REUSABLE_RUST_BUILD_WORKFLOW_REL,
-      LEFTHOOK_REL,
-      PARITY_SCRIPT_REL,
-      API_DOCS_PARITY_SCRIPT_REL,
-      SECURITY_DOCS_PARITY_SCRIPT_REL,
-      ...CONTRIBUTOR_DOC_PATHS,
-      ...[...workspaces.keys()].map((wsDir) => `${wsDir}/package.json`),
-      ...requiredActionPaths,
-    ];
-    for (const wsDir of probeAppDirs) {
-      for (const subDir of ["scripts", "tests"]) {
-        for (const ext of SCRIPT_EXTENSIONS) {
-          requiredCiPathFilterPaths.push(`${wsDir}/${subDir}/sample${ext}`);
-          requiredCiPathFilterPaths.push(`${wsDir}/${subDir}/nested/sample${ext}`);
-        }
-      }
-    }
-    for (const pkgDir of probePackageDirs) {
-      for (const ext of [".ts", ".tsx"]) {
-        requiredCiPathFilterPaths.push(`${pkgDir}/src/__tests__/sample${ext}`);
-        requiredCiPathFilterPaths.push(`${pkgDir}/src/nested/__tests__/sample${ext}`);
-      }
-    }
-
-    for (const requiredPath of requiredCiPathFilterPaths) {
-      if (!lefthookCiFilterRegexes.some((re) => re.test(requiredPath))) {
-        errors.push(
-          `[lefthook.yml] Pre-commit hook 'ci-path-filters' glob does not cover '${requiredPath}'.`,
-        );
-      }
-    }
-  }
+  //     workflow/parity files, contributor guides, ux-docs-parity reference docs,
+  //     workspace manifests, composite actions, app scripts/tests, and package
+  //     cross-app guardrail tests.
+  errors.push(...verifyLefthookCiPathFilters(lefthookContent, workspaces, requiredActionPaths));
 
   // 8d. Verify pre-commit hook `workflow-lint` in `lefthook.yml` covers workflow files
   //     and local composite actions, and runs repository-wide `actionlint` without `{staged_files}`.

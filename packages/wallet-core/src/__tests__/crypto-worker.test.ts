@@ -813,6 +813,68 @@ describe("crypto.worker cached WasmUnlockedSigner lifecycle", () => {
     })) as string;
     expect(exported).toBe(replacementMnemonic);
   }, 20_000);
+
+  it("rejects REKEY_VAULT with lockedError and locks/frees candidate signer if vault locks during storage write", async () => {
+    const originalMnemonic = (await handleRequest({
+      id: "rk-race-1",
+      type: "GENERATE_MNEMONIC",
+    })) as string;
+    const replacementMnemonic = (await handleRequest({
+      id: "rk-race-2",
+      type: "GENERATE_MNEMONIC",
+    })) as string;
+
+    await handleRequest({
+      id: "rk-race-3",
+      type: "CREATE_OR_IMPORT_VAULT",
+      mnemonicPhrase: originalMnemonic,
+      passphrase: PASSPHRASE,
+      factoryCAddress: TEST_FACTORY,
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    });
+
+    const lockSpy = vi.spyOn(WasmUnlockedSigner.prototype, "lock");
+    const freeSpy = vi.spyOn(WasmUnlockedSigner.prototype, "free");
+    const takeSeedSpy = vi.spyOn(WasmUnlockedSigner.prototype, "take_seed");
+    const writeMock = vi.mocked(writeStoredVault);
+
+    let resolveWrite!: (record: StoredVaultRecord) => void;
+    let writeStarted!: () => void;
+    const writeStartedPromise = new Promise<void>((resolve) => {
+      writeStarted = resolve;
+    });
+    writeMock.mockImplementationOnce(
+      (record) =>
+        new Promise<StoredVaultRecord>((resolve) => {
+          resolveWrite = resolve;
+          storedVault = { id: "primary", ...record };
+          writeStarted();
+        }),
+    );
+
+    const rekeyPromise = handleRequest({
+      id: "rk-race-4",
+      type: "REKEY_VAULT",
+      mnemonicPhrase: replacementMnemonic,
+      includeSigningSeed: true,
+    });
+
+    await writeStartedPromise;
+    await handleRequest({ id: "rk-race-5", type: "LOCK_VAULT" });
+    resolveWrite(storedVault!);
+
+    await expect(rekeyPromise).rejects.toThrow("Vault is locked");
+    expect(takeSeedSpy).not.toHaveBeenCalled();
+    // 1st lock/free from LOCK_VAULT on original session, 2nd from catch-block cleanup of candidate signer
+    expect(lockSpy).toHaveBeenCalledTimes(2);
+    expect(freeSpy).toHaveBeenCalledTimes(2);
+
+    const status = (await handleRequest({
+      id: "rk-race-6",
+      type: "GET_STATUS",
+    })) as VaultStatusSnapshot;
+    expect(status.status).toBe("locked");
+  }, 20_000);
 });
 
 describe("startCryptoWorker boot WASM prewarming", () => {

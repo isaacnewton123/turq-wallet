@@ -163,7 +163,12 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
       const reply = resolveReplyTarget();
       setIsPopupReply(Boolean(reply));
       setSignedOutput(result);
-      announceNotice("success", "Request approved and signed.");
+      announceNotice(
+        "success",
+        activeRequest.method === "turq:connect"
+          ? "Wallet connected."
+          : "Request approved and signed.",
+      );
       if (reply) {
         reply.target.postMessage(
           {
@@ -236,6 +241,8 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
     );
   }
 
+  const isConnectRequest = activeRequest?.method === "turq:connect";
+
   const terminalState: ApprovalTerminalState | null = rejected
     ? {
         outcome: "rejected",
@@ -249,13 +256,15 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
     : signedOutput !== null
       ? {
           outcome: "approved",
-          title: "Approved & Signed",
+          title: isConnectRequest ? "Wallet Connected" : "Approved & Signed",
           subtitle: isPopupReply
             ? "Your response was sent to the app."
             : redirectUrl
               ? "Your response is ready to return to the app."
-              : "Your request has been approved and signed.",
-          message: "Approved & Signed",
+              : isConnectRequest
+                ? "Your wallet is now connected to the app."
+                : "Your request has been approved and signed.",
+          message: isConnectRequest ? "Wallet Connected" : "Approved & Signed",
           announceApproval: false,
           resultTestId: "turq-connect-result",
           signedOutput,
