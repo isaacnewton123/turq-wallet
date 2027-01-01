@@ -18,6 +18,10 @@ const MINTLIFY_ARCHITECTURE_DOC_PATH = "mintlify/architecture.mdx";
 const MINTLIFY_RECOVERY_DOC_PATH = "mintlify/smart-accounts-and-recovery.mdx";
 const BASE_CSS_PATH = "packages/wallet-ui/src/styles/base.css";
 const A11Y_CSS_PATH = "packages/wallet-ui/src/styles/a11y.css";
+const PRIMITIVES_PATH = "packages/wallet-ui/src/primitives.ts";
+const SEMANTIC_HTML_TEST_PATH =
+  "packages/wallet-ui/src/components/__tests__/semantic-html.test.tsx";
+const FULL_APPROVAL_SCREEN_PATH = "packages/wallet-ui/src/components/full-approval-screen.tsx";
 const WALLET_TOUR_PATH = "packages/wallet-ui/src/components/wallet-tour.tsx";
 const RECOVERY_PHRASE_MODAL_PATH = "packages/wallet-ui/src/components/recovery-phrase-modal.tsx";
 const PULSE_INDEX_CSS_PATH = "apps/pulse/src/index.css";
@@ -36,6 +40,13 @@ const REQUIRED_DOC_SYMBOLS = [
   "InspectableAddress",
   "RecoveryPhraseGrid",
   "ResetWalletModal",
+  "ActionRetryBanner",
+  "FocusRecoveryBoundary",
+  "ACTION_RETRY_BANNER_DIALOG_CLASS",
+  "responsiveMode",
+  "status-banner-focus-guardrail.test.ts",
+  "pulse-connect-dialog",
+  "validateSafeReturnTo",
 ] as const;
 
 const REQUIRED_NAMED_CONTAINERS = [
@@ -713,6 +724,303 @@ function findSegmentedTablistScrollClassViolations(
   return violations;
 }
 
+function parsePrimitivesExportedComponents(primitivesSource: string): string[] {
+  const components = new Set<string>();
+  const exportBlockRegex = /export\s*\{([^}]+)\}\s*from\s*"\.\/components\/[^"]+"/g;
+
+  for (const match of primitivesSource.matchAll(exportBlockRegex)) {
+    const body = match[1] ?? "";
+    for (const rawEntry of body.split(",")) {
+      const entry = rawEntry.trim();
+      if (!entry || entry.startsWith("type ")) continue;
+      const symbolName = entry.split(/\s+as\s+/)[0]?.trim() ?? "";
+      if (/^[A-Z][a-z][A-Za-z0-9]*$/.test(symbolName)) {
+        components.add(symbolName);
+      }
+    }
+  }
+
+  return Array.from(components).sort();
+}
+
+function findPrimitivesSymbolParityViolations(
+  markdown: string,
+  primitivesSource: string,
+): string[] {
+  const violations: string[] = [];
+  const exportedComponents = parsePrimitivesExportedComponents(primitivesSource);
+
+  if (exportedComponents.length === 0) {
+    violations.push(`Could not parse exported component symbols from ${PRIMITIVES_PATH}`);
+    return violations;
+  }
+
+  const primitivesRow = markdown
+    .split(/\r?\n/)
+    .find(
+      (line) =>
+        line.trim().startsWith("|") &&
+        line.includes("`@turq/wallet-ui/primitives`") &&
+        line.includes(PRIMITIVES_PATH),
+    );
+
+  if (!primitivesRow) {
+    violations.push(`Could not find @turq/wallet-ui/primitives export table row in ${UX_DOC_PATH}`);
+    return violations;
+  }
+
+  const wildcardPrefixes = Array.from(
+    primitivesRow.matchAll(/`([A-Z][a-z][A-Za-z0-9]*)\*`/g),
+    (match) => match[1] ?? "",
+  ).filter(Boolean);
+
+  for (const component of exportedComponents) {
+    const matchesExact = primitivesRow.includes(`\`${component}\``);
+    const matchesWildcard = wildcardPrefixes.some((prefix) => component.startsWith(prefix));
+    if (!matchesExact && !matchesWildcard) {
+      violations.push(
+        `Exported component "${component}" from ${PRIMITIVES_PATH} is missing from the @turq/wallet-ui/primitives row in ${UX_DOC_PATH}`,
+      );
+    }
+  }
+
+  return violations;
+}
+
+function parseTargetSizeTokens(a11yCss: string): {
+  defaultSize: string | null;
+  coarseSize: string | null;
+} {
+  const rootMatch = /:root\s*\{[^}]*--turq-target-size:\s*([^;\s}]+)\s*;/s.exec(a11yCss);
+  const coarseMatch =
+    /@media\s*\(\s*pointer:\s*coarse\s*\)\s*\{[\s\S]*?:root\s*\{[^}]*--turq-target-size:\s*([^;\s}]+)\s*;/s.exec(
+      a11yCss,
+    );
+
+  return {
+    defaultSize: rootMatch?.[1]?.trim() ?? null,
+    coarseSize: coarseMatch?.[1]?.trim() ?? null,
+  };
+}
+
+function findTargetSizeContractViolations(markdown: string, a11yCss: string): string[] {
+  const violations: string[] = [];
+  const { defaultSize, coarseSize } = parseTargetSizeTokens(a11yCss);
+
+  if (!defaultSize) {
+    violations.push(`Could not parse :root --turq-target-size from ${A11Y_CSS_PATH}`);
+  }
+  if (!coarseSize) {
+    violations.push(
+      `Could not parse @media (pointer: coarse) --turq-target-size override from ${A11Y_CSS_PATH}`,
+    );
+  }
+  if (!defaultSize || !coarseSize) return violations;
+
+  const hitTargetLine = markdown
+    .split(/\r?\n/)
+    .find((line) => line.includes("`touch-target-24`") && line.includes(A11Y_CSS_PATH));
+
+  if (!hitTargetLine) {
+    violations.push(`Could not find Minimum Hit Targets bullet in ${UX_DOC_PATH}`);
+    return violations;
+  }
+
+  if (!hitTargetLine.includes("--turq-target-size")) {
+    violations.push(`Minimum Hit Targets bullet in ${UX_DOC_PATH} is missing "--turq-target-size"`);
+  }
+  if (!hitTargetLine.includes(defaultSize)) {
+    violations.push(
+      `Minimum Hit Targets bullet in ${UX_DOC_PATH} is missing default target size "${defaultSize}" from ${A11Y_CSS_PATH}`,
+    );
+  }
+  if (!hitTargetLine.includes("pointer: coarse")) {
+    violations.push(`Minimum Hit Targets bullet in ${UX_DOC_PATH} is missing "pointer: coarse"`);
+  }
+  if (!hitTargetLine.includes(coarseSize)) {
+    violations.push(
+      `Minimum Hit Targets bullet in ${UX_DOC_PATH} is missing coarse-pointer target size "${coarseSize}" from ${A11Y_CSS_PATH}`,
+    );
+  }
+
+  return violations;
+}
+
+function parsePulseErrorTestIds(pulseAppSource: string): string[] {
+  const ids = new Set<string>();
+  for (const match of pulseAppSource.matchAll(/testId="(pulse-[a-z-]+-error)"/g)) {
+    const id = match[1]?.trim();
+    if (id) ids.add(id);
+  }
+  return Array.from(ids).sort();
+}
+
+function findPulseErrorTestIdParityViolations(markdown: string, pulseAppSource: string): string[] {
+  const violations: string[] = [];
+  const expectedIds = parsePulseErrorTestIds(pulseAppSource);
+
+  if (expectedIds.length === 0) {
+    violations.push(`Could not find pulse-*-error testId props in ${PULSE_APP_PATH}`);
+    return violations;
+  }
+
+  const actionableErrorsLine = markdown
+    .split(/\r?\n/)
+    .find((line) => line.includes("**Actionable Errors:**"));
+
+  if (!actionableErrorsLine) {
+    violations.push(`Could not find Actionable Errors bullet in ${UX_DOC_PATH}`);
+    return violations;
+  }
+
+  for (const id of expectedIds) {
+    if (!actionableErrorsLine.includes(`\`${id}\``)) {
+      violations.push(
+        `Pulse error test ID "${id}" from ${PULSE_APP_PATH} is missing from Actionable Errors in ${UX_DOC_PATH}`,
+      );
+    }
+  }
+
+  return violations;
+}
+
+function parseSemanticListScanRoots(semanticHtmlTestSource: string): string[] {
+  const rootsMatch = /const\s+scanRoots\s*=\s*\[([\s\S]*?)\]\s*as\s*const/.exec(
+    semanticHtmlTestSource,
+  );
+  if (!rootsMatch?.[1]) return [];
+  return Array.from(rootsMatch[1].matchAll(/"([^"]+)"/g), (match) => match[1] ?? "").filter(
+    Boolean,
+  );
+}
+
+function findListRoleScopeParityViolations(
+  markdown: string,
+  semanticHtmlTestSource: string,
+): string[] {
+  const violations: string[] = [];
+  const scanRoots = parseSemanticListScanRoots(semanticHtmlTestSource);
+
+  if (scanRoots.length === 0) {
+    violations.push(`Could not parse scanRoots from ${SEMANTIC_HTML_TEST_PATH}`);
+    return violations;
+  }
+
+  const semanticsLine = markdown
+    .split(/\r?\n/)
+    .find((line) => line.includes("**Native HTML Semantics"));
+
+  if (!semanticsLine) {
+    violations.push(`Could not find Native HTML Semantics bullet in ${UX_DOC_PATH}`);
+    return violations;
+  }
+
+  if (semanticsLine.includes("every `list-none` `<ul>`/`<ol>`")) {
+    violations.push(`Stale list-none-only role="list" claim must not appear in ${UX_DOC_PATH}`);
+  }
+
+  for (const token of ['`role="list"`', "`list-disc`", "`list-decimal`", "`<nav>`"]) {
+    if (!semanticsLine.includes(token)) {
+      violations.push(`Native HTML Semantics bullet in ${UX_DOC_PATH} is missing ${token}`);
+    }
+  }
+
+  for (const root of scanRoots) {
+    if (!semanticsLine.includes(`\`${root}\``)) {
+      violations.push(
+        `role="list" scan root "${root}" from ${SEMANTIC_HTML_TEST_PATH} is missing from ${UX_DOC_PATH}`,
+      );
+    }
+  }
+
+  return violations;
+}
+
+function extractEmergencyPauseSection(markdown: string, docPath: string): string | null {
+  if (docPath === UX_DOC_PATH) {
+    const startIdx = markdown.indexOf("### Flow C: Emergency Pause");
+    if (startIdx === -1) return null;
+    const rest = markdown.slice(startIdx);
+    const endMatch = /\r?\n(?:---|## )/.exec(rest);
+    return endMatch ? rest.slice(0, endMatch.index) : rest;
+  }
+
+  const accordionMatch =
+    /<Accordion\s+title="Dual-layer emergency pause">([\s\S]*?)<\/Accordion>/.exec(markdown);
+  return accordionMatch?.[1] ?? null;
+}
+
+function findEmergencyPauseContractViolations(
+  markdown: string,
+  docPath: string,
+  fullApprovalSource: string,
+): string[] {
+  const violations: string[] = [];
+
+  const handleConfirmStart = fullApprovalSource.indexOf("const handleConfirm = async () => {");
+  const handleConfirmSlice =
+    handleConfirmStart === -1 ? "" : fullApprovalSource.slice(handleConfirmStart);
+  const onChainIdx = handleConfirmSlice.indexOf("submitOnChainFreeze(");
+  const freezeApiIdx = handleConfirmSlice.indexOf("freezeWallet(");
+
+  if (onChainIdx === -1 || freezeApiIdx === -1 || onChainIdx > freezeApiIdx) {
+    violations.push(
+      `${FULL_APPROVAL_SCREEN_PATH} does not submit submitOnChainFreeze before freezeWallet`,
+    );
+  }
+  if (
+    !fullApprovalSource.includes("pendingTxHash") ||
+    !fullApprovalSource.includes("<ReviewErrorBox")
+  ) {
+    violations.push(
+      `${FULL_APPROVAL_SCREEN_PATH} is missing pendingTxHash retry reuse or ReviewErrorBox recovery`,
+    );
+  }
+
+  const section = extractEmergencyPauseSection(markdown, docPath);
+  if (!section) {
+    violations.push(`Could not find Emergency Pause section in ${docPath}`);
+    return violations;
+  }
+
+  if (
+    /Triggers the off-chain MCP lock[^.]*immediately and optionally submits/i.test(section) ||
+    /freezes AI agent tokens[^.]*and optionally submits/i.test(section)
+  ) {
+    violations.push(`Stale server-first Emergency Pause wording found in ${docPath}`);
+  }
+
+  const setFrozenIdx = section.indexOf("set_frozen");
+  const serverFreezeMatch = /\/freeze|turq-server/.exec(section);
+  if (setFrozenIdx === -1) {
+    violations.push(`Emergency Pause section in ${docPath} is missing set_frozen`);
+  }
+  if (!serverFreezeMatch) {
+    violations.push(`Emergency Pause section in ${docPath} is missing server freeze reference`);
+  }
+  if (setFrozenIdx !== -1 && serverFreezeMatch && setFrozenIdx > serverFreezeMatch.index) {
+    violations.push(
+      `Emergency Pause section in ${docPath} describes server freeze before on-chain set_frozen`,
+    );
+  }
+
+  if (!section.includes("pendingTxHash")) {
+    violations.push(`Emergency Pause section in ${docPath} is missing pendingTxHash retry reuse`);
+  }
+  if (!/undeployed|not deployed on-chain/i.test(section) || !/server-only/i.test(section)) {
+    violations.push(
+      `Emergency Pause section in ${docPath} is missing undeployed server-only fallback`,
+    );
+  }
+  if (!section.includes("ReviewErrorBox") || !/retry/i.test(section)) {
+    violations.push(
+      `Emergency Pause section in ${docPath} is missing inline ReviewErrorBox retry recovery`,
+    );
+  }
+
+  return violations;
+}
+
 describe("UX docs parity guard", () => {
   const uxDoc = readFileSync(resolve(repoRoot, UX_DOC_PATH), "utf8");
   const dappDoc = readFileSync(resolve(repoRoot, DAPP_DOC_PATH), "utf8");
@@ -728,9 +1036,16 @@ describe("UX docs parity guard", () => {
   const mintlifyRecoveryDoc = readFileSync(resolve(repoRoot, MINTLIFY_RECOVERY_DOC_PATH), "utf8");
   const baseCss = readFileSync(resolve(repoRoot, BASE_CSS_PATH), "utf8");
   const a11yCss = readFileSync(resolve(repoRoot, A11Y_CSS_PATH), "utf8");
+  const primitivesSource = readFileSync(resolve(repoRoot, PRIMITIVES_PATH), "utf8");
+  const semanticHtmlTestSource = readFileSync(resolve(repoRoot, SEMANTIC_HTML_TEST_PATH), "utf8");
+  const fullApprovalScreenSource = readFileSync(
+    resolve(repoRoot, FULL_APPROVAL_SCREEN_PATH),
+    "utf8",
+  );
   const walletTourSource = readFileSync(resolve(repoRoot, WALLET_TOUR_PATH), "utf8");
   const recoveryModalSource = readFileSync(resolve(repoRoot, RECOVERY_PHRASE_MODAL_PATH), "utf8");
   const pulseIndexCss = readFileSync(resolve(repoRoot, PULSE_INDEX_CSS_PATH), "utf8");
+  const pulseAppSource = readFileSync(resolve(repoRoot, PULSE_APP_PATH), "utf8");
   const liveDeferredRowUsage = countLiveDeferredRowUsage();
   const pkgJson = JSON.parse(
     readFileSync(resolve(repoRoot, PACKAGE_JSON_PATH), "utf8"),
@@ -850,6 +1165,37 @@ describe("UX docs parity guard", () => {
     expect(
       findSegmentedTablistScrollClassViolations(uxDoc, SEGMENTED_TABLIST_SCROLL_CLASS),
       `SEGMENTED_TABLIST_SCROLL_CLASS tokens in ${UX_DOC_PATH} diverged from segmented-control.tsx`,
+    ).toEqual([]);
+  });
+
+  it("keeps primitives.ts exports, coarse-pointer target sizes, Pulse error IDs, four-root role=list scope, and chain-first Emergency Pause aligned with source", () => {
+    expect(
+      findPrimitivesSymbolParityViolations(uxDoc, primitivesSource),
+      `@turq/wallet-ui/primitives export table row in ${UX_DOC_PATH} diverged from ${PRIMITIVES_PATH}`,
+    ).toEqual([]);
+    expect(
+      findTargetSizeContractViolations(uxDoc, a11yCss),
+      `Minimum Hit Targets documentation in ${UX_DOC_PATH} diverged from ${A11Y_CSS_PATH}`,
+    ).toEqual([]);
+    expect(
+      findPulseErrorTestIdParityViolations(uxDoc, pulseAppSource),
+      `Pulse error test IDs in ${UX_DOC_PATH} diverged from ${PULSE_APP_PATH}`,
+    ).toEqual([]);
+    expect(
+      findListRoleScopeParityViolations(uxDoc, semanticHtmlTestSource),
+      `role="list" scope in ${UX_DOC_PATH} diverged from ${SEMANTIC_HTML_TEST_PATH}`,
+    ).toEqual([]);
+    expect(
+      findEmergencyPauseContractViolations(uxDoc, UX_DOC_PATH, fullApprovalScreenSource),
+      `Flow C Emergency Pause documentation in ${UX_DOC_PATH} diverged from ${FULL_APPROVAL_SCREEN_PATH}`,
+    ).toEqual([]);
+    expect(
+      findEmergencyPauseContractViolations(
+        mintlifyRecoveryDoc,
+        MINTLIFY_RECOVERY_DOC_PATH,
+        fullApprovalScreenSource,
+      ),
+      `Emergency Pause accordion in ${MINTLIFY_RECOVERY_DOC_PATH} diverged from ${FULL_APPROVAL_SCREEN_PATH}`,
     ).toEqual([]);
   });
 
@@ -1061,5 +1407,83 @@ describe("UX docs parity guard", () => {
     );
     expect(segmentedScrollViolations).toHaveLength(1);
     expect(segmentedScrollViolations[0]).toContain("overscroll-x-contain");
+
+    const stalePrimitivesDoc = uxDoc
+      .replace(
+        "`ActionRetryBanner` (`ACTION_RETRY_BANNER_BASE_CLASS`, `ActionRetryBannerProps`), ",
+        "",
+      )
+      .replace("`FocusRecoveryBoundary` & `FocusRecoveryBoundaryProps`, ", "");
+    const primitivesViolations = findPrimitivesSymbolParityViolations(
+      stalePrimitivesDoc,
+      primitivesSource,
+    );
+    expect(primitivesViolations).toHaveLength(2);
+    expect(primitivesViolations[0]).toContain("ActionRetryBanner");
+    expect(primitivesViolations[1]).toContain("FocusRecoveryBoundary");
+
+    const staleTargetSizeDoc = uxDoc
+      .replace(", `--turq-target-size`", "")
+      .replace(
+        "Enforce WCAG 2.2 SC 2.5.8 minimum hit targets via `--turq-target-size: 24px` in `:root` — expanded to `--turq-target-size: 44px` inside `@media (pointer: coarse)` for touch pointers — consumed by `@utility touch-target-24`",
+        "Enforce WCAG 2.2 SC 2.5.8 `24x24px` minimum target sizes via the `@utility touch-target-24` rule",
+      );
+    const targetSizeViolations = findTargetSizeContractViolations(staleTargetSizeDoc, a11yCss);
+    expect(targetSizeViolations.length).toBeGreaterThanOrEqual(3);
+    expect(targetSizeViolations.some((v) => v.includes("--turq-target-size"))).toBe(true);
+    expect(targetSizeViolations.some((v) => v.includes("pointer: coarse"))).toBe(true);
+    expect(targetSizeViolations.some((v) => v.includes("44px"))).toBe(true);
+
+    const stalePulseErrorsDoc = uxDoc.replace("`pulse-connect-error`, ", "");
+    const pulseErrorViolations = findPulseErrorTestIdParityViolations(
+      stalePulseErrorsDoc,
+      pulseAppSource,
+    );
+    expect(pulseErrorViolations).toHaveLength(1);
+    expect(pulseErrorViolations[0]).toContain("pulse-connect-error");
+
+    const staleListRoleDoc = uxDoc.replace(
+      'every `<ul>` or `<ol>` outside `<nav>` without `list-disc` or `list-decimal` across all four workspace frontend roots (`packages/wallet-ui/src`, `apps/web/src`, `apps/extension`, and `apps/pulse/src`, enforced by `packages/wallet-ui/src/components/__tests__/semantic-html.test.tsx`) declares explicit `role="list"`',
+      'every `list-none` `<ul>`/`<ol>` outside `<nav>` across `packages/wallet-ui/src` and `apps/pulse/src` declares explicit `role="list"`',
+    );
+    const listRoleViolations = findListRoleScopeParityViolations(
+      staleListRoleDoc,
+      semanticHtmlTestSource,
+    );
+    expect(listRoleViolations.length).toBeGreaterThanOrEqual(4);
+    expect(listRoleViolations.some((v) => v.includes("list-none"))).toBe(true);
+    expect(listRoleViolations.some((v) => v.includes("list-disc"))).toBe(true);
+    expect(listRoleViolations.some((v) => v.includes("apps/web/src"))).toBe(true);
+    expect(listRoleViolations.some((v) => v.includes("apps/extension"))).toBe(true);
+
+    const staleUxPauseFlowDoc = uxDoc.replace(
+      /### Flow C: Emergency Pause[\s\S]*?(?=\r?\n---)/,
+      `### Flow C: Emergency Pause\n\n- Accessible from **\`AccountMenu\`**, **\`Assistants\`**, and **\`Settings\`**.\n- Triggers the off-chain MCP lock (\`POST /api/v1/wallets/{c_address}/freeze\`) immediately and optionally submits an on-chain \`TurqAccount.set_frozen(true)\` transaction.`,
+    );
+    const uxPauseFlowViolations = findEmergencyPauseContractViolations(
+      staleUxPauseFlowDoc,
+      UX_DOC_PATH,
+      fullApprovalScreenSource,
+    );
+    expect(uxPauseFlowViolations.length).toBeGreaterThanOrEqual(4);
+    expect(uxPauseFlowViolations.some((v) => v.includes("server-first"))).toBe(true);
+    expect(uxPauseFlowViolations.some((v) => v.includes("pendingTxHash"))).toBe(true);
+    expect(uxPauseFlowViolations.some((v) => v.includes("server-only"))).toBe(true);
+    expect(uxPauseFlowViolations.some((v) => v.includes("ReviewErrorBox"))).toBe(true);
+
+    const staleMintlifyPauseDoc = mintlifyRecoveryDoc.replace(
+      /<Accordion title="Dual-layer emergency pause">[\s\S]*?<\/Accordion>/,
+      `<Accordion title="Dual-layer emergency pause">\n    Triggering **Emergency pause** in Turq Wallet freezes AI agent tokens and cancels all \`PENDING_APPROVAL\` requests in \`turq-server\`, and optionally submits \`TurqAccount::set_frozen(true)\` on-chain so no token transfers can pass \`__check_auth\` until you explicitly unpause (\`set_frozen(false)\`).\n  </Accordion>`,
+    );
+    const mintlifyPauseViolations = findEmergencyPauseContractViolations(
+      staleMintlifyPauseDoc,
+      MINTLIFY_RECOVERY_DOC_PATH,
+      fullApprovalScreenSource,
+    );
+    expect(mintlifyPauseViolations.length).toBeGreaterThanOrEqual(4);
+    expect(mintlifyPauseViolations.some((v) => v.includes("server-first"))).toBe(true);
+    expect(mintlifyPauseViolations.some((v) => v.includes("pendingTxHash"))).toBe(true);
+    expect(mintlifyPauseViolations.some((v) => v.includes("server-only"))).toBe(true);
+    expect(mintlifyPauseViolations.some((v) => v.includes("ReviewErrorBox"))).toBe(true);
   });
 });
