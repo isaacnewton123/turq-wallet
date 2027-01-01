@@ -202,7 +202,11 @@ jobs:
                 docs/cryptography.md|scripts/verify-security-docs-parity.mjs)
                   security_docs_parity=true
                   ;;
-                docs/ux-and-design-system.md)
+                docs/ux-and-design-system.md|docs/dapp-integration.md)
+                  ux_docs_parity=true
+                  ;;
+                mintlify/dapp-integration.mdx|mintlify/quickstart.mdx|mintlify/architecture.mdx)
+                  docs=true
                   ux_docs_parity=true
                   ;;
                 mintlify/*|scripts/verify-api-docs-parity.mjs)

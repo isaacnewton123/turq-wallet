@@ -69,6 +69,8 @@ pre-commit:
         - "scripts/verify-security-docs-parity.mjs"
         - "AGENTS.md"
         - "CONTRIBUTING.md"
+        - "docs/security-and-testing.md"
+        - ".github/PULL_REQUEST_TEMPLATE.md"
         - "apps/*/package.json"
         - "packages/*/package.json"
         - "apps/*/scripts/*.{js,mjs,cjs,ts,mts,cts}"
@@ -114,7 +116,12 @@ pre-commit:
     ux-docs-parity:
       glob:
         - "docs/ux-and-design-system.md"
+        - "docs/dapp-integration.md"
+        - "mintlify/dapp-integration.mdx"
+        - "mintlify/quickstart.mdx"
+        - "mintlify/architecture.mdx"
         - "packages/wallet-ui/src/styles/base.css"
         - "packages/wallet-ui/package.json"
+        - "packages/wallet-ui/src/components/fluid-button.tsx"
         - "packages/wallet-ui/src/lib/__tests__/ux-docs-parity.test.ts"
       run: pnpm --filter @turq/wallet-ui exec vitest run src/lib/__tests__/ux-docs-parity.test.ts
