@@ -228,7 +228,7 @@ describe("release governance policy and CLI parsing", () => {
     assert.deepEqual(policy.branchRuleset.include, ["~DEFAULT_BRANCH"]);
     assert.deepEqual(
       policy.branchRuleset.rules.map((rule) => (typeof rule === "string" ? rule : rule.type)),
-      ["deletion", "non_fast_forward", "pull_request", "required_status_checks", "merge_queue"],
+      ["deletion", "non_fast_forward", "pull_request", "required_status_checks"],
     );
     const statusChecksRule = policy.branchRuleset.rules.find(
       (rule) => typeof rule === "object" && rule.type === "required_status_checks",
@@ -441,7 +441,7 @@ describe("sync-release-governance against mock GitHub API", () => {
     }
   });
 
-  it("detects and remediates branchRuleset drift including missing CI Status, missing merge_queue, and drifted parameters", async () => {
+  it("detects and remediates branchRuleset drift including missing CI Status and drifted parameters", async () => {
     const policy = loadPolicy(POLICY_PATH);
     const mock = createMockGitHubServer({
       rulesets: [
@@ -523,11 +523,6 @@ describe("sync-release-governance against mock GitHub API", () => {
           f.includes(
             'Branch ruleset "Protect main branch" is missing required rule "non_fast_forward"',
           ),
-        ),
-      );
-      assert.ok(
-        driftCheck.findings.some((f) =>
-          f.includes('Branch ruleset "Protect main branch" is missing required rule "merge_queue"'),
         ),
       );
       assert.ok(

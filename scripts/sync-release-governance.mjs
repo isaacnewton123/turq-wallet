@@ -5,8 +5,8 @@
  * Manages and verifies the `release` deployment environment (required reviewers
  * and `v*` custom tag deployment policy), the `v*` tag immutability ruleset
  * (`deletion` and `non_fast_forward`), and the `main` branch ruleset
- * (`deletion`, `non_fast_forward`, `pull_request`, `required_status_checks`,
- * and `merge_queue`) declared in `.github/release-governance.json`.
+ * (`deletion`, `non_fast_forward`, `pull_request`, and `required_status_checks`)
+ * declared in `.github/release-governance.json`.
  *
  * Uses only Node.js built-in modules and global `fetch` (no runtime dependencies).
  *
