@@ -57,7 +57,7 @@ Every Turq Smart Account address derives deterministically from a 24-word Englis
   <Tab title="Admin proofs (turq:admin-proof:v1)">
     - Context string: `b"turq:admin-proof:v1"` (19 bytes)
     - Domain and payload: Privileged API calls (`domain = "turq-admin:v1"`) bind `METHOD\nPATH_AND_QUERY\nSHA256(BODY)\nNONCE` inside the `Turq Signed Message` digest.
-    - Live verification and replay protection: `turq-server` validates headers (`X-Turq-Address`, `X-Turq-Timestamp` within ±60s, `X-Turq-Nonce`, `X-Turq-Signature`), resolves the live on-chain `OwnerPk` via `resolve_active_wallet_pk` (syncing rotated keys to SQLite), verifies the ML-DSA-65 signature under `b"turq:admin-proof:v1"`, and only then consumes the single-use nonce in SQLite `admin_nonces`.
+    - Live verification and replay protection: `turq-server` enforces pre-authentication per-IP (`300/h`) and global (`3000/h`) `check_admin_auth` rate limits (HTTP `429 RATE_LIMITED` with `Retry-After`) before any outbound Soroban RPC `OwnerPk` lookup, validates headers (`X-Turq-Address`, `X-Turq-Timestamp` within ±60s, `X-Turq-Nonce`, `X-Turq-Signature`), resolves the live on-chain `OwnerPk` via `resolve_active_wallet_pk` (syncing rotated keys to SQLite), verifies the ML-DSA-65 signature under `b"turq:admin-proof:v1"`, and only then consumes the single-use nonce in SQLite `admin_nonces`.
   </Tab>
 </Tabs>
 

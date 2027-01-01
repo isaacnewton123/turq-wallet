@@ -118,6 +118,7 @@ describe("shared wallet-ui CSS scroll-padding tokens (WCAG 2.2 SC 2.4.11 / C43)"
     expect(baseCss).toMatch(
       /\.turq-scroll\s*\{[^}]*--scrollbar-thumb:\s*var\(--input-border\);[^}]*--scrollbar-track:\s*transparent;[^}]*scrollbar-color:\s*var\(--scrollbar-thumb\)\s+var\(--scrollbar-track\);[^}]*scrollbar-gutter:\s*stable;/s,
     );
+    expect(baseCss).toMatch(/\.turq-scroll\s*\{[^}]*overscroll-behavior:\s*contain;/s);
     expect(baseCss).toMatch(
       /@media\s*\(prefers-contrast:\s*more\)\s*\{\s*\.turq-scroll\s*\{[^}]*--scrollbar-thumb:\s*var\(--on-surface\);[^}]*--scrollbar-track:\s*var\(--surface\);/s,
     );

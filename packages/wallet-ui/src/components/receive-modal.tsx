@@ -5,8 +5,8 @@ import { AlertTriangle, ExternalLink, QrCode, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { usePlatformServices } from "../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletUi } from "../context/wallet-context";
-import type { AnnounceNoticeOptions, ToastKind } from "../types";
 import { AccessibleDialog } from "./accessible-dialog";
+import { CompactTextLink } from "./compact-target";
 import { CopyButton } from "./copy-button";
 import { fluidButtonClassName } from "./fluid-button";
 
@@ -36,7 +36,7 @@ function buildQrPathData(matrix: QrMatrix): string {
 export function ReceiveModal() {
   const { identity } = useWalletAuth();
   const { receiveModalOpen } = useWalletUi();
-  const { closeReceiveModal, announceNotice } = useWalletActions();
+  const { closeReceiveModal } = useWalletActions();
 
   if (!receiveModalOpen || !identity) return null;
 
@@ -45,20 +45,11 @@ export function ReceiveModal() {
       key={identity.c_address}
       cAddress={identity.c_address}
       onClose={closeReceiveModal}
-      announceNotice={announceNotice}
     />
   );
 }
 
-function ReceiveModalDialog({
-  cAddress,
-  onClose,
-  announceNotice,
-}: {
-  cAddress: string;
-  onClose: () => void;
-  announceNotice: (kind: ToastKind, text: string, options?: AnnounceNoticeOptions) => void;
-}) {
+function ReceiveModalDialog({ cAddress, onClose }: { cAddress: string; onClose: () => void }) {
   const { services } = usePlatformServices();
   const [qrMatrix, setQrMatrix] = useState<QrMatrix | null>(null);
 
@@ -159,12 +150,6 @@ function ReceiveModalDialog({
             copiedLabel="Address copied"
             errorLabel="Copy failed"
             iconClassName="h-4 w-4"
-            onCopySuccess={() =>
-              announceNotice("success", "Wallet address copied.", { durationMs: 2400 })
-            }
-            onCopyError={() =>
-              announceNotice("error", "Could not copy wallet address. Select and copy it manually.")
-            }
             liveStatus={{
               copiedMessage: "Wallet address copied.",
               errorMessage: "Could not copy wallet address. Select and copy it manually.",
@@ -175,15 +160,15 @@ function ReceiveModalDialog({
             )}
           />
 
-          <a
+          <CompactTextLink
             href={services.stroops.stellarExpertContractUrl(cAddress)}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
+            className="gap-1.5 text-xs font-semibold text-primary hover:underline"
           >
             View on StellarExpert
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-          </a>
+          </CompactTextLink>
 
           <p className="text-center text-xs text-muted">
             Send XLM, USDC, or any supported Stellar Testnet token to this address.

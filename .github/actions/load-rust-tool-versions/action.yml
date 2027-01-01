@@ -1,5 +1,5 @@
 name: Load Pinned Rust Tool Versions
-description: Export pinned stellar-cli and wasm-pack versions to GITHUB_ENV and step outputs
+description: Export pinned stellar-cli values to GITHUB_ENV and step outputs, and pinned wasm-pack version to step outputs only
 
 outputs:
   stellar-cli-version:

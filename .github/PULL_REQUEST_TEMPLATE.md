@@ -26,7 +26,7 @@ See [CONTRIBUTING.md](https://github.com/isaacnewton123/turq-wallet/blob/main/CO
 - [ ] Dependency audits (if applicable): `cargo deny check advisories licenses bans sources` and `pnpm audit:js` (`pnpm audit --audit-level=high`)
 - [ ] Frontend & shared packages (if applicable): `lint`, `typecheck`/`compile`, unit tests, builds, startup bundle guardrails (`scripts/verify-bundle-guardrails.mjs` / `pnpm verify:bundles`), and E2E suites
 - [ ] Workflows & CI tooling (if applicable): `actionlint -shellcheck`, `pnpm verify:ci-filters`, `pnpm verify:api-docs`, and `pnpm verify:security-docs`
-- [ ] Mintlify & security docs (if applicable): `mint validate`, `mint broken-links`, `pnpm verify:api-docs`, and `pnpm verify:security-docs`
+- [ ] Mintlify, security & UX docs (if applicable): `mint validate`, `mint broken-links`, `pnpm verify:api-docs`, `pnpm verify:security-docs`, and `ux-docs-parity` (`pnpm --filter @turq/wallet-ui exec vitest run src/lib/__tests__/ux-docs-parity.test.ts`)
 
 ## Security Checklist
 
