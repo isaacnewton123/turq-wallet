@@ -1392,40 +1392,7 @@ async fn submit_approval_handler(
             {
                 // If the wallet was frozen or the token was revoked while the pre-broadcast call
                 // was in flight, immediately cancel the reverted approval instead of leaving it pending.
-                let wallet_frozen = state
-                    .db
-                    .get_wallet(&reverted.c_address)
-                    .await
-                    .ok()
-                    .flatten()
-                    .is_some_and(|w| w.is_frozen);
-                let token_revoked = state
-                    .db
-                    .is_token_revoked(&reverted.token_id)
-                    .await
-                    .unwrap_or(false);
-                if wallet_frozen || token_revoked {
-                    let cancel_reason = if wallet_frozen {
-                        "cancelled due to emergency wallet freeze"
-                    } else {
-                        "scoped agent token was revoked by wallet owner"
-                    };
-                    if let Ok(cancelled) = state
-                        .db
-                        .transition_approval(
-                            &approval_id,
-                            ApprovalStatus::CancelledByFreeze,
-                            None,
-                            Some(cancel_reason.to_owned()),
-                            "system",
-                        )
-                        .await
-                    {
-                        state.emit_approval_event(&cancelled);
-                    }
-                } else {
-                    state.emit_approval_event(&reverted);
-                }
+                let _ = state.finalize_reverted_approval(&reverted, false).await;
             }
             Err(err)
         }
