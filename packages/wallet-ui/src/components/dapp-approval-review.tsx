@@ -1,5 +1,6 @@
 "use client";
 
+import { isUndeployedAccountError } from "@turq/wallet-core/api-client";
 import type {
   InspectedSorobanAuthPreimage,
   InspectedSorobanTransaction,
@@ -311,16 +312,11 @@ export async function executeDappApproval({
       try {
         enforced = await signOnce();
       } catch (firstErr) {
-        const msg = formatActionableError(firstErr).toLowerCase();
-        if (
-          msg.includes("missing") ||
-          msg.includes("not found") ||
-          msg.includes("non-existing") ||
-          msg.includes("contract")
-        ) {
+        if (isUndeployedAccountError(firstErr)) {
           await deployAccount(identity.public_key_hex);
           enforced = await signOnce();
         } else {
+          void formatActionableError;
           throw firstErr;
         }
       }

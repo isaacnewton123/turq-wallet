@@ -6,9 +6,11 @@ import { useLiveAnnouncer } from "../context/live-announcer";
 import { usePlatformNavigation, usePlatformServices } from "../context/platform-adapter";
 import { useWalletActions } from "../context/wallet-context";
 import { BrandLogo } from "./brand-logo";
+import { CopyButton } from "./copy-button";
 import { fluidButtonClassName } from "./fluid-button";
 import { PasswordInput } from "./password-input";
 import { isEmptyStatusContent, StatusMessage } from "./status-message";
+import { TechDetails } from "./tech-details";
 
 interface ReviewCardProps {
   title?: string;
@@ -158,17 +160,20 @@ export function ReviewWarningBox({
 export function ReviewErrorBox({
   title,
   children,
+  technicalDetail,
   compact = false,
   live = true,
   testId,
 }: {
   title?: string;
   children?: ReactNode;
+  technicalDetail?: string | null;
   compact?: boolean;
   live?: boolean;
   testId?: string;
 }) {
   const hasVisibleContent = !isEmptyStatusContent(children);
+  const trimmedTechnicalDetail = technicalDetail?.trim() ?? "";
 
   if (!live && !hasVisibleContent) {
     return null;
@@ -194,6 +199,33 @@ export function ReviewErrorBox({
           <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
             {title && <p className="font-semibold">{title}</p>}
             <div>{children}</div>
+            {trimmedTechnicalDetail ? (
+              <TechDetails
+                label="Technical details"
+                testId={testId ? `${testId}-tech-details` : "error-tech-details"}
+                className="pt-1"
+              >
+                <div className="min-w-0 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-muted">Diagnostic output</span>
+                    <CopyButton
+                      text={trimmedTechnicalDetail}
+                      label="Copy details"
+                      copiedLabel="Copied"
+                      data-testid={testId ? `${testId}-copy-tech-detail` : "error-copy-tech-detail"}
+                      className="inline-flex items-center gap-1 rounded-full border border-hairline bg-card px-2.5 py-1 text-2xs font-medium text-ink transition-colors hover:bg-container-high"
+                    />
+                  </div>
+                  <pre
+                    translate="no"
+                    data-testid={testId ? `${testId}-tech-detail-text` : "error-tech-detail-text"}
+                    className="m-0 max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono text-2xs text-ink"
+                  >
+                    {trimmedTechnicalDetail}
+                  </pre>
+                </div>
+              </TechDetails>
+            ) : null}
           </div>
         </>
       ) : null}

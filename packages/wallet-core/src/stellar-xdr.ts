@@ -11,6 +11,7 @@ import {
   TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
+import { WalletClientError } from "./error-catalog";
 import { RPC_SIMULATION_TIMEOUT_MS, fetchWithTimeout } from "./fetch-with-timeout";
 import { STELLAR_TESTNET_PASSPHRASE, isValidRecipientAddress } from "./stroops-format";
 
@@ -289,17 +290,33 @@ export async function simulateRawRpc(
     signal: options?.signal,
   });
   if (!resp.ok) {
-    throw new Error(`Soroban RPC simulateTransaction failed (HTTP ${resp.status})`);
+    throw new WalletClientError(
+      "RPC_UNAVAILABLE",
+      undefined,
+      `Soroban RPC simulateTransaction failed (HTTP ${resp.status})`,
+    );
   }
   const decoded = (await resp.json()) as RawJsonRpcSimResponse;
   if (decoded.error) {
-    throw new Error(`Soroban RPC error (${decoded.error.code}): ${decoded.error.message}`);
+    throw new WalletClientError(
+      "RPC_UNAVAILABLE",
+      undefined,
+      `Soroban RPC error (${decoded.error.code}): ${decoded.error.message}`,
+    );
   }
   if (!decoded.result) {
-    throw new Error("Soroban RPC simulateTransaction returned an empty result");
+    throw new WalletClientError(
+      "RPC_UNAVAILABLE",
+      undefined,
+      "Soroban RPC simulateTransaction returned an empty result",
+    );
   }
   if (decoded.result.error) {
-    throw new Error(`Soroban simulation failed: ${decoded.result.error}`);
+    throw new WalletClientError(
+      "RPC_SIMULATION_FAILED",
+      undefined,
+      `Soroban simulation failed: ${decoded.result.error}`,
+    );
   }
   return decoded.result;
 }

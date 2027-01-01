@@ -2,6 +2,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WalletClientError } from "@turq/wallet-core/error-catalog";
 import * as realStellarXdr from "@turq/wallet-core/stellar-xdr";
 import {
   NATIVE_XLM_SAC_TESTNET,
@@ -235,6 +236,61 @@ describe("executeDappApproval", () => {
     ).rejects.toThrow(/256-node safety limit/);
 
     expect(cryptoWorker.signSorobanAuth).not.toHaveBeenCalled();
+  });
+
+  it("auto-deploys undeployed wallet accounts from technicalDetail even when summary copy has no missing-account keywords", async () => {
+    const unsignedXdr = makeSorobanTxXdr({
+      outerContractId: NATIVE_XLM_SAC_TESTNET,
+      outerMethod: "transfer",
+      authEntries: [
+        makeSorobanAuthEntry({
+          walletCAddress: TEST_WALLET_C,
+          nonce: 1n,
+          contractId: NATIVE_XLM_SAC_TESTNET,
+          functionName: "transfer",
+        }),
+      ],
+    });
+    const deployAccount = vi.fn(async () => ({ deployed: true }));
+    const signAndEnforceEnvelope = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new WalletClientError(
+          "RPC_SIMULATION_FAILED",
+          undefined,
+          "Soroban simulation failed: HostError: Error(Storage, MissingValue)",
+        ),
+      )
+      .mockResolvedValueOnce({
+        enforcingTxXdr: "SIGNED_XDR_B64",
+        minResourceFeeStroops: "1234",
+      });
+
+    const result = await executeDappApproval({
+      request: { method: "turq:sign_transaction", unsignedXdr },
+      identity,
+      cryptoWorker: {
+        signOffchainMessage: vi.fn(),
+        signSorobanAuth: vi.fn(async () => "dd".repeat(32)),
+      },
+      deployAccount,
+      getStellarRpcUrl: () => "https://soroban-testnet.stellar.org",
+      formatActionableError: () => "Plain summary with no keywords",
+      loadStellarXdr: async () => ({
+        ...realStellarXdr,
+        resolveExpirationLedger: async () => 50_000,
+        signAndEnforceEnvelope,
+      }),
+    });
+
+    expect(deployAccount).toHaveBeenCalledTimes(1);
+    expect(deployAccount).toHaveBeenCalledWith(identity.public_key_hex);
+    expect(signAndEnforceEnvelope).toHaveBeenCalledTimes(2);
+    expect(result).toEqual({
+      cAddress: TEST_WALLET_C,
+      signedXdr: "SIGNED_XDR_B64",
+      minResourceFeeStroops: "1234",
+    });
   });
 });
 

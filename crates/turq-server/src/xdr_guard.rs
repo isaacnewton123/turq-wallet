@@ -41,9 +41,12 @@ pub fn parse_v1_envelope(xdr_b64: &str) -> Result<TransactionV1Envelope, AppErro
     match env {
         TransactionEnvelope::Tx(tx_env) => Ok(tx_env),
         TransactionEnvelope::TxV0(_) | TransactionEnvelope::TxFeeBump(_) => {
-            Err(AppError::forbidden(
+            let detail = "only TransactionV1Envelope payloads are accepted for fee sponsorship";
+            tracing::warn!(code = "UNSUPPORTED_ENVELOPE_TYPE", "{detail}");
+            Err(AppError::forbidden_with_detail(
                 "UNSUPPORTED_ENVELOPE_TYPE",
-                "only TransactionV1Envelope payloads are accepted for fee sponsorship",
+                "This transaction format is not supported for sponsored submission.",
+                detail,
             ))
         }
     }
@@ -64,17 +67,27 @@ pub fn validate_sponsored_xdr(
     let tx = env.tx;
 
     if tx.operations.len() != 1 {
-        return Err(AppError::forbidden(
+        let detail = format!(
+            "sponsored transactions must contain exactly one Soroban operation (got {})",
+            tx.operations.len()
+        );
+        tracing::warn!(code = "RELAYER_SINGLE_OP_REQUIRED", "{detail}");
+        return Err(AppError::forbidden_with_detail(
             "RELAYER_SINGLE_OP_REQUIRED",
-            "sponsored transactions must contain exactly one Soroban operation",
+            "Only single-action transactions are supported for sponsored submission.",
+            detail,
         ));
     }
 
     let op = &tx.operations[0];
     if op.source_account.is_some() {
-        return Err(AppError::forbidden(
+        let detail =
+            "operation-level source_account overrides are prohibited on sponsored transactions";
+        tracing::warn!(code = "RELAYER_OP_SOURCE_FORBIDDEN", "{detail}");
+        return Err(AppError::forbidden_with_detail(
             "RELAYER_OP_SOURCE_FORBIDDEN",
-            "operation-level source_account overrides are prohibited on sponsored transactions",
+            "This transaction cannot be sponsored because of its account settings.",
+            detail,
         ));
     }
 
@@ -85,9 +98,13 @@ pub fn validate_sponsored_xdr(
     match &op.body {
         OperationBody::InvokeHostFunction(ihf) => {
             if !matches!(ihf.host_function, HostFunction::InvokeContract(_)) {
-                return Err(AppError::forbidden(
+                let detail =
+                    "only HostFunction::InvokeContract may be sponsored via external endpoints";
+                tracing::warn!(code = "RELAYER_HOST_FN_FORBIDDEN", "{detail}");
+                return Err(AppError::forbidden_with_detail(
                     "RELAYER_HOST_FN_FORBIDDEN",
-                    "only HostFunction::InvokeContract may be sponsored via external endpoints",
+                    "This type of contract action is not supported for sponsored submission.",
+                    detail,
                 ));
             }
             for entry in ihf.auth.iter() {
@@ -96,9 +113,12 @@ pub fn validate_sponsored_xdr(
         }
         OperationBody::ExtendFootprintTtl(_) | OperationBody::RestoreFootprint(_) => {}
         _ => {
-            return Err(AppError::forbidden(
+            let detail = "only Soroban InvokeContract, ExtendFootprintTtl, and RestoreFootprint operations may be sponsored";
+            tracing::warn!(code = "RELAYER_OPERATION_FORBIDDEN", "{detail}");
+            return Err(AppError::forbidden_with_detail(
                 "RELAYER_OPERATION_FORBIDDEN",
-                "only Soroban InvokeContract, ExtendFootprintTtl, and RestoreFootprint operations may be sponsored",
+                "This type of transaction is not supported for sponsored submission.",
+                detail,
             ));
         }
     }
@@ -111,24 +131,37 @@ fn check_auth_entry_no_relayer(
     relayer_sc_address: &ScAddress,
 ) -> Result<(), AppError> {
     match &entry.credentials {
-        SorobanCredentials::SourceAccount => Err(AppError::forbidden(
-            "RELAYER_AUTH_FORBIDDEN",
-            "SorobanCredentials::SourceAccount is prohibited on externally sponsored transactions",
-        )),
+        SorobanCredentials::SourceAccount => {
+            let detail =
+                "SorobanCredentials::SourceAccount is prohibited on externally sponsored transactions";
+            tracing::warn!(code = "RELAYER_AUTH_FORBIDDEN", "{detail}");
+            Err(AppError::forbidden_with_detail(
+                "RELAYER_AUTH_FORBIDDEN",
+                "This transaction uses an unsupported authorization setup.",
+                detail,
+            ))
+        }
         SorobanCredentials::Address(creds) | SorobanCredentials::AddressV2(creds) => {
             if &creds.address == relayer_sc_address {
-                return Err(AppError::forbidden(
+                let detail = "authorization credentials must not reference the relayer account";
+                tracing::warn!(code = "RELAYER_AUTH_FORBIDDEN", "{detail}");
+                return Err(AppError::forbidden_with_detail(
                     "RELAYER_AUTH_FORBIDDEN",
-                    "authorization credentials must not reference the relayer account",
+                    "This transaction uses an unsupported authorization setup.",
+                    detail,
                 ));
             }
             Ok(())
         }
         SorobanCredentials::AddressWithDelegates(delegated) => {
             if &delegated.address_credentials.address == relayer_sc_address {
-                return Err(AppError::forbidden(
+                let detail =
+                    "delegated authorization credentials must not reference the relayer account";
+                tracing::warn!(code = "RELAYER_AUTH_FORBIDDEN", "{detail}");
+                return Err(AppError::forbidden_with_detail(
                     "RELAYER_AUTH_FORBIDDEN",
-                    "delegated authorization credentials must not reference the relayer account",
+                    "This transaction uses an unsupported authorization setup.",
+                    detail,
                 ));
             }
             for delegate in delegated.delegates.iter() {
@@ -145,15 +178,21 @@ fn check_delegate_no_relayer(
     depth: usize,
 ) -> Result<(), AppError> {
     if depth >= MAX_DELEGATE_DEPTH {
-        return Err(AppError::forbidden(
+        let detail = "authorization delegate nesting exceeds maximum allowed depth";
+        tracing::warn!(code = "RELAYER_AUTH_FORBIDDEN", depth, "{detail}");
+        return Err(AppError::forbidden_with_detail(
             "RELAYER_AUTH_FORBIDDEN",
-            "authorization delegate nesting exceeds maximum allowed depth",
+            "This transaction uses an unsupported authorization setup.",
+            detail,
         ));
     }
     if &delegate.address == relayer_sc_address {
-        return Err(AppError::forbidden(
+        let detail = "authorization delegates must not reference the relayer account";
+        tracing::warn!(code = "RELAYER_AUTH_FORBIDDEN", depth, "{detail}");
+        return Err(AppError::forbidden_with_detail(
             "RELAYER_AUTH_FORBIDDEN",
-            "authorization delegates must not reference the relayer account",
+            "This transaction uses an unsupported authorization setup.",
+            detail,
         ));
     }
     for nested in delegate.nested_delegates.iter() {
@@ -385,9 +424,13 @@ pub async fn verify_sponsored_wallet_transaction(
     match &tx.operations[0].body {
         OperationBody::InvokeHostFunction(ihf) => {
             let HostFunction::InvokeContract(ref invoke_args) = ihf.host_function else {
-                return Err(AppError::forbidden(
+                let detail =
+                    "only HostFunction::InvokeContract may be sponsored via external endpoints";
+                tracing::warn!(code = "RELAYER_HOST_FN_FORBIDDEN", "{detail}");
+                return Err(AppError::forbidden_with_detail(
                     "RELAYER_HOST_FN_FORBIDDEN",
-                    "only HostFunction::InvokeContract may be sponsored via external endpoints",
+                    "This type of contract action is not supported for sponsored submission.",
+                    detail,
                 ));
             };
 
@@ -514,10 +557,15 @@ pub async fn verify_sponsored_wallet_transaction(
                 is_frozen,
             })
         }
-        _ => Err(AppError::forbidden(
-            "RELAYER_OPERATION_FORBIDDEN",
-            "only Soroban InvokeContract, ExtendFootprintTtl, and RestoreFootprint operations may be sponsored",
-        )),
+        _ => {
+            let detail = "only Soroban InvokeContract, ExtendFootprintTtl, and RestoreFootprint operations may be sponsored";
+            tracing::warn!(code = "RELAYER_OPERATION_FORBIDDEN", "{detail}");
+            Err(AppError::forbidden_with_detail(
+                "RELAYER_OPERATION_FORBIDDEN",
+                "This type of transaction is not supported for sponsored submission.",
+                detail,
+            ))
+        }
     }
 }
 
@@ -688,7 +736,7 @@ mod tests {
 
         let err = parse_v1_envelope(&b64).expect_err("depth-128 ScVal::Vec must be rejected");
         match err {
-            AppError::BadRequest { code, message } => {
+            AppError::BadRequest { code, message, .. } => {
                 assert_eq!(code, "INVALID_INPUT");
                 assert!(
                     message.to_lowercase().contains("depth"),
@@ -719,5 +767,84 @@ mod tests {
             ),
             "expected AppError::BadRequest(INVALID_INPUT), got: {err:?}"
         );
+    }
+
+    #[test]
+    fn xdr_guard_rejections_separate_user_messages_from_technical_details() {
+        let relayer_pk = [7u8; 32];
+        let v0_env = TransactionEnvelope::TxV0(stellar_xdr::TransactionV0Envelope {
+            tx: stellar_xdr::TransactionV0 {
+                source_account_ed25519: Uint256([0u8; 32]),
+                fee: 100,
+                seq_num: SequenceNumber(1),
+                time_bounds: None,
+                memo: Memo::None,
+                operations: vec![].try_into().expect("ops"),
+                ext: stellar_xdr::TransactionV0Ext::V0,
+            },
+            signatures: vec![].try_into().expect("sigs"),
+        })
+        .to_xdr_base64(Limits::none())
+        .expect("encode v0");
+
+        let err = parse_v1_envelope(&v0_env).expect_err("TxV0 must be rejected");
+        match err {
+            AppError::Forbidden {
+                code,
+                message,
+                technical_detail,
+            } => {
+                assert_eq!(code, "UNSUPPORTED_ENVELOPE_TYPE");
+                assert!(!message.contains("TransactionV1Envelope"));
+                assert!(technical_detail
+                    .as_deref()
+                    .unwrap_or("")
+                    .contains("TransactionV1Envelope"));
+            }
+            other => panic!("expected Forbidden, got: {other:?}"),
+        }
+
+        let source_auth_b64 = build_invoke_contract_envelope_b64(
+            TEST_SOURCE_G,
+            1,
+            NATIVE_XLM_SAC_TESTNET,
+            "transfer",
+            vec![],
+            vec![SorobanAuthorizationEntry {
+                credentials: SorobanCredentials::SourceAccount,
+                root_invocation: stellar_xdr::SorobanAuthorizedInvocation {
+                    function: stellar_xdr::SorobanAuthorizedFunction::ContractFn(
+                        InvokeContractArgs {
+                            contract_address: strkey_to_sc_address(NATIVE_XLM_SAC_TESTNET)
+                                .expect("sac"),
+                            function_name: ScSymbol("transfer".try_into().expect("sym")),
+                            args: vec![].try_into().expect("args"),
+                        },
+                    ),
+                    sub_invocations: vec![].try_into().expect("subs"),
+                },
+            }],
+            100,
+        )
+        .expect("build source auth envelope");
+
+        let auth_err =
+            validate_sponsored_xdr(&source_auth_b64, &relayer_pk).expect_err("SourceAccount auth");
+        match auth_err {
+            AppError::Forbidden {
+                code,
+                message,
+                technical_detail,
+            } => {
+                assert_eq!(code, "RELAYER_AUTH_FORBIDDEN");
+                assert!(!message.contains("SorobanCredentials"));
+                assert!(!message.contains("SourceAccount"));
+                assert!(technical_detail
+                    .as_deref()
+                    .unwrap_or("")
+                    .contains("SorobanCredentials::SourceAccount"));
+            }
+            other => panic!("expected Forbidden, got: {other:?}"),
+        }
     }
 }

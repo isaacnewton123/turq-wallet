@@ -1,3 +1,5 @@
+import { WalletClientError } from "./error-catalog";
+
 export type TurqConnectMethod =
   "turq:connect" | "turq:sign_auth_entry" | "turq:sign_transaction" | "turq:sign_message";
 
@@ -258,18 +260,35 @@ export function encodeConnectPayload(payload: unknown): string {
 export function decodeConnectRequestParam(encoded: string): TurqConnectRequestPayload {
   const clean = encoded.trim();
   if (!clean) {
-    throw new Error("Missing base64url request payload");
+    throw new WalletClientError(
+      "CONNECT_INVALID_REQUEST",
+      undefined,
+      "Missing base64url request payload",
+    );
   }
-  const b64 = clean.replace(/-/g, "+").replace(/_/g, "/");
-  const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
-  const binary = atob(padded);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
+  let parsed: TurqConnectRequestPayload;
+  try {
+    const b64 = clean.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    parsed = JSON.parse(new TextDecoder().decode(bytes)) as TurqConnectRequestPayload;
+  } catch (err) {
+    throw new WalletClientError(
+      "CONNECT_INVALID_REQUEST",
+      undefined,
+      err instanceof Error ? err.message : String(err),
+    );
   }
-  const parsed = JSON.parse(new TextDecoder().decode(bytes)) as TurqConnectRequestPayload;
   if (!parsed || typeof parsed !== "object" || typeof parsed.method !== "string") {
-    throw new Error("Malformed Turq Connect request payload");
+    throw new WalletClientError(
+      "CONNECT_INVALID_REQUEST",
+      undefined,
+      "Malformed Turq Connect request payload",
+    );
   }
   const validMethods: TurqConnectMethod[] = [
     "turq:connect",
@@ -278,7 +297,11 @@ export function decodeConnectRequestParam(encoded: string): TurqConnectRequestPa
     "turq:sign_message",
   ];
   if (!validMethods.includes(parsed.method)) {
-    throw new Error(`Unsupported Turq Connect method "${parsed.method}"`);
+    throw new WalletClientError(
+      "CONNECT_UNSUPPORTED_METHOD",
+      undefined,
+      `Unsupported Turq Connect method "${parsed.method}"`,
+    );
   }
   return parsed;
 }
@@ -286,13 +309,17 @@ export function decodeConnectRequestParam(encoded: string): TurqConnectRequestPa
 export function validateCallbackUrl(rawUrl: string): string {
   const trimmed = rawUrl.trim();
   if (!trimmed) {
-    throw new Error("Empty callback URL");
+    throw new WalletClientError("CONNECT_INVALID_CALLBACK_URL", undefined, "Empty callback URL");
   }
   let parsed: URL;
   try {
     parsed = new URL(trimmed);
   } catch {
-    throw new Error("Malformed callback URL");
+    throw new WalletClientError(
+      "CONNECT_INVALID_CALLBACK_URL",
+      undefined,
+      "Malformed callback URL",
+    );
   }
   if (parsed.protocol === "https:") {
     return parsed.toString();
@@ -303,7 +330,9 @@ export function validateCallbackUrl(rawUrl: string): string {
   ) {
     return parsed.toString();
   }
-  throw new Error(
+  throw new WalletClientError(
+    "CONNECT_UNSAFE_CALLBACK_URL",
+    undefined,
     "Callback URLs must use https: (or http://localhost / http://127.0.0.1 for local development)",
   );
 }

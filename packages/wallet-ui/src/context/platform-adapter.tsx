@@ -1,6 +1,10 @@
 "use client";
 
 import type { xdr } from "@stellar/stellar-sdk";
+import {
+  formatActionableErrorDetail,
+  type ActionableErrorDetail,
+} from "@turq/wallet-core/api-client";
 import type { SignedOffchainMessageResult } from "@turq/wallet-core/crypto/worker-protocol";
 import type { QrMatrix } from "@turq/wallet-core/qr";
 import type {
@@ -370,6 +374,7 @@ export interface PlatformStroopsHelpers {
 export interface PlatformServicesAdapter {
   api: PlatformApiClient;
   formatActionableError: (err: unknown) => string;
+  formatActionableErrorDetail?: (err: unknown) => ActionableErrorDetail;
   isApiError: (err: unknown) => err is { message: string; status: number; code?: string };
   cryptoWorker: PlatformCryptoWorker;
   loadStellarXdr: () => Promise<PlatformStellarXdr>;
@@ -454,6 +459,7 @@ export interface PlatformServicesContextValue {
 export interface DefaultPlatformServicesDeps {
   api: PlatformApiClient;
   formatActionableError: PlatformServicesAdapter["formatActionableError"];
+  formatActionableErrorDetail?: PlatformServicesAdapter["formatActionableErrorDetail"];
   isApiError: PlatformServicesAdapter["isApiError"];
   cryptoWorker: PlatformCryptoWorker;
   runtime: PlatformServicesAdapter["runtime"];
@@ -515,6 +521,7 @@ export function createDefaultPlatformServices(
   return {
     api: deps.api,
     formatActionableError: deps.formatActionableError,
+    formatActionableErrorDetail: deps.formatActionableErrorDetail ?? formatActionableErrorDetail,
     isApiError: deps.isApiError,
     cryptoWorker: deps.cryptoWorker,
     loadStellarXdr: deps.loadStellarXdr ?? (() => import("@turq/wallet-core/stellar-xdr")),

@@ -2886,6 +2886,7 @@ mod tests {
             Err(AppError::BadRequest {
                 code: "INVALID_INPUT",
                 message,
+                ..
             }) if message == "ML-DSA-65 public key must not be all zeros"
         ));
         assert!(matches!(
@@ -2893,6 +2894,7 @@ mod tests {
             Err(AppError::BadRequest {
                 code: "INVALID_INPUT",
                 message,
+                ..
             }) if message == "new_ml_dsa_pk_hex must decode to exactly 1,952 bytes"
         ));
         assert!(matches!(
@@ -2900,6 +2902,7 @@ mod tests {
             Err(AppError::BadRequest {
                 code: "INVALID_INPUT",
                 message,
+                ..
             }) if message == "new_ml_dsa_pk_hex must be valid hex"
         ));
         assert!(matches!(

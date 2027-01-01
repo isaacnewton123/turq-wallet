@@ -400,11 +400,13 @@ function collectServerAppErrorCodes(repoRoot = REPO_ROOT) {
     unauthorized: "Unauthorized",
     Forbidden: "Forbidden",
     forbidden: "Forbidden",
+    forbidden_with_detail: "Forbidden",
     NotFound: "NotFound",
     not_found: "NotFound",
     Conflict: "Conflict",
     conflict: "Conflict",
     Unprocessable: "UnprocessableEntity",
+    unprocessable_with_detail: "UnprocessableEntity",
   };
 
   for (const entry of fs.readdirSync(serverSrcDir, { withFileTypes: true })) {
@@ -414,7 +416,7 @@ function collectServerAppErrorCodes(repoRoot = REPO_ROOT) {
 
     const src = stripTestModule(fs.readFileSync(path.join(serverSrcDir, entry.name), "utf8"));
     const re =
-      /AppError::(BadRequest|Unauthorized|Forbidden|NotFound|Conflict|Unprocessable|unauthorized|forbidden|not_found|conflict)\s*(?:\(\s*"([A-Z0-9_]+)"|\{\s*code:\s*"([A-Z0-9_]+)")/g;
+      /AppError::(BadRequest|Unauthorized|Forbidden|NotFound|Conflict|Unprocessable|unauthorized|forbidden_with_detail|forbidden|not_found|conflict|unprocessable_with_detail)\s*(?:\(\s*"([A-Z0-9_]+)"|\{\s*code:\s*"([A-Z0-9_]+)")/g;
     for (const match of src.matchAll(re)) {
       const respName = kindToResponse[match[1]];
       const code = match[2] || match[3];
