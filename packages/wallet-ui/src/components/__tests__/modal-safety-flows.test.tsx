@@ -326,7 +326,7 @@ describe("Modal safety flows & guided key rotation", () => {
       pauseBtn?.dispatchEvent(new FakeEvent("click"));
     });
     expect(pauseBtn?.getAttribute("aria-pressed")).toBe("true");
-    expect(pauseBtn?.textContent).toContain("Resume timer");
+    expect(pauseBtn?.textContent).toContain("Pause timer");
     expect(countdown?.textContent).toContain("Auto-hide paused (45s left)");
     expect(statusRegion?.textContent).toContain("paused with 45 seconds remaining");
     expect(dom.doc.activeElement).toBe(pauseBtn);
@@ -356,6 +356,7 @@ describe("Modal safety flows & guided key rotation", () => {
       pauseBtn?.dispatchEvent(new FakeEvent("click"));
     });
     expect(pauseBtn?.getAttribute("aria-pressed")).toBe("true");
+    expect(pauseBtn?.textContent).toContain("Pause timer");
 
     dom.doc.visibilityState = "hidden";
     await act(async () => {
