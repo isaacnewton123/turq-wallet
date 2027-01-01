@@ -5,8 +5,11 @@ import path from "node:path";
 import { describe, it } from "node:test";
 
 import {
+  classifyPath,
   discoverPackageCrossAppGuardrailTargets,
+  discoverUxDocsParityPaths,
   discoverWasmPackOutputWorkspaces,
+  extractApiDocsParityClause,
   extractBacktickTokens,
   extractReferencedAppWorkspaces,
   extractReusableWorkflowCall,
@@ -18,6 +21,7 @@ import {
   UX_DOCS_PARITY_REFERENCE_DOC_PATHS,
   validateLefthookWorkflowLint,
   verifyContributorDocsParity,
+  verifyLefthookCiPathFilters,
   verifyPackageCrossAppGuardrails,
   verifyRustArtifactsCacheKey,
   verifyUxDocsParity,
@@ -184,10 +188,29 @@ describe("verifyUxDocsParity", () => {
   );
   const realLefthookContent = fs.readFileSync(path.join(REPO_ROOT, "lefthook.yml"), "utf8");
 
-  it("passes on the real ci.yml and lefthook.yml and scopes ux_docs_parity to wallet-ui without rust-build-artifacts", () => {
+  const expectedUxDocsParityPaths = [
+    "apps/pulse/src/App.tsx",
+    "apps/pulse/src/index.css",
+    "docs/dapp-integration.md",
+    "docs/ux-and-design-system.md",
+    "mintlify/architecture.mdx",
+    "mintlify/dapp-integration.mdx",
+    "mintlify/quickstart.mdx",
+    "mintlify/smart-accounts-and-recovery.mdx",
+    "packages/wallet-ui/package.json",
+    "packages/wallet-ui/src/components/fluid-button.tsx",
+    "packages/wallet-ui/src/components/recovery-phrase-modal.tsx",
+    "packages/wallet-ui/src/components/segmented-control.tsx",
+    "packages/wallet-ui/src/components/wallet-tour.tsx",
+    "packages/wallet-ui/src/lib/__tests__/ux-docs-parity.test.ts",
+    "packages/wallet-ui/src/styles/a11y.css",
+    "packages/wallet-ui/src/styles/base.css",
+  ];
+
+  it("discovers all 16 guarded paths from the live ux-docs-parity.test.ts, passes on real ci.yml/lefthook.yml, and scopes ux_docs_parity to wallet-ui without rust-build-artifacts", () => {
     const workflow = parseCiWorkflow(realCiContent);
+    assert.deepEqual([...UX_DOCS_PARITY_PATHS], expectedUxDocsParityPaths);
     assert.deepEqual(verifyUxDocsParity(workflow, realLefthookContent), []);
-    assert.ok(UX_DOCS_PARITY_PATHS.includes("docs/ux-and-design-system.md"));
     assert.ok(workflow.jobs.get("wallet-ui").changeFlags.has("ux_docs_parity"));
     assert.equal(workflow.jobs.get("shared-packages").changeFlags.has("ux_docs_parity"), false);
     assert.equal(
@@ -199,17 +222,65 @@ describe("verifyUxDocsParity", () => {
     assert.equal(workflow.jobs.get("pulse").changeFlags.has("ux_docs_parity"), false);
   });
 
-  it("fails when docs/ux-and-design-system.md is missing from ci.yml path filters", () => {
+  it("routes guarded Mintlify docs to both docs and ux_docs_parity while keeping unrelated mintlify/* files scoped to docs only", () => {
+    const workflow = parseCiWorkflow(realCiContent);
+    for (const guardedMintlifyDoc of [
+      "mintlify/dapp-integration.mdx",
+      "mintlify/quickstart.mdx",
+      "mintlify/architecture.mdx",
+      "mintlify/smart-accounts-and-recovery.mdx",
+    ]) {
+      const flags = classifyPath(guardedMintlifyDoc, workflow.changes.caseRules);
+      assert.deepEqual(flags, ["docs", "ux_docs_parity"]);
+      for (const expectedJob of ["docs", "api-docs-parity", "security-docs-parity", "wallet-ui"]) {
+        assert.ok(
+          flags.some((flag) => workflow.jobs.get(expectedJob).changeFlags.has(flag)),
+          `Expected '${guardedMintlifyDoc}' to trigger '${expectedJob}'`,
+        );
+      }
+      for (const excludedJob of [
+        "rust-build-artifacts",
+        "shared-packages",
+        "web-wallet",
+        "extension-e2e",
+        "pulse",
+      ]) {
+        assert.equal(
+          flags.some((flag) => workflow.jobs.get(excludedJob).changeFlags.has(flag)),
+          false,
+          `Expected '${guardedMintlifyDoc}' not to trigger '${excludedJob}'`,
+        );
+      }
+    }
+
+    for (const unrelatedMintlifyDoc of [
+      "mintlify/introduction.mdx",
+      "mintlify/api-reference.mdx",
+    ]) {
+      const flags = classifyPath(unrelatedMintlifyDoc, workflow.changes.caseRules);
+      assert.deepEqual(flags, ["docs"]);
+      assert.equal(
+        flags.some((flag) => workflow.jobs.get("wallet-ui").changeFlags.has(flag)),
+        false,
+        `Expected '${unrelatedMintlifyDoc}' not to trigger 'wallet-ui'`,
+      );
+    }
+  });
+
+  it("fails when docs/ux-and-design-system.md or docs/dapp-integration.md is missing from ci.yml path filters", () => {
     const mutatedCi = realCiContent.replace(
-      / {16}docs\/ux-and-design-system\.md\)\n {18}ux_docs_parity=true\n {18};;\n/,
+      / {16}docs\/ux-and-design-system\.md\|docs\/dapp-integration\.md\)\n {18}ux_docs_parity=true\n {18};;\n/,
       "",
     );
     assert.notEqual(mutatedCi, realCiContent);
     const workflow = parseCiWorkflow(mutatedCi);
     const errors = verifyUxDocsParity(workflow, realLefthookContent);
-    assert.equal(errors.length, 1);
-    assert.match(errors[0], /docs\/ux-and-design-system\.md/);
-    assert.match(errors[0], /does not match any path filter/);
+    assert.equal(errors.length, 2);
+    assert.ok(errors.some((err) => err.includes("docs/ux-and-design-system.md")));
+    assert.ok(errors.some((err) => err.includes("docs/dapp-integration.md")));
+    for (const err of errors) {
+      assert.match(err, /does not match any path filter/);
+    }
   });
 
   it("fails when wallet-ui omits ux_docs_parity in ci.yml", () => {
@@ -220,12 +291,23 @@ describe("verifyUxDocsParity", () => {
     assert.notEqual(mutatedCi, realCiContent);
     const workflow = parseCiWorkflow(mutatedCi);
     const errors = verifyUxDocsParity(workflow, realLefthookContent);
-    assert.equal(errors.length, 1);
-    assert.match(errors[0], /docs\/ux-and-design-system\.md/);
-    assert.match(errors[0], /does not trigger job 'wallet-ui'/);
+    assert.equal(errors.length, 6);
+    for (const docPath of [
+      "docs/ux-and-design-system.md",
+      "docs/dapp-integration.md",
+      "mintlify/dapp-integration.mdx",
+      "mintlify/quickstart.mdx",
+      "mintlify/architecture.mdx",
+      "mintlify/smart-accounts-and-recovery.mdx",
+    ]) {
+      assert.ok(
+        errors.some((err) => err.includes(docPath) && /does not trigger job 'wallet-ui'/.test(err)),
+        `Expected error for '${docPath}', got: ${errors.join("; ")}`,
+      );
+    }
   });
 
-  it("fails when docs/ux-and-design-system.md is missing from lefthook.yml ux-docs-parity globs", () => {
+  it("fails when a guarded path is missing from lefthook.yml ux-docs-parity globs", () => {
     const mutatedLefthook = realLefthookContent.replace(
       / {8}- "docs\/ux-and-design-system\.md"\n/,
       "",
@@ -245,6 +327,108 @@ describe("verifyUxDocsParity", () => {
     const errors = verifyUxDocsParity(workflow, mutatedLefthook);
     assert.equal(errors.length, 1);
     assert.match(errors[0], /Pre-commit hook 'ux-docs-parity' is missing/);
+  });
+
+  it("extracts readFileSync targets and relative imports from synthetic test fixtures while ignoring comments", () => {
+    const testRel = "packages/wallet-ui/src/lib/__tests__/ux-docs-parity.test.ts";
+    const fixtureTest = `
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+// import { IGNORED } from "../../components/ignored-component";
+import { FLUID_BUTTON_SIZE_CLASSES } from "../../components/fluid-button";
+import { EXTRA_HELPER } from "../extra-helper";
+
+const repoRoot = resolve(import.meta.dirname, "../../../../..");
+const UX_DOC_PATH = "docs/ux-and-design-system.md";
+const NEW_GUIDE_PATH = "docs/new-ux-guide.md" as const;
+/* const COMMENTED_DOC = "docs/commented.md";
+   readFileSync(resolve(repoRoot, COMMENTED_DOC), "utf8"); */
+
+const uxDoc = readFileSync(resolve(repoRoot, UX_DOC_PATH), "utf8");
+const newGuide = readFileSync(
+  resolve(repoRoot, NEW_GUIDE_PATH),
+  "utf8",
+);
+const inlineDoc = readFileSync(resolve(repoRoot, "mintlify/new-guide.mdx"), "utf8");
+void [FLUID_BUTTON_SIZE_CLASSES, EXTRA_HELPER, uxDoc, newGuide, inlineDoc];
+`;
+
+    withTempRepo(
+      {
+        [testRel]: fixtureTest,
+        "packages/wallet-ui/src/components/fluid-button.tsx":
+          "export const FLUID_BUTTON_SIZE_CLASSES = {};",
+        "packages/wallet-ui/src/lib/extra-helper.ts": "export const EXTRA_HELPER = 1;",
+      },
+      (tmpDir) => {
+        const discovered = discoverUxDocsParityPaths(testRel, tmpDir);
+        assert.deepEqual(
+          [...discovered],
+          [
+            "docs/new-ux-guide.md",
+            "docs/ux-and-design-system.md",
+            "mintlify/new-guide.mdx",
+            "packages/wallet-ui/src/components/fluid-button.tsx",
+            "packages/wallet-ui/src/lib/__tests__/ux-docs-parity.test.ts",
+            "packages/wallet-ui/src/lib/extra-helper.ts",
+          ],
+        );
+
+        const workflow = parseCiWorkflow(realCiContent);
+        const errors = verifyUxDocsParity(workflow, realLefthookContent, discovered);
+        assert.ok(
+          errors.some(
+            (err) =>
+              err.includes("docs/new-ux-guide.md") && /does not match any path filter/.test(err),
+          ),
+          `Expected CI path filter error for 'docs/new-ux-guide.md', got: ${errors.join("; ")}`,
+        );
+        assert.ok(
+          errors.some(
+            (err) =>
+              err.includes("mintlify/new-guide.mdx") &&
+              /does not trigger job 'wallet-ui'/.test(err),
+          ),
+          `Expected wallet-ui trigger error for 'mintlify/new-guide.mdx', got: ${errors.join("; ")}`,
+        );
+        assert.ok(
+          errors.some(
+            (err) =>
+              err.includes("packages/wallet-ui/src/lib/extra-helper.ts") &&
+              /ux-docs-parity/.test(err),
+          ),
+          `Expected lefthook ux-docs-parity error for 'packages/wallet-ui/src/lib/extra-helper.ts', got: ${errors.join("; ")}`,
+        );
+      },
+    );
+  });
+});
+
+describe("verifyLefthookCiPathFilters", () => {
+  const realLefthookContent = fs.readFileSync(path.join(REPO_ROOT, "lefthook.yml"), "utf8");
+
+  it("passes on the live lefthook.yml including UX_DOCS_PARITY_REFERENCE_DOC_PATHS", () => {
+    const errors = verifyLefthookCiPathFilters(realLefthookContent, TEST_WORKSPACES, [
+      ".github/actions/setup-node-pnpm/action.yml",
+    ]);
+    assert.deepEqual(errors, []);
+  });
+
+  it("fails when any path in UX_DOCS_PARITY_REFERENCE_DOC_PATHS is omitted from ci-path-filters", () => {
+    for (const refDoc of UX_DOCS_PARITY_REFERENCE_DOC_PATHS) {
+      const escaped = refDoc.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const mutatedLefthook = realLefthookContent.replace(
+        new RegExp(`( {4}ci-path-filters:[\\s\\S]*?) {8}- "${escaped}"\\n`),
+        "$1",
+      );
+      assert.notEqual(mutatedLefthook, realLefthookContent, `Failed to remove '${refDoc}'`);
+      const errors = verifyLefthookCiPathFilters(mutatedLefthook, TEST_WORKSPACES, [
+        ".github/actions/setup-node-pnpm/action.yml",
+      ]);
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /ci-path-filters/);
+      assert.ok(errors[0].includes(refDoc), `Expected error mentioning '${refDoc}': ${errors[0]}`);
+    }
   });
 });
 
@@ -594,7 +778,7 @@ describe("verifyContributorDocsParity", () => {
   const completeContributorDoc = [
     "Packages: `packages/eslint-config` and `packages/wallet-core`.",
     "Conditional CI jobs: `rust-lint-and-test`, `security-docs-parity`.",
-    "Watched API docs: `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`.",
+    "Hooks: `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`), `security-docs-parity` (`node scripts/verify-security-docs-parity.mjs` on `docs/security-and-testing.md`).",
   ].join("\n");
 
   const completeUxRefDoc =
@@ -659,7 +843,7 @@ echo "\`ignored-token\`"
     const missingPkgDoc = [
       "Packages: `packages/wallet-core`.",
       "Jobs: `rust-lint-and-test`, `security-docs-parity`.",
-      "Watched API docs: `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`.",
+      "Hooks: `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`).",
     ].join("\n");
 
     withTempRepo(makeCompleteFiles({ "AGENTS.md": missingPkgDoc }), (tmpDir) => {
@@ -680,7 +864,7 @@ echo "\`ignored-token\`"
     const missingJobDoc = [
       "Packages: `packages/eslint-config`, `packages/wallet-core`.",
       "Jobs: `rust-lint-and-test`.",
-      "Watched API docs: `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`.",
+      "Hooks: `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`).",
     ].join("\n");
 
     withTempRepo(makeCompleteFiles({ "CONTRIBUTING.md": missingJobDoc }), (tmpDir) => {
@@ -730,6 +914,115 @@ echo "\`ignored-token\`"
         assert.ok(errors[0].includes(omittedDoc));
       });
     }
+  });
+
+  it("extracts only the api-docs-parity hook clause in both AGENTS.md and CONTRIBUTING.md formats", () => {
+    const agentsStyle =
+      "Before commit: `node scripts/verify-api-docs-parity.mjs` (`api-docs-parity`) for staged Mintlify docs (`mintlify/api-reference.mdx`, `mintlify/post-quantum-security.mdx`), `README.md`, `node scripts/verify-security-docs-parity.mjs` (`security-docs-parity`) for staged `docs/cryptography.md`.";
+    const agentsClause = extractApiDocsParityClause(agentsStyle);
+    assert.ok(agentsClause);
+    assert.ok(agentsClause.includes("mintlify/post-quantum-security.mdx"));
+    assert.ok(!agentsClause.includes("docs/cryptography.md"));
+
+    const contributingStyle =
+      "Hooks: `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `mintlify/api-reference.mdx`, `README.md`), `security-docs-parity` (`node scripts/verify-security-docs-parity.mjs` on `mintlify/post-quantum-security.mdx`).";
+    const contributingClause = extractApiDocsParityClause(contributingStyle);
+    assert.ok(contributingClause);
+    assert.ok(contributingClause.includes("mintlify/api-reference.mdx"));
+    assert.ok(!contributingClause.includes("mintlify/post-quantum-security.mdx"));
+
+    assert.equal(
+      extractApiDocsParityClause(
+        "```bash\n`api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `README.md`)\n```",
+      ),
+      null,
+    );
+  });
+
+  it("fails when a watched api-docs-parity Markdown path appears only in another clause such as security-docs-parity, and passes when inside api-docs-parity", () => {
+    const workflow = parseCiWorkflow(makeConditionalJobsCiYaml());
+    const watchedPaths = [...sampleApiDocsParityPaths, "mintlify/post-quantum-security.mdx"];
+
+    const agentsMissingInApiClause = [
+      "Packages: `packages/eslint-config` and `packages/wallet-core`.",
+      "Conditional CI jobs: `rust-lint-and-test`, `security-docs-parity`.",
+      "Hook runs `node scripts/verify-api-docs-parity.mjs` (`api-docs-parity`) for staged `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`, `node scripts/verify-security-docs-parity.mjs` (`security-docs-parity`) for staged `mintlify/post-quantum-security.mdx`.",
+    ].join("\n");
+
+    const agentsPresentInApiClause = agentsMissingInApiClause.replace(
+      "`README.md`,",
+      "`README.md`, `mintlify/post-quantum-security.mdx`,",
+    );
+
+    const contributingMissingInApiClause = [
+      "Packages: `packages/eslint-config` and `packages/wallet-core`.",
+      "Conditional CI jobs: `rust-lint-and-test`, `security-docs-parity`.",
+      "Hooks: `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`), `security-docs-parity` (`node scripts/verify-security-docs-parity.mjs` on `mintlify/post-quantum-security.mdx`).",
+    ].join("\n");
+
+    const contributingPresentInApiClause = contributingMissingInApiClause.replace(
+      "`README.md`),",
+      "`README.md`, `mintlify/post-quantum-security.mdx`),",
+    );
+
+    withTempRepo(
+      makeCompleteFiles({
+        "AGENTS.md": agentsMissingInApiClause,
+        "CONTRIBUTING.md": contributingMissingInApiClause,
+      }),
+      (tmpDir) => {
+        const errors = verifyContributorDocsParity({
+          workflow,
+          workspaces: sampleWorkspaces,
+          repoRoot: tmpDir,
+          apiDocsParityPaths: watchedPaths,
+        });
+        assert.equal(errors.length, 2);
+        assert.match(errors[0], /AGENTS\.md/);
+        assert.ok(errors[0].includes("mintlify/post-quantum-security.mdx"));
+        assert.match(errors[0], /api-docs-parity/);
+        assert.match(errors[1], /CONTRIBUTING\.md/);
+        assert.ok(errors[1].includes("mintlify/post-quantum-security.mdx"));
+        assert.match(errors[1], /api-docs-parity/);
+      },
+    );
+
+    withTempRepo(
+      makeCompleteFiles({
+        "AGENTS.md": agentsPresentInApiClause,
+        "CONTRIBUTING.md": contributingPresentInApiClause,
+      }),
+      (tmpDir) => {
+        const errors = verifyContributorDocsParity({
+          workflow,
+          workspaces: sampleWorkspaces,
+          repoRoot: tmpDir,
+          apiDocsParityPaths: watchedPaths,
+        });
+        assert.deepEqual(errors, []);
+      },
+    );
+  });
+
+  it("reports a clear parity failure when the api-docs-parity hook clause itself is missing", () => {
+    const workflow = parseCiWorkflow(makeConditionalJobsCiYaml());
+    const docWithoutApiClause = [
+      "Packages: `packages/eslint-config` and `packages/wallet-core`.",
+      "Conditional CI jobs: `rust-lint-and-test`, `security-docs-parity`.",
+      "Docs mentioned elsewhere: `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`.",
+    ].join("\n");
+
+    withTempRepo(makeCompleteFiles({ "AGENTS.md": docWithoutApiClause }), (tmpDir) => {
+      const errors = verifyContributorDocsParity({
+        workflow,
+        workspaces: sampleWorkspaces,
+        repoRoot: tmpDir,
+        apiDocsParityPaths: sampleApiDocsParityPaths,
+      });
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /AGENTS\.md/);
+      assert.match(errors[0], /api-docs-parity/);
+    });
   });
 
   it("reports a clear parity failure when ux-docs-parity is omitted from docs/security-and-testing.md or .github/PULL_REQUEST_TEMPLATE.md", () => {

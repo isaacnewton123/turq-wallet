@@ -1046,9 +1046,25 @@ describe("ApprovalReviewShell unified review flows", () => {
     expect(techDetails?.hasAttribute("open")).toBe(false);
 
     const detailText = findByTestId(dom.container, "sim-error-box-tech-detail-text");
+    expect(detailText?.tagName).toBe("PRE");
+    expect(detailText?.getAttribute("role")).toBe("region");
+    expect(detailText?.getAttribute("tabindex")).toBe("0");
+    expect(detailText?.getAttribute("aria-label")).toBe("Diagnostic output");
+    expect(detailText?.getAttribute("translate")).toBe("no");
+    expect(detailText?.classList.contains("turq-scrollable-region")).toBe(true);
     expect(detailText?.textContent).toBe(
       "Soroban simulation failed: HostError: Error(Contract, #7)",
     );
-    expect(findByTestId(dom.container, "sim-error-box-copy-tech-detail")).toBeDefined();
+
+    const codeChild = detailText?.findAll((el) => el.tagName === "CODE")[0];
+    expect(codeChild).toBeDefined();
+    expect(codeChild?.getAttribute("translate")).toBe("no");
+    expect(codeChild?.textContent).toBe(
+      "Soroban simulation failed: HostError: Error(Contract, #7)",
+    );
+
+    const copyButton = findByTestId(dom.container, "sim-error-box-copy-tech-detail");
+    expect(copyButton).toBeDefined();
+    expect(copyButton?.classList.contains("touch-target-24")).toBe(true);
   });
 });

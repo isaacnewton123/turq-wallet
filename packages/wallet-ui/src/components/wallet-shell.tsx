@@ -292,7 +292,7 @@ export function WalletShell({
             {!isCompact && (
               <SegmentedControl
                 variant="nav"
-                ariaLabel="Primary wallet navigation"
+                ariaLabel="Primary wallet"
                 LinkComponent={Link}
                 className="hidden gap-0.5 rounded-full p-1 md:flex"
                 itemClassName="inline-flex items-center gap-1.5 whitespace-nowrap px-4 py-1.5 text-[0.8125rem] font-semibold ease-out"
@@ -336,7 +336,7 @@ export function WalletShell({
         </ShellMain>
 
         <nav
-          aria-label={isCompact ? "Wallet navigation" : "Mobile wallet navigation"}
+          aria-label={isCompact ? "Wallet" : "Mobile wallet"}
           className={`z-30 shrink-0 border-t border-hairline bg-card ${
             surface === "popup" ? "" : "fixed inset-x-0 bottom-0 pb-[env(safe-area-inset-bottom)]"
           } ${isCompact ? "" : "md:hidden"}`}
