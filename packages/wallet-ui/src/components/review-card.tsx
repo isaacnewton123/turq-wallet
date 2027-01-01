@@ -229,13 +229,14 @@ export function ReviewErrorBox({
                         data-testid={
                           testId ? `${testId}-copy-tech-detail` : "error-copy-tech-detail"
                         }
-                        className="inline-flex items-center gap-1 rounded-full border border-hairline bg-card px-2.5 py-1 text-2xs font-medium text-ink transition-colors hover:bg-container-high"
+                        className="inline-flex items-center justify-center touch-target-24 gap-1 rounded-full border border-hairline bg-card px-2.5 py-1 text-2xs font-medium text-ink transition-colors hover:bg-container-high"
                       />
                     </div>
                     <ScrollableRegion
                       as="pre"
                       code
                       labelledBy={diagnosticLabelId}
+                      translate="no"
                       data-testid={testId ? `${testId}-tech-detail-text` : "error-tech-detail-text"}
                       className="m-0 max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono text-2xs text-ink"
                     >

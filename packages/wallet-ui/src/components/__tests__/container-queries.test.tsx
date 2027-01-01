@@ -223,7 +223,7 @@ describe("Named @container/wallet queries and 100dvw overlays", () => {
       true,
     );
     expect(popupHtml).toContain("h-[600px] overflow-clip");
-    expect(popupHtml).toContain('aria-label="Wallet navigation"');
+    expect(popupHtml).toContain('aria-label="Wallet"');
 
     const webHtml = renderInSurface(
       createElement(WalletShell, null, createElement("div")),
@@ -231,7 +231,7 @@ describe("Named @container/wallet queries and 100dvw overlays", () => {
       false,
     );
     expect(webHtml).toContain("min-h-dvh");
-    expect(webHtml).toContain('aria-label="Mobile wallet navigation"');
+    expect(webHtml).toContain('aria-label="Mobile wallet"');
   });
 
   it("renders PortfolioView with container query classes independent of isCompact", () => {

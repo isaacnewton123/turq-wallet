@@ -139,11 +139,12 @@ export function ConfirmDappView({
         approved: true,
         result,
       });
+      const isConnectRequest = normalizedRequest.method === "turq:connect";
       setTerminalState({
         outcome: "approved",
-        title: "Approved and signed",
+        title: isConnectRequest ? "Wallet connected" : "Approved and signed",
         subtitle: "You can return to the website tab.",
-        message: "Approved and signed.",
+        message: isConnectRequest ? "Wallet connected." : "Approved and signed.",
         onCloseWindow: () => window.close(),
         autoCloseMs: 2500,
       });

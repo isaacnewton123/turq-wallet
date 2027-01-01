@@ -49,6 +49,7 @@ describe("pulseReducer and getBalanceDisplayMode", () => {
     expect(state.health).toBeNull();
     expect(state.healthError).toBeNull();
     expect(state.balanceError).toBeNull();
+    expect(state.connectError).toBeNull();
     expect(state.actionError).toBeNull();
     expect(state.amountError).toBeNull();
     expect(state.connectBusyMode).toBeNull();
@@ -186,20 +187,84 @@ describe("pulseReducer and getBalanceDisplayMode", () => {
     expect(getBalanceDisplayMode(afterDisconnect)).toBe("disconnected");
   });
 
-  it("tracks connectBusyMode and closes connect menu on connect error", () => {
+  it("routes header and dialog connect errors, supports dismissal, and clears connectError on state transitions", () => {
     let state = createInitialPulseState(true);
     state = pulseReducer(state, { type: "CONNECT_MENU_OPEN_SET", open: true });
     state = pulseReducer(state, { type: "CONNECT_START", mode: "web" });
     expect(state.connectBusyMode).toBe("web");
+    expect(state.connectError).toBeNull();
     expect(state.actionError).toBeNull();
 
+    // Header connect failure writes to connectError and leaves actionError empty.
     state = pulseReducer(state, {
       type: "CONNECT_ERROR",
+      source: "header",
       error: { message: "Popup blocked by the browser." },
     });
     expect(state.connectBusyMode).toBeNull();
     expect(state.connectMenuOpen).toBe(false);
-    expect(state.actionError?.message).toBe("Popup blocked by the browser.");
+    expect(state.connectError?.message).toBe("Popup blocked by the browser.");
+    expect(state.actionError).toBeNull();
+
+    // Dismissing connectError via CONNECT_ERROR_SET clears it.
+    state = pulseReducer(state, { type: "CONNECT_ERROR_SET", error: null });
+    expect(state.connectError).toBeNull();
+
+    // Dialog connect failure writes to actionError and leaves connectError empty.
+    state = pulseReducer(state, {
+      type: "CONNECT_ERROR",
+      source: "dialog",
+      error: { message: "Request declined in Turq Wallet." },
+    });
+    expect(state.actionError?.message).toBe("Request declined in Turq Wallet.");
+    expect(state.connectError).toBeNull();
+
+    // Retrying via CONNECT_START clears both connectError and actionError.
+    state = pulseReducer(state, {
+      type: "CONNECT_ERROR_SET",
+      error: { message: "Stale header error." },
+    });
+    state = pulseReducer(state, { type: "CONNECT_START", mode: "extension" });
+    expect(state.connectError).toBeNull();
+    expect(state.actionError).toBeNull();
+
+    // CONNECT_SUCCESS clears connectError.
+    const withHeaderError = pulseReducer(createInitialPulseState(true), {
+      type: "CONNECT_ERROR",
+      source: "header",
+      error: { message: "Popup blocked by the browser." },
+    });
+    expect(
+      pulseReducer(withHeaderError, {
+        type: "CONNECT_SUCCESS",
+        account: ACCOUNT_A,
+        mode: "extension",
+      }).connectError,
+    ).toBeNull();
+
+    // ACCOUNT_HYDRATED clears connectError.
+    expect(
+      pulseReducer(withHeaderError, {
+        type: "ACCOUNT_HYDRATED",
+        account: ACCOUNT_A,
+        mode: "extension",
+      }).connectError,
+    ).toBeNull();
+
+    // ACCOUNT_CHANGED clears connectError.
+    const connectedWithHeaderError = pulseReducer(connectedReadyState(), {
+      type: "CONNECT_ERROR_SET",
+      error: { message: "Stale connect error." },
+    });
+    expect(
+      pulseReducer(connectedWithHeaderError, {
+        type: "ACCOUNT_CHANGED",
+        cAddress: ACCOUNT_B.cAddress,
+      }).connectError,
+    ).toBeNull();
+
+    // DISCONNECT clears connectError.
+    expect(pulseReducer(connectedWithHeaderError, { type: "DISCONNECT" }).connectError).toBeNull();
   });
 
   it("resets balances to loading when extension switches to a different account", () => {

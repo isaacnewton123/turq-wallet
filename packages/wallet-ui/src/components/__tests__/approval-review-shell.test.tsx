@@ -1067,12 +1067,22 @@ describe("ApprovalReviewShell unified review flows", () => {
       expect(labelledById).toBeTruthy();
       const labelEl = dom.container.findAll((el) => el.getAttribute("id") === labelledById)[0];
       expect(labelEl?.textContent).toBe("Diagnostic output");
+      expect(detailText?.getAttribute("translate")).toBe("no");
+      expect(detailText?.classList.contains("turq-scrollable-region")).toBe(true);
       expect(detailText?.textContent).toBe(
+        "Soroban simulation failed: HostError: Error(Contract, #7)",
+      );
+
+      const codeChild = detailText?.findAll((el) => el.tagName === "CODE")[0];
+      expect(codeChild).toBeDefined();
+      expect(codeChild?.getAttribute("translate")).toBe("no");
+      expect(codeChild?.textContent).toBe(
         "Soroban simulation failed: HostError: Error(Contract, #7)",
       );
 
       const copyBtn = findByTestId(dom.container, "sim-error-box-copy-tech-detail");
       expect(copyBtn).toBeDefined();
+      expect(copyBtn?.classList.contains("touch-target-24")).toBe(true);
 
       const liveStatus = findByTestId(dom.container, "sim-error-box-copy-tech-detail-status");
       expect(liveStatus).toBeDefined();

@@ -632,7 +632,7 @@ export function ApprovalReviewShell({
                   compact ? "px-3 py-2" : "px-3.5 py-2.5 @sm/wallet:px-4"
                 }`}
               >
-                <ul className="space-y-2" data-testid="approval-bundled-actions-list">
+                <ul role="list" className="space-y-2" data-testid="approval-bundled-actions-list">
                   {bundledActions.map((item, idx) => (
                     <li
                       key={item.id}
@@ -825,7 +825,7 @@ export function ApprovalReviewShell({
 
               {review.riskFlags && review.riskFlags.length > 0 && (
                 <ReviewWarningBox title="Things to check" compact={compact}>
-                  <ul className="space-y-1">
+                  <ul role="list" className="space-y-1">
                     {review.riskFlags.map((flag) => {
                       const info = friendlyRiskMeta(flag);
                       return (
