@@ -75,6 +75,7 @@ pre-commit:
         - "apps/*/scripts/**/*.{js,mjs,cjs,ts,mts,cts}"
         - "apps/*/tests/*.{js,mjs,cjs,ts,mts,cts}"
         - "apps/*/tests/**/*.{js,mjs,cjs,ts,mts,cts}"
+        - "packages/*/src/**/__tests__/*.{ts,tsx}"
       run: node scripts/verify-ci-path-filters.mjs
     api-docs-parity:
       glob:

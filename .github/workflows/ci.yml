@@ -319,7 +319,6 @@ jobs:
         needs.changes.outputs.web == 'true' ||
         needs.changes.outputs.shared_e2e_mock == 'true' ||
         needs.changes.outputs.extension == 'true' ||
-        needs.changes.outputs.ux_docs_parity == 'true' ||
         needs.changes.outputs.ci_config == 'true'
       ) && (
         needs.changes.outputs.rust == 'true' ||
@@ -350,14 +349,40 @@ jobs:
       (
         needs.changes.outputs.rust == 'true' ||
         needs.changes.outputs.wallet_core == 'true' ||
-        needs.changes.outputs.wallet_ui == 'true' ||
         needs.changes.outputs.workspace_js == 'true' ||
-        needs.changes.outputs.ux_docs_parity == 'true' ||
         needs.changes.outputs.ci_config == 'true'
       )
     uses: ./.github/workflows/reusable-shared-packages.yml
     with:
       rust-artifacts-cache-key: ${{ needs.rust-build-artifacts.result != 'success' && needs.changes.outputs.rust_artifacts_cache_key || '' }}
+      include-wallet-ui: false
+
+  wallet-ui:
+    name: Verify Wallet UI
+    needs: changes
+    if: >-
+      needs.changes.outputs.wallet_core == 'true' ||
+      needs.changes.outputs.wallet_ui == 'true' ||
+      needs.changes.outputs.workspace_js == 'true' ||
+      needs.changes.outputs.web == 'true' ||
+      needs.changes.outputs.extension == 'true' ||
+      needs.changes.outputs.pulse == 'true' ||
+      needs.changes.outputs.ux_docs_parity == 'true' ||
+      needs.changes.outputs.ci_config == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+
+      - name: Verify packages/wallet-ui
+        run: |
+          pnpm --filter @turq/wallet-ui lint
+          pnpm --filter @turq/wallet-ui typecheck
+          pnpm --filter @turq/wallet-ui test
 
   web-wallet:
     name: Web Wallet & Full-Stack E2E
@@ -643,6 +668,7 @@ jobs:
       - rust-build-artifacts
       - rust-lint-and-test
       - shared-packages
+      - wallet-ui
       - web-wallet
       - extension-e2e
       - pulse
@@ -660,6 +686,7 @@ jobs:
           RESULT_RUST_BUILD: ${{ needs.rust-build-artifacts.result }}
           RESULT_RUST_LINT_TEST: ${{ needs.rust-lint-and-test.result }}
           RESULT_SHARED_PACKAGES: ${{ needs.shared-packages.result }}
+          RESULT_WALLET_UI: ${{ needs.wallet-ui.result }}
           RESULT_WEB: ${{ needs.web-wallet.result }}
           RESULT_EXTENSION: ${{ needs.extension-e2e.result }}
           RESULT_PULSE: ${{ needs.pulse.result }}
@@ -691,6 +718,7 @@ jobs:
           check_result "rust-build-artifacts" "${RESULT_RUST_BUILD}"
           check_result "rust-lint-and-test" "${RESULT_RUST_LINT_TEST}"
           check_result "shared-packages" "${RESULT_SHARED_PACKAGES}"
+          check_result "wallet-ui" "${RESULT_WALLET_UI}"
           check_result "web-wallet" "${RESULT_WEB}"
           check_result "extension-e2e" "${RESULT_EXTENSION}"
           check_result "pulse" "${RESULT_PULSE}"

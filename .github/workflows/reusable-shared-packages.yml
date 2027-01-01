@@ -8,6 +8,11 @@ on:
         type: string
         required: false
         default: ""
+      include-wallet-ui:
+        description: "Whether to also verify packages/wallet-ui in this workflow"
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: read
@@ -31,11 +36,15 @@ jobs:
       - name: Setup Node.js and pnpm
         uses: ./.github/actions/setup-node-pnpm
 
-      - name: Verify packages/wallet-core and packages/wallet-ui
+      - name: Verify packages/wallet-core
         run: |
           pnpm --filter @turq/wallet-core lint
           pnpm --filter @turq/wallet-core typecheck
           pnpm --filter @turq/wallet-core test
+
+      - name: Verify packages/wallet-ui
+        if: ${{ inputs.include-wallet-ui }}
+        run: |
           pnpm --filter @turq/wallet-ui lint
           pnpm --filter @turq/wallet-ui typecheck
           pnpm --filter @turq/wallet-ui test
