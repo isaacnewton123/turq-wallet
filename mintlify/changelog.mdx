@@ -9,6 +9,24 @@ Release notes for Turq Wallet web app, browser extension, TurqPulse, and `turq-s
 
 <Update
   label="2027-01-01"
+  description="Pre-Auth Rate Limiting & Approval Enrichment, Wallet Safety Flows, UI Performance & Accessibility, and CI Parity"
+  tags={["Security", "API", "UI", "Performance", "Accessibility", "CI"]}
+  rss={{
+    title: "Pre-Auth Rate Limiting & Approval Enrichment, Wallet Safety Flows, UI Performance & Accessibility, and CI Parity",
+    description: "Added pre-auth per-IP rate limiting before Soroban RPC lookups and server token_label enrichment on approvals, shipped default guided key rotation, RecoveryPhraseModal timer controls, shared ResetWalletModal, InspectableAddress, and auto-fit RecoveryPhraseGrid, applied deferred list row rendering, CSS-anchored tour spotlight, cancellable health loading, named container queries, and reduced-transparency fallbacks, and added UX docs parity checks, consolidated wallet-ui test harnesses, and pre-commit workflow linting.",
+    date: "2027-01-01"
+  }}
+>
+  Consolidated 41 commits on `main` across the web wallet, browser extension, TurqPulse, shared packages, `turq-server`, `turq-crypto`, docs, and CI (`b9e8ffb..4be5a4f`, PRs `#316`–`#356`):
+
+  - **Security & API:** Enforced pre-auth per-IP rate limiting on admin and sponsor endpoints before Soroban RPC lookups (`527d920`, `#354`), enriched approval payloads with server `token_label` metadata and conditional amounts (`a68b96e`, `#348`), extracted shared server lock recovery and address lock helpers (`#349`) with `test-utils` gating for `TurqDb` test helpers (`#350`), extracted a shared `turq-crypto` WASM vault import helper (`#328`), added shared abortable Soroban read, refresh, and error helpers (`#326`), centralized wallet error catalog copy with a regression guard (`#321`), separated plain warning copy and agent prompt helpers in `@turq/wallet-core` (`#330`, `#340`), and removed unused risk-banner, adapter, formatter, and tour-anchor exports (`#341`, `#342`).
+  - **Wallet UX & Safety:** Made guided key rotation the default flow and tucked raw hex into `TechDetails` (`5908c4b`, `#351`), added extend, pause, and 20-second warning controls to `RecoveryPhraseModal` (`9d2de6e`, `#355`), extracted shared `ResetWalletModal` for Unlock and Settings (`eaef7fa`, `#346`), extracted shared `InspectableAddress` across `@turq/wallet-ui` and TurqPulse with hardened semantic markup (`9b61691`, `#353`), shipped shared auto-fit `RecoveryPhraseGrid` with unified copy wiring and wrapped `ReviewTwoButtonFooter` labels (`67a5387`, `#345`, and `4be5a4f`, `#356`), extended `FormField` with `required` across wallet forms (`#332`), adopted shared `TestnetBadge` in the approval shell and aligned route titles (`#322`), reduced Explore, Activity, and AI Assistant pairing friction (`#323`), updated radio-pill `has-[:focus-visible]` outlines and step 4 tour anchoring (`#325`, `#329`), and removed 17 unused optional UI props (`#333`).
+  - **Performance & Accessibility:** Applied deferred row rendering to five scrollable lists (`4c96570`, `#336`), anchored the tour spotlight in CSS and coalesced popover fallback listeners (`3560209`, `#335`), added a cancellable wallet health loader with endpoint caching (`747e4a6`, `#352`), migrated six `@turq/wallet-ui` components to named container queries with static guardrails (`76f7757`, `#343`), added reduced-transparency fallbacks, extension `theme-color` tags, and CSS logo switching (`50c9524`, `#344`), and modernized the theme bootstrap script to ES2022 with Promise storage (`#334`).
+  - **CI & Testing:** Added the UX docs parity CI filter, pre-commit hook, and path-filter verification (`fb7fe70`, `#339`), consolidated `@turq/wallet-ui` component test harnesses with a guardrail (`50ebc33`, `#347`), linted all workflows on composite action changes in pre-commit (`481c684`, `#338`), included the manifest and build workflow in the Rust artifacts cache key (`#331`), removed unused CI action outputs and pass-through inputs (`#327`), moved `createMemorySessionKeyStore` into extension unit tests (`#324`), and synchronized Mintlify, design-system, contributor, security-parity, and API/RPC documentation (`#316`–`#320`, `#337`).
+</Update>
+
+<Update
+  label="2027-01-01"
   description="Server Rate Limiting & Typed Errors, Wallet Safety Flows, Crypto Performance, Accessibility & CI Tooling"
   tags={["Security", "API", "UI", "Performance", "Accessibility", "CI"]}
   rss={{
