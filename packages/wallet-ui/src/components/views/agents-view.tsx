@@ -26,6 +26,7 @@ import {
 } from "../../lib/agent-policy";
 import { restoreFocus } from "../../lib/dialog-focus";
 import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
+import { useAgentPolicyValidation } from "../../lib/use-agent-policy-validation";
 import { useCopyToClipboard } from "../../lib/use-copy-to-clipboard";
 import { useFocusTransition } from "../../lib/use-focus-transition";
 import type {
@@ -122,8 +123,6 @@ export function AgentsView() {
   const [scopes, setScopes] = useState<TokenScope[]>(ALL_SCOPES.map((s) => s.scope));
   const [perTxXlm, setPerTxXlm] = useState("25");
   const [dailyXlm, setDailyXlm] = useState("100");
-  const [perTxDirty, setPerTxDirty] = useState(false);
-  const [dailyDirty, setDailyDirty] = useState(false);
   const [allowedRecipientsText, setAllowedRecipientsText] = useState("");
   const [allowedContractsText, setAllowedContractsText] = useState("");
   const [ttlSeconds, setTtlSeconds] = useState<number>(86_400);
@@ -159,6 +158,18 @@ export function AgentsView() {
   const { errors, setError, setErrors, clearError, clearAllErrors } = useFormErrors<
     "label" | "perTx" | "daily" | "scopes" | "recipients" | "contracts"
   >();
+  const { onPerTxXlmChange, onPerTxXlmBlur, onDailyXlmChange, onDailyXlmBlur } =
+    useAgentPolicyValidation({
+      perTxXlm,
+      dailyXlm,
+      scopes,
+      setPerTxXlm,
+      setDailyXlm,
+      setError,
+      clearError,
+      parseUnits7ToStroops: services.stroops.parseUserAmountToStroops,
+      formatError: services.formatActionableError,
+    });
   const labelRef = useRef<HTMLInputElement>(null);
   const perTxRef = useRef<HTMLInputElement>(null);
   const dailyRef = useRef<HTMLInputElement>(null);
@@ -1022,47 +1033,11 @@ export function AgentsView() {
                     scopesLegend="Permissions"
                     scopeIdPrefix="scope"
                     perTxXlm={perTxXlm}
-                    onPerTxXlmChange={(value) => {
-                      setPerTxXlm(value);
-                      setPerTxDirty(true);
-                      clearError("perTx");
-                    }}
-                    onPerTxXlmBlur={() => {
-                      if (!perTxDirty) return;
-                      const policy = validateAgentPolicy({
-                        perTxXlm,
-                        dailyXlm,
-                        scopes,
-                        parseUnits7ToStroops: services.stroops.parseUserAmountToStroops,
-                        formatError: services.formatActionableError,
-                      });
-                      if (policy.errors.perTx) {
-                        setError("perTx", policy.errors.perTx);
-                      } else {
-                        clearError("perTx");
-                      }
-                    }}
+                    onPerTxXlmChange={onPerTxXlmChange}
+                    onPerTxXlmBlur={onPerTxXlmBlur}
                     dailyXlm={dailyXlm}
-                    onDailyXlmChange={(value) => {
-                      setDailyXlm(value);
-                      setDailyDirty(true);
-                      clearError("daily");
-                    }}
-                    onDailyXlmBlur={() => {
-                      if (!dailyDirty) return;
-                      const policy = validateAgentPolicy({
-                        perTxXlm,
-                        dailyXlm,
-                        scopes,
-                        parseUnits7ToStroops: services.stroops.parseUserAmountToStroops,
-                        formatError: services.formatActionableError,
-                      });
-                      if (policy.errors.daily) {
-                        setError("daily", policy.errors.daily);
-                      } else {
-                        clearError("daily");
-                      }
-                    }}
+                    onDailyXlmChange={onDailyXlmChange}
+                    onDailyXlmBlur={onDailyXlmBlur}
                     ttlSeconds={ttlSeconds}
                     onTtlSecondsChange={setTtlSeconds}
                     scopes={scopes}
