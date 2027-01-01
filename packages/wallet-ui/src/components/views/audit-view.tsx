@@ -32,6 +32,7 @@ import { fluidButtonClassName } from "../fluid-button";
 import { FormField, focusFirstInvalidField, useFormErrors } from "../form-field";
 import { MigrationDestinationCard } from "../migration-destination-card";
 import { ScrollableRegion } from "../scrollable-region";
+import { StatusMessage } from "../status-message";
 import { TechDetails } from "../tech-details";
 
 const EAGER_ASSET_ROW_COUNT = 8;
@@ -166,6 +167,8 @@ export function AuditView() {
   });
   const { errors, setError, clearError } = useFormErrors<"gAddress">();
   const gAddressRef = useRef<HTMLInputElement>(null);
+  const migrationAmountRef = useRef<HTMLInputElement>(null);
+  const copyTransferRef = useRef<HTMLButtonElement>(null);
 
   const {
     auditLoading,
@@ -320,11 +323,12 @@ export function AuditView() {
           </form>
         </search>
 
-        {auditLoading && !report && (
-          <p data-testid="audit-loading-indicator" className="text-xs text-muted">
-            Checking classic account…
-          </p>
-        )}
+        <StatusMessage
+          data-testid={auditLoading && !report ? "audit-loading-indicator" : undefined}
+          className="text-xs text-muted"
+        >
+          {auditLoading && !report ? "Checking classic account…" : null}
+        </StatusMessage>
 
         <TechDetails label="Sample Testnet accounts" testId="audit-sample-accounts-details">
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -595,7 +599,7 @@ export function AuditView() {
             )}
 
             {migrationWizardState === "editable" && (
-              <>
+              <div className="space-y-4">
                 <p className="text-xs leading-relaxed text-muted">
                   Turq prepares an unsigned transfer that you review and sign yourself in Stellar
                   Lab. Turq never asks for your secret key.
@@ -696,6 +700,7 @@ export function AuditView() {
                       <input
                         {...fieldProps}
                         {...NON_PROSE_INPUT_PROPS}
+                        ref={migrationAmountRef}
                         name="migrationAmount"
                         type="text"
                         inputMode="decimal"
@@ -722,32 +727,40 @@ export function AuditView() {
                   </p>
                 )}
 
-                {transferState === "loading-xdr" && (
-                  <p className="text-xs text-muted">Preparing your unsigned transfer…</p>
-                )}
+                <StatusMessage className="text-xs text-muted">
+                  {transferState === "loading-xdr" ? "Preparing your unsigned transfer…" : null}
+                </StatusMessage>
 
-                {transferState === "xdr-error" && (
-                  <div
-                    data-testid="migration-xdr-error"
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container @sm/wallet:p-4"
-                  >
-                    <div className="flex min-w-0 flex-1 items-start gap-2">
-                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                      <p className="min-w-0 flex-1 wrap-anywhere">
-                        {xdrError ?? "Could not prepare your unsigned transfer."}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      data-testid="migration-retry-xdr-button"
-                      onClick={retryXdr}
-                      className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full bg-card px-3.5 py-1.5 font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                      Retry
-                    </button>
-                  </div>
-                )}
+                <StatusMessage
+                  politeness="assertive"
+                  data-testid={transferState === "xdr-error" ? "migration-xdr-error" : undefined}
+                  restoreFocusTo={() =>
+                    copyTransferRef.current && !copyTransferRef.current.disabled
+                      ? copyTransferRef.current
+                      : migrationAmountRef.current
+                  }
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container @sm/wallet:p-4"
+                >
+                  {transferState === "xdr-error" ? (
+                    <>
+                      <div className="flex min-w-0 flex-1 items-start gap-2">
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                        <p className="min-w-0 flex-1 wrap-anywhere">
+                          {xdrError ?? "Could not prepare your unsigned transfer."}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid="migration-retry-xdr-button"
+                        onClick={retryXdr}
+                        className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full bg-card px-3.5 py-1.5 font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                        Retry
+                      </button>
+                    </>
+                  ) : null}
+                </StatusMessage>
 
                 {showMigrationStep3 && (
                   <div
@@ -786,6 +799,7 @@ export function AuditView() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <CopyButton
+                          ref={copyTransferRef}
                           status={canCopyTransfer ? migrationCopy.status : "idle"}
                           disabled={!canCopyTransfer}
                           onCopy={() => {
@@ -898,7 +912,7 @@ export function AuditView() {
                     )}
                   </div>
                 )}
-              </>
+              </div>
             )}
           </section>
         </div>

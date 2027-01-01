@@ -790,7 +790,7 @@ function InvocationArgumentsRow({
               : "mt-1.5 max-h-32 overflow-auto rounded-xl border border-hairline bg-card p-2 @sm/wallet:max-h-36 @sm/wallet:p-2.5")
           }
         >
-          <ol className="space-y-1 font-mono text-caption text-ink" translate="no">
+          <ol className="space-y-1 font-mono text-caption text-ink" role="list" translate="no">
             {args.map((arg, idx) => (
               <li key={idx} className="wrap-anywhere">
                 <span className="text-muted">#{idx + 1}:</span> {arg}
@@ -853,6 +853,7 @@ function SubInvocationTree({
 }) {
   return (
     <ul
+      role="list"
       className={
         depth > 0
           ? "mt-1.5 space-y-1.5 border-l border-hairline pl-2.5 @sm/wallet:mt-2 @sm/wallet:space-y-2 @sm/wallet:pl-3"
@@ -888,6 +889,7 @@ function SubInvocationTree({
             </div>
             {inv.args.length > 0 && (
               <ol
+                role="list"
                 className="mt-1 space-y-0.5 font-mono text-2xs text-muted @sm/wallet:mt-1.5"
                 translate="no"
               >

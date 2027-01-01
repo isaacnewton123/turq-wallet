@@ -21,8 +21,6 @@ export interface LiveRegionTargets {
   assertive: LiveRegionNode | null;
 }
 
-export type ToastLiveRegionTargets = LiveRegionTargets;
-
 export type AriaNotifyPriority = "normal" | "high";
 
 export interface AriaNotifyOptions {

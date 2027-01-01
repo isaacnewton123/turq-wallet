@@ -339,4 +339,159 @@ describe("TurqPulse disconnect focus transition", () => {
     ).toBeNull();
     expect(doc.activeElement).toBe(otherBtn);
   });
+
+  it("restores focus to pulse-connect-btn when the connect popover closes via toggle while focus is inside the popover", async () => {
+    const mockTurqProvider = {
+      isTurq: true,
+      getAccount: vi.fn(async () => null),
+      disconnect: vi.fn(async () => {}),
+      on: vi.fn(),
+      off: vi.fn(),
+    };
+
+    env = createPulseDomMount({
+      windowOverrides: {
+        turq: mockTurqProvider,
+      },
+    });
+    const { container, doc } = env;
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          rpc_healthy: true,
+          protocol_version: 23,
+          latest_ledger: 6500123,
+          relayer_address: "GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI",
+          pulse_contract_id: DEFAULT_PULSE_CONTRACT_ID,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    await act(async () => {
+      env!.root.render(
+        <StrictMode>
+          <App />
+        </StrictMode>,
+      );
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const connectBtn = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "pulse-connect-btn",
+    );
+    const connectPopover = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "pulse-connect-dropdown",
+    );
+    const webOptionBtn = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "pulse-connect-web-btn",
+    );
+    expect(connectBtn).not.toBeNull();
+    expect(connectPopover).not.toBeNull();
+    expect(webOptionBtn).not.toBeNull();
+    expect(connectBtn?.getAttribute("aria-expanded")).toBe("false");
+
+    await act(async () => {
+      connectPopover?.dispatchEvent(
+        Object.assign(new FakeEvent("toggle", { bubbles: false }), { newState: "open" }),
+      );
+    });
+    expect(connectBtn?.getAttribute("aria-expanded")).toBe("true");
+
+    webOptionBtn?.focus();
+    expect(doc.activeElement).toBe(webOptionBtn);
+
+    await act(async () => {
+      connectPopover?.dispatchEvent(
+        Object.assign(new FakeEvent("toggle", { bubbles: false }), { newState: "closed" }),
+      );
+    });
+
+    expect(connectBtn?.getAttribute("aria-expanded")).toBe("false");
+    expect(doc.activeElement).toBe(connectBtn);
+  });
+
+  it("does not steal focus from an outside control when the connect popover closes via toggle", async () => {
+    const mockTurqProvider = {
+      isTurq: true,
+      getAccount: vi.fn(async () => null),
+      disconnect: vi.fn(async () => {}),
+      on: vi.fn(),
+      off: vi.fn(),
+    };
+
+    env = createPulseDomMount({
+      windowOverrides: {
+        turq: mockTurqProvider,
+      },
+    });
+    const { container, doc } = env;
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          rpc_healthy: true,
+          protocol_version: 23,
+          latest_ledger: 6500123,
+          relayer_address: "GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI",
+          pulse_contract_id: DEFAULT_PULSE_CONTRACT_ID,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    await act(async () => {
+      env!.root.render(
+        <StrictMode>
+          <App />
+        </StrictMode>,
+      );
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const connectBtn = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "pulse-connect-btn",
+    );
+    const connectPopover = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "pulse-connect-dropdown",
+    );
+    const amountInput = findElement(container, (el) => el.id === "pulse-vault-amount");
+    expect(connectBtn).not.toBeNull();
+    expect(connectPopover).not.toBeNull();
+    expect(amountInput).not.toBeNull();
+
+    await act(async () => {
+      connectPopover?.dispatchEvent(
+        Object.assign(new FakeEvent("toggle", { bubbles: false }), { newState: "open" }),
+      );
+    });
+    expect(connectBtn?.getAttribute("aria-expanded")).toBe("true");
+
+    // User dismisses the popover by clicking an outside focusable control.
+    amountInput?.focus();
+    expect(doc.activeElement).toBe(amountInput);
+
+    await act(async () => {
+      connectPopover?.dispatchEvent(
+        Object.assign(new FakeEvent("toggle", { bubbles: false }), { newState: "closed" }),
+      );
+    });
+
+    expect(connectBtn?.getAttribute("aria-expanded")).toBe("false");
+    expect(doc.activeElement).toBe(amountInput);
+  });
 });

@@ -17,7 +17,6 @@ export function ExtensionShell({ children }: { children: React.ReactNode }) {
       type="button"
       onClick={() => void openExtensionSidePanel()}
       aria-label="Open side panel"
-      title="Open side panel"
       className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-hairline bg-well text-muted transition-colors duration-150 hover:bg-container-high hover:text-ink"
     >
       <PanelRightOpen className="h-3.5 w-3.5" aria-hidden="true" />

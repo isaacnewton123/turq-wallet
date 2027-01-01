@@ -1,0 +1,39 @@
+name: Scheduled Release Governance Check
+
+on:
+  schedule:
+    # Weekly audit every Monday at 09:30 UTC to detect live GitHub governance drift or token expiry on main.
+    - cron: "30 9 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  governance-check:
+    name: Verify GitHub Release Governance
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Verify GitHub release governance settings
+        env:
+          GH_REPO: ${{ github.repository }}
+          RELEASE_GOVERNANCE_TOKEN: ${{ secrets.RELEASE_GOVERNANCE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$RELEASE_GOVERNANCE_TOKEN" ]]; then
+            echo "ERROR: RELEASE_GOVERNANCE_TOKEN secret is not configured. Create a fine-grained personal access token scoped only to ${GH_REPO} with Administration: Read-only, save it as the RELEASE_GOVERNANCE_TOKEN Actions secret, and re-run this workflow." >&2
+            exit 1
+          fi
+
+          if ! node scripts/sync-release-governance.mjs --check; then
+            echo "ERROR: GitHub release governance drift detected or RELEASE_GOVERNANCE_TOKEN is invalid/expired. Run 'pnpm release:governance:apply' and 'pnpm release:governance:check' with an admin gh CLI session, or rotate the read-only RELEASE_GOVERNANCE_TOKEN secret." >&2
+            exit 1
+          fi

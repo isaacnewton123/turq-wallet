@@ -13,6 +13,7 @@ import {
   type AgentPolicyField,
 } from "../../lib/agent-policy";
 import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
+import { useAgentPolicyValidation } from "../../lib/use-agent-policy-validation";
 import type { PairingSessionPublic, TokenScope } from "../../types";
 import { AgentPolicyFields } from "../agent-policy-fields";
 import { AssistantPolicySummary } from "../assistant-policy-summary";
@@ -45,12 +46,22 @@ export function AgentPairView() {
   const [scopes, setScopes] = useState<TokenScope[]>([]);
   const [perTxXlm, setPerTxXlm] = useState("25");
   const [dailyXlm, setDailyXlm] = useState("100");
-  const [perTxDirty, setPerTxDirty] = useState(false);
-  const [dailyDirty, setDailyDirty] = useState(false);
   const [ttlSeconds, setTtlSeconds] = useState<number>(86_400);
 
   const { errors, setError, setErrors, clearError, clearAllErrors } =
     useFormErrors<AgentPolicyField>();
+  const { onPerTxXlmChange, onPerTxXlmBlur, onDailyXlmChange, onDailyXlmBlur } =
+    useAgentPolicyValidation({
+      perTxXlm,
+      dailyXlm,
+      scopes,
+      setPerTxXlm,
+      setDailyXlm,
+      setError,
+      clearError,
+      parseUnits7ToStroops: services.stroops.parseUserAmountToStroops,
+      formatError: services.formatActionableError,
+    });
   const perTxRef = useRef<HTMLInputElement>(null);
   const dailyRef = useRef<HTMLInputElement>(null);
   const firstScopeRef = useRef<HTMLInputElement>(null);
@@ -365,47 +376,11 @@ export function AgentPairView() {
               scopesLegend="Permissions"
               scopeIdPrefix="pair-scope"
               perTxXlm={perTxXlm}
-              onPerTxXlmChange={(value) => {
-                setPerTxXlm(value);
-                setPerTxDirty(true);
-                clearError("perTx");
-              }}
-              onPerTxXlmBlur={() => {
-                if (!perTxDirty) return;
-                const policy = validateAgentPolicy({
-                  perTxXlm,
-                  dailyXlm,
-                  scopes,
-                  parseUnits7ToStroops: services.stroops.parseUserAmountToStroops,
-                  formatError: services.formatActionableError,
-                });
-                if (policy.errors.perTx) {
-                  setError("perTx", policy.errors.perTx);
-                } else {
-                  clearError("perTx");
-                }
-              }}
+              onPerTxXlmChange={onPerTxXlmChange}
+              onPerTxXlmBlur={onPerTxXlmBlur}
               dailyXlm={dailyXlm}
-              onDailyXlmChange={(value) => {
-                setDailyXlm(value);
-                setDailyDirty(true);
-                clearError("daily");
-              }}
-              onDailyXlmBlur={() => {
-                if (!dailyDirty) return;
-                const policy = validateAgentPolicy({
-                  perTxXlm,
-                  dailyXlm,
-                  scopes,
-                  parseUnits7ToStroops: services.stroops.parseUserAmountToStroops,
-                  formatError: services.formatActionableError,
-                });
-                if (policy.errors.daily) {
-                  setError("daily", policy.errors.daily);
-                } else {
-                  clearError("daily");
-                }
-              }}
+              onDailyXlmChange={onDailyXlmChange}
+              onDailyXlmBlur={onDailyXlmBlur}
               ttlSeconds={ttlSeconds}
               onTtlSecondsChange={setTtlSeconds}
               scopes={scopes}

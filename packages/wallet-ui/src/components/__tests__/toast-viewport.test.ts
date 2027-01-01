@@ -4,6 +4,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ToastMessage } from "@turq/wallet-core";
 import {
+  REPEAT_ANNOUNCE_DELAY_MS,
+  type AriaNotifyFn,
+  type LiveRegionNode,
+} from "../../context/live-announcer";
+import {
   PlatformNavigationContext,
   type PlatformLinkProps,
   type PlatformNavigationAdapter,
@@ -11,12 +16,9 @@ import {
 import { FakeEvent, findElement, setupFakeDom } from "../../testing/dom-shim";
 import { StatusBanner } from "../status-banner";
 import {
-  REPEAT_ANNOUNCE_DELAY_MS,
   ToastViewport,
   createToastLiveAnnouncer,
   formatToastAnnouncement,
-  type AriaNotifyFn,
-  type LiveRegionNode,
 } from "../toast-viewport";
 
 function makeToast(

@@ -21,6 +21,7 @@ import {
   SkipLink,
   StatusMessage,
   TestnetBadge,
+  type StatusMessageProps,
   bindPopoverFallbackPositioning,
   fluidButtonClassName,
   getToggleButtonProps,
@@ -55,6 +56,7 @@ import {
   formatConnectError,
   formatHealthError,
   formatTransactionError,
+  type PulseUiError,
 } from "./lib/pulse-errors";
 import { fetchPulseHealth, type PulseHealthInfo } from "./lib/pulse-health";
 import {
@@ -67,6 +69,59 @@ import {
 import { getBalanceDisplayMode, usePulseState } from "./lib/use-pulse-state";
 
 const loadPulseChain = () => import("./lib/pulse-chain");
+
+interface PulseErrorStatusProps {
+  error: PulseUiError | null;
+  testId: string;
+  restoreFocusTo: StatusMessageProps["restoreFocusTo"];
+  actionLabel: string;
+  onAction: () => void;
+  id?: string;
+}
+
+function PulseErrorStatus({
+  error,
+  testId,
+  restoreFocusTo,
+  actionLabel,
+  onAction,
+  id,
+}: PulseErrorStatusProps) {
+  return (
+    <StatusMessage
+      id={id}
+      politeness="assertive"
+      data-testid={testId}
+      restoreFocusTo={restoreFocusTo}
+      className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
+    >
+      {error ? (
+        <>
+          <div className="flex min-w-0 items-start gap-2">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <div className="min-w-0 space-y-1">
+              <span className="block break-words">{error.message}</span>
+              {error.technicalDetails ? (
+                <details className="text-caption">
+                  <summary className="inline-flex cursor-pointer items-center font-medium underline touch-target-24">
+                    Technical details
+                  </summary>
+                  <p className="mt-1 break-words font-mono">{error.technicalDetails}</p>
+                </details>
+              ) : null}
+            </div>
+          </div>
+          <CompactTextButton
+            onClick={onAction}
+            className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
+          >
+            {actionLabel}
+          </CompactTextButton>
+        </>
+      ) : null}
+    </StatusMessage>
+  );
+}
 
 export default function App() {
   const { theme, toggleTheme } = useTurqTheme({
@@ -90,6 +145,7 @@ export default function App() {
     balanceError,
     txStep,
     txCompletionMessage,
+    connectError,
     actionError,
     amountError,
     receipts,
@@ -100,9 +156,9 @@ export default function App() {
   const connectDialogTitleId = `${connectMenuBaseId}-dialog-title`;
   const connectDialogDescId = `${connectMenuBaseId}-dialog-desc`;
   const connectTriggerRef = useRef<HTMLButtonElement>(null);
+  const bottomConnectBtnRef = useRef<HTMLButtonElement>(null);
   const connectPopoverRef = useRef<HTMLDivElement>(null);
   const connectDialogPrimaryOptionRef = useRef<HTMLButtonElement>(null);
-  const connectInvokerRef = useRef<HTMLElement | null>(null);
   const restoreFocusAfterConnectRef = useRef<HTMLElement | null>(null);
   const restoreFocusAfterConnectErrorRef = useRef<HTMLElement | null>(null);
   const [connectDialogOpen, setConnectDialogOpen] = useState(false);
@@ -156,11 +212,8 @@ export default function App() {
       trigger,
       onOpenChange: (open) => {
         dispatch({ type: "CONNECT_MENU_OPEN_SET", open });
-        if (!open) {
-          connectInvokerRef.current = null;
-        }
       },
-      getRestoreFocusTarget: () => connectInvokerRef.current,
+      getRestoreFocusTarget: () => connectTriggerRef.current,
     });
   }, [dispatch, isDisconnected]);
 
@@ -185,11 +238,10 @@ export default function App() {
   }, []);
 
   const closeConnectMenu = useCallback((options?: { restoreFocus?: boolean }) => {
-    const restoreTarget = options?.restoreFocus
-      ? (connectInvokerRef.current ?? connectTriggerRef.current)
-      : null;
-    connectInvokerRef.current = null;
-    hideNativePopover(connectPopoverRef.current, restoreTarget);
+    hideNativePopover(
+      connectPopoverRef.current,
+      options?.restoreFocus ? connectTriggerRef.current : null,
+    );
   }, []);
 
   const openConnectDialog = useCallback(() => {
@@ -357,8 +409,7 @@ export default function App() {
         restoreFocusAfterConnectRef.current = amountInputRef.current;
         setConnectDialogOpen(false);
       } else {
-        restoreFocusAfterConnectRef.current =
-          connectInvokerRef.current ?? connectTriggerRef.current;
+        restoreFocusAfterConnectRef.current = connectTriggerRef.current;
         closeConnectMenu({ restoreFocus: true });
       }
       dispatch({ type: "CONNECT_SUCCESS", account: connected, mode });
@@ -369,11 +420,14 @@ export default function App() {
       if (wasDialogOpen) {
         setConnectDialogOpen(false);
       } else {
-        restoreFocusAfterConnectErrorRef.current =
-          connectInvokerRef.current ?? connectTriggerRef.current;
+        restoreFocusAfterConnectErrorRef.current = connectTriggerRef.current;
         closeConnectMenu({ restoreFocus: false });
       }
-      dispatch({ type: "CONNECT_ERROR", error: formatConnectError(err) });
+      dispatch({
+        type: "CONNECT_ERROR",
+        error: formatConnectError(err),
+        source: wasDialogOpen ? "dialog" : "header",
+      });
     }
   };
 
@@ -752,37 +806,21 @@ export default function App() {
           </div>
         </div>
 
-        <StatusMessage
-          politeness="assertive"
-          data-testid="pulse-health-error"
+        <PulseErrorStatus
+          error={healthError}
+          testId="pulse-health-error"
           restoreFocusTo={amountInputRef}
-          className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
-        >
-          {healthError ? (
-            <>
-              <div className="flex min-w-0 items-start gap-2.5">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <div className="min-w-0 space-y-1">
-                  <span className="block break-words">{healthError.message}</span>
-                  {healthError.technicalDetails ? (
-                    <details className="text-caption">
-                      <summary className="inline-flex cursor-pointer items-center font-medium underline touch-target-24">
-                        Technical details
-                      </summary>
-                      <p className="mt-1 break-words font-mono">{healthError.technicalDetails}</p>
-                    </details>
-                  ) : null}
-                </div>
-              </div>
-              <CompactTextButton
-                onClick={() => void loadHealth()}
-                className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
-              >
-                Try again
-              </CompactTextButton>
-            </>
-          ) : null}
-        </StatusMessage>
+          actionLabel="Try again"
+          onAction={() => void loadHealth()}
+        />
+
+        <PulseErrorStatus
+          error={connectError}
+          testId="pulse-connect-error"
+          restoreFocusTo={() => connectTriggerRef.current}
+          actionLabel="Dismiss"
+          onAction={() => dispatch({ type: "CONNECT_ERROR_SET", error: null })}
+        />
 
         <section className="surface-sheet space-y-3 p-5 sm:p-6">
           <div className="flex items-center justify-between gap-2">
@@ -805,42 +843,16 @@ export default function App() {
             </button>
           </div>
 
-          <StatusMessage
-            politeness="assertive"
-            data-testid="pulse-balance-error"
+          <PulseErrorStatus
+            error={balanceError}
+            testId="pulse-balance-error"
             restoreFocusTo={() =>
               (vaultAsset === "xlm" ? xlmAssetButtonRef.current : usdcAssetButtonRef.current) ??
               amountInputRef.current
             }
-            className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
-          >
-            {balanceError ? (
-              <>
-                <div className="flex min-w-0 items-start gap-2">
-                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                  <div className="min-w-0 space-y-1">
-                    <span className="block break-words">{balanceError.message}</span>
-                    {balanceError.technicalDetails ? (
-                      <details className="text-caption">
-                        <summary className="inline-flex cursor-pointer items-center font-medium underline touch-target-24">
-                          Technical details
-                        </summary>
-                        <p className="mt-1 break-words font-mono">
-                          {balanceError.technicalDetails}
-                        </p>
-                      </details>
-                    ) : null}
-                  </div>
-                </div>
-                <CompactTextButton
-                  onClick={() => void refreshBalances()}
-                  className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
-                >
-                  Try again
-                </CompactTextButton>
-              </>
-            ) : null}
-          </StatusMessage>
+            actionLabel="Try again"
+            onAction={() => void refreshBalances()}
+          />
 
           <div
             {...getToggleGroupProps("Select vault asset")}
@@ -1119,6 +1131,7 @@ export default function App() {
             ) : (
               <button
                 key="pulse-bottom-connect-btn"
+                ref={bottomConnectBtnRef}
                 type="button"
                 data-testid="pulse-bottom-connect-btn"
                 disabled={connectBusy}
@@ -1182,40 +1195,18 @@ export default function App() {
               ) : null}
             </StatusMessage>
 
-            <StatusMessage
+            <PulseErrorStatus
               id={actionErrorId}
-              politeness="assertive"
-              data-testid="pulse-action-error"
-              restoreFocusTo={amountInputRef}
-              className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
-            >
-              {actionError ? (
-                <>
-                  <div className="flex min-w-0 items-start gap-2">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                    <div className="min-w-0 space-y-1">
-                      <span className="block break-words">{actionError.message}</span>
-                      {actionError.technicalDetails ? (
-                        <details className="text-caption">
-                          <summary className="inline-flex cursor-pointer items-center font-medium underline touch-target-24">
-                            Technical details
-                          </summary>
-                          <p className="mt-1 break-words font-mono">
-                            {actionError.technicalDetails}
-                          </p>
-                        </details>
-                      ) : null}
-                    </div>
-                  </div>
-                  <CompactTextButton
-                    onClick={() => dispatch({ type: "ACTION_ERROR_SET", error: null })}
-                    className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
-                  >
-                    Dismiss
-                  </CompactTextButton>
-                </>
-              ) : null}
-            </StatusMessage>
+              error={actionError}
+              testId="pulse-action-error"
+              restoreFocusTo={() =>
+                account
+                  ? amountInputRef.current
+                  : (bottomConnectBtnRef.current ?? connectTriggerRef.current)
+              }
+              actionLabel="Dismiss"
+              onAction={() => dispatch({ type: "ACTION_ERROR_SET", error: null })}
+            />
           </div>
         </section>
 
@@ -1342,17 +1333,17 @@ export default function App() {
           describedBy={connectDialogDescId}
           initialFocusRef={connectDialogPrimaryOptionRef}
           testId="pulse-connect-dialog"
-          className="surface-sheet max-h-[92dvh] w-[calc(100dvw-1.5rem)] max-w-sm min-w-0 overflow-y-auto"
+          className="surface-sheet turq-scroll max-h-[92dvh] w-[calc(100dvw-1.5rem)] max-w-sm min-w-0 overflow-y-auto"
         >
           <div className="space-y-4 p-5 @sm/dialog:p-6">
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-1">
-                <h2
+                <h1
                   id={connectDialogTitleId}
                   className="text-base font-semibold text-ink @sm/dialog:text-lg"
                 >
                   Connect Turq Wallet
-                </h2>
+                </h1>
                 <p id={connectDialogDescId} className="text-xs text-muted">
                   Choose how to connect your Stellar Testnet wallet.
                 </p>
