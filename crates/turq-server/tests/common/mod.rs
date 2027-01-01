@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 pub mod db_fixtures;
+pub mod xdr_fixtures;
 
 use std::{
     collections::{HashMap, HashSet},

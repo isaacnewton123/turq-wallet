@@ -107,10 +107,22 @@ describe("browser agent pairing", { tags: ["pairing", "mcp"] }, () => {
     });
     const overviewData = extractMcpToolJson<{ c_address: string }>(overviewRes.data);
 
+    await expect(screen.getByRole("heading", /AI assistant connected/i)).toBeVisible();
     await expect(screen.getByTestId("pair-user-code")).toHaveText(startJson.user_code);
     await expect(screen.getByTestId("pair-approved-banner")).toContainText(
       "Connected! You can return to Claude Code.",
     );
+    await expect(screen.getByTestId("pair-policy-summary")).toContainText("Permissions granted");
+    await expect(screen.getByTestId("pair-policy-summary")).not.toContainText(
+      "Permissions requested",
+    );
+    const bannerAboveSummary = await browser.evaluate(() => {
+      const banner = document.querySelector('[data-testid="pair-approved-banner"]');
+      const summary = document.querySelector('[data-testid="pair-policy-summary"]');
+      if (!banner || !summary) return false;
+      return banner.getBoundingClientRect().bottom <= summary.getBoundingClientRect().top + 1;
+    });
+    expect(bannerAboveSummary).toBe(true);
     await expect
       .poll(() =>
         browser.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),

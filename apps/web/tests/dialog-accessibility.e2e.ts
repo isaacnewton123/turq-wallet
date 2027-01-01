@@ -456,7 +456,7 @@ describe("accessible dialog focus lifecycle", { tags: ["a11y", "dialogs"] }, () 
     await expect(bannerUnpauseBtn).toBeVisible();
     await bannerUnpauseBtn.tap();
     await expect(pauseOverlay).toBeVisible();
-    await pauseOverlay.getByLabel("Also enforce this pause directly", { exact: false }).uncheck();
+    await pauseOverlay.getByLabel("Also unpause directly", { exact: false }).uncheck();
     await screen.getByTestId("pause-confirm-btn").tap();
     await expect(pauseOverlay).not.toBeVisible();
 

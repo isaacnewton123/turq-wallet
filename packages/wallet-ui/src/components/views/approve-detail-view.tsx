@@ -2,12 +2,12 @@
 
 import { isAbortError } from "@turq/wallet-core/fetch-with-timeout";
 import type { InspectSorobanTxAuthResult } from "@turq/wallet-core/stellar-xdr";
-import { CheckCircle2, ExternalLink } from "lucide-react";
+import { CheckCircle2, ExternalLink, ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLiveAnnouncer } from "../../context/live-announcer";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
-import type { ApprovalItemResponse } from "../../types";
+import type { ApprovalItemResponse, ApprovalStatus } from "../../types";
 import {
   ApprovalReviewShell,
   isZeroValueContractCall,
@@ -23,8 +23,55 @@ import {
   extractBundledActionsFromTxAuth,
   summarizeSorobanTxAuth,
 } from "../soroban-auth-review";
+import { StatusBanner } from "../status-banner";
 import { StatusMessage } from "../status-message";
 import { TechDetailsList, TechDetailsRow } from "../tech-details";
+
+export interface ApprovalDetailHeaderCopy {
+  title: string;
+  subtitle: string;
+}
+
+export function getApprovalDetailHeaderCopy(status: ApprovalStatus): ApprovalDetailHeaderCopy {
+  switch (status) {
+    case "PENDING_APPROVAL":
+      return {
+        title: "Approve AI assistant action",
+        subtitle: "Review this AI assistant request before you approve or decline it.",
+      };
+    case "SUBMITTING":
+      return {
+        title: "Submitting AI assistant action",
+        subtitle: "This approved request is being submitted to Stellar Testnet.",
+      };
+    case "APPROVED_SETTLED":
+      return {
+        title: "Approved & Signed",
+        subtitle: "This AI assistant action was approved and completed on Stellar Testnet.",
+      };
+    case "REJECTED":
+      return {
+        title: "Request declined",
+        subtitle: "You declined this AI assistant request. Nothing was signed.",
+      };
+    case "EXPIRED":
+      return {
+        title: "Request expired",
+        subtitle: "This AI assistant request expired before it was approved. Nothing was signed.",
+      };
+    case "FAILED_ONCHAIN":
+      return {
+        title: "Transaction failed",
+        subtitle:
+          "This AI assistant action failed on Stellar Testnet. Review the error below for details.",
+      };
+    case "CANCELLED_BY_FREEZE":
+      return {
+        title: "Request cancelled",
+        subtitle: "This AI assistant request was cancelled because your wallet was paused.",
+      };
+  }
+}
 
 export function ApproveDetailView() {
   const navigation = usePlatformNavigation();
@@ -309,6 +356,90 @@ export function ApproveDetailView() {
 
     const addressMismatch = item.c_address !== identity.c_address;
     const isPending = item.status === "PENDING_APPROVAL";
+    const headerCopy = getApprovalDetailHeaderCopy(item.status);
+    const receiptLink = item.tx_hash ? (
+      <a
+        href={services.stroops.stellarLabTxUrl(item.tx_hash)}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1 font-semibold underline"
+      >
+        View receipt <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+      </a>
+    ) : null;
+
+    let settledBanner: ReactNode = null;
+    if (item.status === "APPROVED_SETTLED") {
+      settledBanner = (
+        <StatusBanner
+          tone="status"
+          live={false}
+          data-testid="approval-settled-banner"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-success/30 bg-secondary-container p-3.5 text-xs text-on-secondary-container @sm/wallet:p-4"
+        >
+          <span className="inline-flex items-center gap-2 font-semibold">
+            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            Completed on Stellar Testnet
+          </span>
+          {receiptLink}
+        </StatusBanner>
+      );
+    } else if (item.status === "REJECTED") {
+      settledBanner = (
+        <StatusBanner
+          tone="status"
+          live={false}
+          data-testid="approval-settled-banner"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-caution/35 bg-well p-3.5 text-xs text-caution @sm/wallet:p-4"
+        >
+          <span className="inline-flex items-start gap-2.5 font-semibold">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Request declined. Nothing was signed.</span>
+          </span>
+          {receiptLink}
+        </StatusBanner>
+      );
+    } else if (item.status === "EXPIRED") {
+      settledBanner = (
+        <ReviewErrorBox title="Request expired" live={false} testId="approval-settled-banner">
+          <div className="space-y-1.5">
+            <p>This approval request expired before it was signed.</p>
+            {receiptLink}
+          </div>
+        </ReviewErrorBox>
+      );
+    } else if (item.status === "FAILED_ONCHAIN") {
+      settledBanner = (
+        <ReviewErrorBox
+          title="Transaction failed on Stellar Testnet"
+          live={false}
+          testId="approval-settled-banner"
+        >
+          <div className="space-y-1.5">
+            <p>
+              {item.error_message?.trim() ||
+                "The transaction could not be completed on Stellar Testnet."}
+            </p>
+            {receiptLink}
+          </div>
+        </ReviewErrorBox>
+      );
+    } else if (item.status === "CANCELLED_BY_FREEZE") {
+      settledBanner = (
+        <StatusBanner
+          tone="status"
+          live={false}
+          data-testid="approval-settled-banner"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-caution/35 bg-well p-3.5 text-xs text-caution @sm/wallet:p-4"
+        >
+          <span className="inline-flex items-start gap-2.5 font-semibold">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Request cancelled because your wallet was paused. Nothing was signed.</span>
+          </span>
+          {receiptLink}
+        </StatusBanner>
+      );
+    }
     const assetMeta = services.stroops.friendlyAssetMeta(item.asset_or_contract);
     const assistantLabel = resolveAssistantRequesterLabel(
       item.token_label,
@@ -335,8 +466,8 @@ export function ApproveDetailView() {
     view = (
       <ApprovalReviewShell
         headerLabel="Approve AI Request"
-        title="Approve AI assistant action"
-        subtitle="Review this AI assistant request before you approve or decline it."
+        title={headerCopy.title}
+        subtitle={headerCopy.subtitle}
         accountAddress={identity.c_address}
         onBack={() => navigation.push("/agents")}
         backLabel="Back to AI Assistants"
@@ -383,24 +514,29 @@ export function ApproveDetailView() {
           ) : undefined
         }
         beforeReview={
-          addressMismatch ? (
-            <ReviewErrorBox title="Wrong unlocked wallet" live={false}>
-              <span>This request belongs to </span>
-              <InspectableAddress
-                value={item.c_address}
-                label="Requested wallet address"
-                align="start"
-                className="text-inherit"
-              />
-              <span>, while your current unlocked wallet is </span>
-              <InspectableAddress
-                value={identity.c_address}
-                label="Unlocked wallet address"
-                align="start"
-                className="text-inherit"
-              />
-              <span>.</span>
-            </ReviewErrorBox>
+          addressMismatch || settledBanner ? (
+            <>
+              {addressMismatch && (
+                <ReviewErrorBox title="Wrong unlocked wallet" live={false}>
+                  <span>This request belongs to </span>
+                  <InspectableAddress
+                    value={item.c_address}
+                    label="Requested wallet address"
+                    align="start"
+                    className="text-inherit"
+                  />
+                  <span>, while your current unlocked wallet is </span>
+                  <InspectableAddress
+                    value={identity.c_address}
+                    label="Unlocked wallet address"
+                    align="start"
+                    className="text-inherit"
+                  />
+                  <span>.</span>
+                </ReviewErrorBox>
+              )}
+              {settledBanner}
+            </>
           ) : null
         }
         errorBox={{
@@ -505,27 +641,7 @@ export function ApproveDetailView() {
             </div>
           ),
         }}
-        afterReview={
-          item.tx_hash ? (
-            <div
-              data-testid="approval-settled-banner"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-success/30 bg-secondary-container p-3.5 text-xs text-on-secondary-container @sm/wallet:p-4"
-            >
-              <span className="inline-flex items-center gap-2 font-semibold">
-                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                Completed on Stellar Testnet
-              </span>
-              <a
-                href={services.stroops.stellarLabTxUrl(item.tx_hash)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 font-semibold underline"
-              >
-                View receipt <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-              </a>
-            </div>
-          ) : null
-        }
+        afterReview={null}
       />
     );
   }

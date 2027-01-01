@@ -11,7 +11,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import {
   INITIAL_RESOURCE_STATUS,
@@ -21,9 +21,10 @@ import {
 } from "../../context/wallet-context";
 import { useRovingTablist } from "../../lib/a11y-controls";
 import type { ActivitySource, ApprovalStatus, BalanceEntry } from "../../types";
+import { ActionRetryBanner } from "../action-retry-banner";
 import { fluidButtonClassName } from "../fluid-button";
+import { FocusRecoveryBoundary } from "../focus-recovery-boundary";
 import { SegmentedControl } from "../segmented-control";
-import { StatusBanner } from "../status-banner";
 import { StatusMessage } from "../status-message";
 import { TestnetBadge } from "../testnet-badge";
 import { TokenDetailSheet } from "../token-detail-sheet";
@@ -107,6 +108,10 @@ export function PortfolioView() {
   const [homeTab, setHomeTab] = useState<HomeTab>("tokens");
   const [selectedTokenSac, setSelectedTokenSac] = useState<string | null>(null);
   const [visibleActivityCount, setVisibleActivityCount] = useState(ACTIVITY_PAGE_SIZE);
+  const balanceHeadingRef = useRef<HTMLHeadingElement>(null);
+  const activityPanelRef = useRef<HTMLDivElement>(null);
+  const activityListRef = useRef<HTMLUListElement>(null);
+  const nextActivityFocusIndexRef = useRef<number | null>(null);
   const walletTabs = useRovingTablist({
     items: HOME_TABS,
     value: homeTab,
@@ -197,7 +202,7 @@ export function PortfolioView() {
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-[520px] space-y-3.5 @sm/wallet:space-y-5">
-      {showSetupBanner && (
+      <FocusRecoveryBoundary active={showSetupBanner} restoreFocusTo={balanceHeadingRef}>
         <div
           data-testid="portfolio-deploy-banner"
           className="flex min-w-0 flex-col gap-3 rounded-3xl border border-caution/35 bg-card p-4 @md/wallet:flex-row @md/wallet:items-center @md/wallet:justify-between @md/wallet:p-5"
@@ -234,7 +239,7 @@ export function PortfolioView() {
             </span>
           </button>
         </div>
-      )}
+      </FocusRecoveryBoundary>
 
       <section
         aria-label="Portfolio summary"
@@ -270,6 +275,7 @@ export function PortfolioView() {
           {accountInfo ? (
             <>
               <h1
+                ref={balanceHeadingRef}
                 data-testid="portfolio-xlm-balance"
                 className="text-3xl font-semibold tracking-tight tabular-nums text-ink @sm/wallet:text-4xl @md/wallet:text-display-lg"
               >
@@ -283,6 +289,7 @@ export function PortfolioView() {
             </>
           ) : (
             <h1
+              ref={balanceHeadingRef}
               data-testid="portfolio-xlm-balance"
               className="text-3xl font-semibold tracking-tight tabular-nums text-ink @sm/wallet:text-4xl @md/wallet:text-display-lg"
             >
@@ -296,28 +303,14 @@ export function PortfolioView() {
           </StatusMessage>
         </div>
 
-        {accountStatus.error && (
-          <StatusBanner
-            tone="alert"
-            live={false}
-            data-testid="portfolio-account-error"
-            className="flex flex-col gap-2.5 rounded-2xl border border-danger/35 bg-well p-3.5 text-xs text-danger @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between @sm/wallet:p-4"
-          >
-            <p className="min-w-0 leading-relaxed">{accountStatus.error}</p>
-            <button
-              type="button"
-              data-testid="portfolio-account-retry-btn"
-              onClick={() => void handleRefresh()}
-              disabled={refreshBusy}
-              className={fluidButtonClassName(
-                "md-to-lg-wallet",
-                "shrink-0 rounded-full bg-surface px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50",
-              )}
-            >
-              Retry
-            </button>
-          </StatusBanner>
-        )}
+        <ActionRetryBanner
+          message={accountStatus.error}
+          onRetry={() => void handleRefresh()}
+          retryDisabled={refreshBusy}
+          restoreFocusTo={balanceHeadingRef}
+          data-testid="portfolio-account-error"
+          retryTestId="portfolio-account-retry-btn"
+        />
 
         <div className="grid grid-cols-2 gap-2 @xl/wallet:grid-cols-4 @xl/wallet:gap-2.5">
           <Link
@@ -467,8 +460,8 @@ export function PortfolioView() {
             )}
           </div>
 
-          <div
-            {...walletTabs.getTabPanelProps("activity", {
+          {(() => {
+            const activityPanelProps = walletTabs.getTabPanelProps("activity", {
               hasFocusableContent:
                 Boolean(activityStatus.error) ||
                 hasMoreActivity ||
@@ -477,140 +470,158 @@ export function PortfolioView() {
                     Boolean(row.tx_hash) ||
                     (row.status === "PENDING_APPROVAL" && Boolean(row.approval_id)),
                 ),
-            })}
-          >
-            {activityStatus.error && (
-              <StatusBanner
-                tone="alert"
-                live={false}
-                data-testid="portfolio-activity-error"
-                className="mb-3 flex flex-col gap-2.5 rounded-2xl border border-danger/35 bg-well p-3.5 text-xs text-danger @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between @sm/wallet:p-4"
+            });
+            return (
+              <div
+                {...activityPanelProps}
+                ref={(el) => {
+                  activityPanelRef.current = el;
+                  activityPanelProps.ref(el);
+                }}
               >
-                <p className="min-w-0 leading-relaxed">{activityStatus.error}</p>
-                <button
-                  type="button"
-                  data-testid="portfolio-activity-retry-btn"
-                  onClick={() => void handleRefresh()}
-                  disabled={refreshBusy}
-                  className={fluidButtonClassName(
-                    "md-to-lg-wallet",
-                    "shrink-0 rounded-full bg-surface px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50",
-                  )}
-                >
-                  Retry
-                </button>
-              </StatusBanner>
-            )}
-            <StatusMessage className="py-4 text-center text-xs text-muted @sm/wallet:py-5">
-              {activityRows.length === 0 && activityStatus.loading && !activityStatus.error
-                ? "Loading activity…"
-                : null}
-            </StatusMessage>
-            {activityRows.length === 0 ? (
-              !activityStatus.loading && !activityStatus.error ? (
-                <div className="space-y-1 rounded-2xl bg-well p-5 text-center @sm/wallet:space-y-1.5 @sm/wallet:p-6">
-                  <p className="text-xs font-semibold text-ink">No activity yet</p>
-                  <p className="text-xs text-muted">
-                    Your transfers, test funds, and AI approvals appear here.
-                  </p>
-                </div>
-              ) : null
-            ) : (
-              <ul role="list" className="list-none m-0 p-0 divide-y divide-hairline">
-                {activityRows.map((row, idx) => {
-                  const hasAmount = BigInt(row.amount_stroops || "0") > 0n;
-                  const prefix = row.direction === "in" ? "+" : row.direction === "out" ? "-" : "";
-                  const formattedDate = formatActivityDate(row.created_at);
-                  return (
-                    <li
-                      key={row.id}
-                      data-testid="activity-row"
-                      className={`flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-1 @sm/wallet:gap-4 @sm/wallet:py-3.5${
-                        idx >= EAGER_ACTIVITY_ROW_COUNT ? " turq-deferred-row" : ""
-                      }`}
-                    >
-                      <div className="flex min-w-0 flex-1 items-center gap-2.5 @sm/wallet:gap-3">
-                        <div
-                          aria-hidden="true"
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-well text-primary @sm/wallet:h-9 @sm/wallet:w-9"
+                <ActionRetryBanner
+                  message={activityStatus.error}
+                  onRetry={() => void handleRefresh()}
+                  retryDisabled={refreshBusy}
+                  restoreFocusTo={activityPanelRef}
+                  data-testid="portfolio-activity-error"
+                  retryTestId="portfolio-activity-retry-btn"
+                  className="mb-3"
+                />
+                <StatusMessage className="py-4 text-center text-xs text-muted @sm/wallet:py-5">
+                  {activityRows.length === 0 && activityStatus.loading && !activityStatus.error
+                    ? "Loading activity…"
+                    : null}
+                </StatusMessage>
+                {activityRows.length === 0 ? (
+                  !activityStatus.loading && !activityStatus.error ? (
+                    <div className="space-y-1 rounded-2xl bg-well p-5 text-center @sm/wallet:space-y-1.5 @sm/wallet:p-6">
+                      <p className="text-xs font-semibold text-ink">No activity yet</p>
+                      <p className="text-xs text-muted">
+                        Your transfers, test funds, and AI approvals appear here.
+                      </p>
+                    </div>
+                  ) : null
+                ) : (
+                  <ul
+                    ref={activityListRef}
+                    role="list"
+                    className="list-none m-0 p-0 divide-y divide-hairline"
+                  >
+                    {activityRows.map((row, idx) => {
+                      const hasAmount = BigInt(row.amount_stroops || "0") > 0n;
+                      const prefix =
+                        row.direction === "in" ? "+" : row.direction === "out" ? "-" : "";
+                      const formattedDate = formatActivityDate(row.created_at);
+                      return (
+                        <li
+                          key={row.id}
+                          data-testid="activity-row"
+                          className={`flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-1 @sm/wallet:gap-4 @sm/wallet:py-3.5${
+                            idx >= EAGER_ACTIVITY_ROW_COUNT ? " turq-deferred-row" : ""
+                          }`}
                         >
-                          {row.direction === "in" ? (
-                            <ArrowDownLeft className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" />
-                          ) : row.direction === "self" ? (
-                            <ShieldCheck className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" />
-                          ) : (
-                            <ArrowUpRight className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" />
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="break-words text-xs font-medium text-ink @sm/wallet:text-sm">
-                            {row.summary}
-                          </p>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted @sm/wallet:text-xs">
-                            <span>{sourceLabel(row.source)}</span>
-                            {formattedDate && (
-                              <time dateTime={row.created_at}>{formattedDate}</time>
-                            )}
-                            {row.status === "PENDING_APPROVAL" && row.approval_id && (
-                              <Link
-                                href={navigation.approvalHref(row.approval_id)}
-                                className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-                              >
-                                Review
-                                <span className="sr-only"> for {row.summary}</span>
-                              </Link>
-                            )}
-                            {row.tx_hash && (
-                              <a
-                                href={services.stroops.stellarExpertTxUrl(row.tx_hash)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-                              >
-                                Receipt
-                                <span className="sr-only"> for {row.summary}</span>
-                                <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                              </a>
-                            )}
+                          <div className="flex min-w-0 flex-1 items-center gap-2.5 @sm/wallet:gap-3">
+                            <div
+                              aria-hidden="true"
+                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-well text-primary @sm/wallet:h-9 @sm/wallet:w-9"
+                            >
+                              {row.direction === "in" ? (
+                                <ArrowDownLeft className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" />
+                              ) : row.direction === "self" ? (
+                                <ShieldCheck className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" />
+                              ) : (
+                                <ArrowUpRight className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" />
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="break-words text-xs font-medium text-ink @sm/wallet:text-sm">
+                                {row.summary}
+                              </p>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted @sm/wallet:text-xs">
+                                <span>{sourceLabel(row.source)}</span>
+                                {formattedDate && (
+                                  <time dateTime={row.created_at}>{formattedDate}</time>
+                                )}
+                                {row.status === "PENDING_APPROVAL" && row.approval_id && (
+                                  <Link
+                                    href={navigation.approvalHref(row.approval_id)}
+                                    className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                                  >
+                                    Review
+                                    <span className="sr-only"> for {row.summary}</span>
+                                  </Link>
+                                )}
+                                {row.tx_hash && (
+                                  <a
+                                    href={services.stroops.stellarExpertTxUrl(row.tx_hash)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                                  >
+                                    Receipt
+                                    <span className="sr-only"> for {row.summary}</span>
+                                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                                  </a>
+                                )}
+                              </div>
+                            </div>
                           </div>
-                        </div>
-                      </div>
 
-                      <div className="shrink-0 text-right">
-                        {hasAmount && (
-                          <p className="text-xs font-semibold tabular-nums text-ink @sm/wallet:text-sm">
-                            {prefix}
-                            {services.stroops.formatFriendlyAmount(row.amount_stroops)}
-                            {row.symbol ? ` ${row.symbol}` : ""}
-                          </p>
-                        )}
-                        <p
-                          className={`text-2xs font-semibold @sm/wallet:text-caption ${statusTextStyle(row.status)}`}
-                        >
-                          {services.stroops.friendlyApprovalStatus(row.status)}
-                        </p>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            {hasMoreActivity && (
-              <div className="pt-3 text-center">
-                <button
-                  type="button"
-                  data-testid="activity-show-more-btn"
-                  onClick={() => setVisibleActivityCount((count) => count + ACTIVITY_PAGE_SIZE)}
-                  className={fluidButtonClassName(
-                    "md-to-lg-wallet",
-                    "rounded-full bg-well px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high",
-                  )}
+                          <div className="shrink-0 text-right">
+                            {hasAmount && (
+                              <p className="text-xs font-semibold tabular-nums text-ink @sm/wallet:text-sm">
+                                {prefix}
+                                {services.stroops.formatFriendlyAmount(row.amount_stroops)}
+                                {row.symbol ? ` ${row.symbol}` : ""}
+                              </p>
+                            )}
+                            <p
+                              className={`text-2xs font-semibold @sm/wallet:text-caption ${statusTextStyle(row.status)}`}
+                            >
+                              {services.stroops.friendlyApprovalStatus(row.status)}
+                            </p>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                <FocusRecoveryBoundary
+                  active={hasMoreActivity}
+                  restoreFocusTo={() => {
+                    const firstNewIdx = nextActivityFocusIndexRef.current;
+                    nextActivityFocusIndexRef.current = null;
+                    const list = activityListRef.current;
+                    if (list && firstNewIdx !== null) {
+                      const rowNode = list.childNodes[firstNewIdx];
+                      if (rowNode && "focus" in rowNode) {
+                        return rowNode as HTMLElement;
+                      }
+                    }
+                    return activityPanelRef.current;
+                  }}
                 >
-                  Show more ({remainingActivityCount} remaining)
-                </button>
+                  <div className="pt-3 text-center">
+                    <button
+                      type="button"
+                      data-testid="activity-show-more-btn"
+                      onClick={() => {
+                        nextActivityFocusIndexRef.current = activityRows.length;
+                        setVisibleActivityCount((count) => count + ACTIVITY_PAGE_SIZE);
+                      }}
+                      className={fluidButtonClassName(
+                        "md-to-lg-wallet",
+                        "rounded-full bg-well px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high",
+                      )}
+                    >
+                      Show more ({remainingActivityCount} remaining)
+                    </button>
+                  </div>
+                </FocusRecoveryBoundary>
               </div>
-            )}
-          </div>
+            );
+          })()}
         </div>
       </section>
 

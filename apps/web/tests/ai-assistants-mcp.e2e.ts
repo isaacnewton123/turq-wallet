@@ -81,6 +81,7 @@ describe("ai assistants and mcp approvals", { tags: ["mcp", "approvals"] }, () =
     });
     const pollData = extractMcpToolJson<{ status: string; tx_hash: string }>(pollRes.data);
 
+    await expect(screen.getByRole("heading", /Approved & Signed/i)).toBeVisible();
     await expect(screen.getByTestId("approval-settled-banner")).toBeVisible();
     expect(pollData.status).toBe("APPROVED_SETTLED");
     expect(pollData.tx_hash).toMatch(/^[0-9a-f]{64}$/);
@@ -153,5 +154,33 @@ describe("ai assistants and mcp approvals", { tags: ["mcp", "approvals"] }, () =
     );
     expect(blockedRes.data?.result?.isError).toBe(true);
     expect(JSON.stringify(blockedRes.data)).toContain("WALLET_FROZEN");
+
+    // Verify unpause confirmation screen renders unpause copy and restores MCP proposals
+    const bannerUnpauseBtn = screen.getByRole("alert").getByRole("button", "Unpause wallet");
+    await bannerUnpauseBtn.tap();
+    const unpauseScreen = screen.getByTestId("full-pause-screen");
+    await unpauseScreen.waitFor();
+    await expect(unpauseScreen.getByRole("button", "Cancel wallet unpause")).toBeVisible();
+    await expect(
+      unpauseScreen.getByLabel("Also unpause directly on the Stellar network (recommended)."),
+    ).toBeVisible();
+    await screen.getByTestId("pause-confirm-btn").tap();
+    await unpauseScreen.waitFor({ state: "hidden" });
+
+    const resumedRes = await mcpJsonRpc(mcpUrl, rawToken, sessionId, {
+      jsonrpc: "2.0",
+      id: 4,
+      method: "tools/call",
+      params: {
+        name: "turq_propose_transfer",
+        arguments: {
+          recipient: recipientG,
+          asset_sac: NATIVE_XLM_SAC_TESTNET,
+          amount_stroops: "10000000",
+        },
+      },
+    });
+    const resumedData = extractMcpToolJson<{ status: string }>(resumedRes.data);
+    expect(resumedData.status).toBe("PENDING_APPROVAL");
   });
 });

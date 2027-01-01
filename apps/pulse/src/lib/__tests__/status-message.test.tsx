@@ -631,7 +631,7 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
     expect(document.activeElement).toBe(depositToggle);
   });
 
-  it("shows Connecting... on the active connect option and closes the popover with focus restored on connect failure", async () => {
+  it("shows Connecting… on the active connect option and closes the popover with focus restored on connect failure", async () => {
     const connectDeferred = createDeferred<{ cAddress: string; publicKeyHex: string }>();
     mockConnectWallet.mockImplementationOnce(() => connectDeferred.promise);
 
@@ -674,7 +674,7 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
       getReactProps<{ onClick: () => void }>(webConnectBtn).onClick();
     });
 
-    expect(webConnectBtn.textContent).toContain("Connecting...");
+    expect(webConnectBtn.textContent).toContain("Connecting…");
     expect(webConnectBtn.disabled).toBe(true);
 
     await act(async () => {
