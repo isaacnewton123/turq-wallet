@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use tokio::sync::Notify;
 use turq_server::{
     test_fixtures::{contract_invocation, sc_addr, AuthEntryBuilder},
-    tx_builder::{i128_to_scval, sign_soroban_auth_entries, strkey_to_sc_address},
+    tx_builder::{i128_to_scval, sign_soroban_auth_entries},
     AppState,
 };
 use turq_types::{
@@ -22,7 +22,10 @@ use turq_types::{
     StroopAmount, NATIVE_XLM_SAC_TESTNET, STELLAR_TESTNET_PASSPHRASE,
 };
 
-use common::{apply_headers, generate_test_keypair, sign_admin_headers, spawn_test_server};
+use common::{
+    apply_headers, generate_test_keypair, sign_admin_headers, spawn_test_server,
+    xdr_fixtures::prepare_signed_transfer_xdr,
+};
 
 #[tokio::test]
 async fn twenty_five_parallel_split_bypass_proposals_enforce_exact_daily_cap() {
@@ -147,29 +150,10 @@ async fn ten_concurrent_sponsored_submissions_serialize_sequences_without_tx_bad
     // Prepare 10 Recording Mode transactions, sign each with ML-DSA-65, and sponsor concurrently.
     let mut signed_xdrs = Vec::with_capacity(10);
     for _ in 0..10 {
-        let (unsigned_xdr, _) = harness
-            .state
-            .relayer
-            .prepare_recording_proposal_xdr(
-                NATIVE_XLM_SAC_TESTNET,
-                "transfer",
-                vec![
-                    stellar_xdr::ScVal::Address(strkey_to_sc_address(&c_address).unwrap()),
-                    stellar_xdr::ScVal::Address(strkey_to_sc_address(recipient).unwrap()),
-                    i128_to_scval(10_000_000),
-                ],
-            )
-            .await
-            .expect("recording");
-        let signed = sign_soroban_auth_entries(
-            &unsigned_xdr,
-            STELLAR_TESTNET_PASSPHRASE,
-            &c_address,
-            &kp,
-            55_000,
-        )
-        .expect("sign");
-        signed_xdrs.push(signed);
+        signed_xdrs.push(
+            prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000, 55_000)
+                .await,
+        );
     }
 
     let futs = signed_xdrs.into_iter().map(|xdr| {
@@ -281,28 +265,9 @@ async fn sponsor_endpoint_enforces_per_wallet_rate_limit_429() {
     let mut statuses = Vec::new();
     let mut retry_after = None;
     for _ in 0..3 {
-        let (unsigned_xdr, _) = harness
-            .state
-            .relayer
-            .prepare_recording_proposal_xdr(
-                NATIVE_XLM_SAC_TESTNET,
-                "transfer",
-                vec![
-                    stellar_xdr::ScVal::Address(strkey_to_sc_address(&c_address).unwrap()),
-                    stellar_xdr::ScVal::Address(strkey_to_sc_address(recipient).unwrap()),
-                    i128_to_scval(1_000_000),
-                ],
-            )
-            .await
-            .unwrap();
-        let signed = sign_soroban_auth_entries(
-            &unsigned_xdr,
-            STELLAR_TESTNET_PASSPHRASE,
-            &c_address,
-            &kp,
-            55_000,
-        )
-        .unwrap();
+        let signed =
+            prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 1_000_000, 55_000)
+                .await;
         let resp = harness
             .http
             .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
@@ -1328,37 +1293,6 @@ async fn startup_recovery_reconciles_and_reverts_submitting_approvals_without_do
     assert_eq!(dup_after_restart.status(), 409);
 }
 
-async fn prepare_signed_transfer_xdr(
-    harness: &common::TestHarness,
-    kp: &turq_crypto::TurqKeypair,
-    c_address: &str,
-    recipient: &str,
-    amount_stroops: i128,
-) -> String {
-    let (unsigned_xdr, _) = harness
-        .state
-        .relayer
-        .prepare_recording_proposal_xdr(
-            NATIVE_XLM_SAC_TESTNET,
-            "transfer",
-            vec![
-                stellar_xdr::ScVal::Address(strkey_to_sc_address(c_address).unwrap()),
-                stellar_xdr::ScVal::Address(strkey_to_sc_address(recipient).unwrap()),
-                i128_to_scval(amount_stroops),
-            ],
-        )
-        .await
-        .expect("recording");
-    sign_soroban_auth_entries(
-        &unsigned_xdr,
-        STELLAR_TESTNET_PASSPHRASE,
-        c_address,
-        kp,
-        55_000,
-    )
-    .expect("sign")
-}
-
 #[tokio::test]
 async fn ten_concurrent_sponsored_submissions_poll_finality_concurrently() {
     let harness = Arc::new(spawn_test_server(|_| {}).await);
@@ -1382,7 +1316,8 @@ async fn ten_concurrent_sponsored_submissions_poll_finality_concurrently() {
     let mut signed_xdrs = Vec::with_capacity(10);
     for _ in 0..10 {
         signed_xdrs.push(
-            prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000).await,
+            prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000, 55_000)
+                .await,
         );
     }
 
@@ -1448,9 +1383,9 @@ async fn slow_poll_transaction_does_not_block_second_send_transaction() {
 
     let recipient = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
     let signed1 =
-        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000).await;
+        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000, 55_000).await;
     let signed2 =
-        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000).await;
+        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000, 55_000).await;
 
     harness.stellar.clear_send_tx_timestamps().await;
     harness
@@ -1534,7 +1469,7 @@ async fn tx_bad_seq_resynchronizes_sequence_cache_from_get_ledger_entries_and_re
 
     // Submit Tx 1 normally to warm the relayer's local `last_accepted_seq` cache.
     let signed1 =
-        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000).await;
+        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000, 55_000).await;
     let resp1 = harness
         .http
         .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
@@ -1554,7 +1489,7 @@ async fn tx_bad_seq_resynchronizes_sequence_cache_from_get_ledger_entries_and_re
 
     // Inject a `tx_bad_seq` response with +5 external sequence drift on the next sendTransaction.
     let signed2 =
-        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000).await;
+        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000, 55_000).await;
     let ledger_calls_before = harness.stellar.get_ledger_entries_calls().await;
     harness.stellar.inject_bad_seq_with_drift(5).await;
 
@@ -1869,9 +1804,9 @@ async fn try_again_later_backoff_does_not_block_second_send_transaction() {
 
     let recipient = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
     let signed1 =
-        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000).await;
+        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000, 55_000).await;
     let signed2 =
-        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000).await;
+        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000, 55_000).await;
 
     let (seq_before, _) = harness
         .state
@@ -1983,7 +1918,7 @@ async fn send_transaction_returns_try_again_later_in_single_rpc_call_without_sle
 
     let recipient = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
     let signed =
-        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000).await;
+        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000, 55_000).await;
 
     let calls_before = harness.stellar.send_tx_rpc_calls().await;
     harness
@@ -2026,7 +1961,7 @@ async fn try_again_later_exhaustion_is_bounded_to_four_attempts() {
 
     let recipient = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
     let signed =
-        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000).await;
+        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000, 55_000).await;
 
     let calls_before = harness.stellar.send_tx_rpc_calls().await;
     harness

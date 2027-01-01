@@ -35,7 +35,7 @@ use turq_types::{NATIVE_XLM_SAC_TESTNET, STELLAR_TESTNET_PASSPHRASE};
 
 use common::{
     apply_headers, generate_test_keypair, sign_admin_headers, sign_admin_headers_with_params,
-    spawn_test_server,
+    spawn_test_server, xdr_fixtures::prepare_signed_transfer_xdr,
 };
 
 #[test]
@@ -380,33 +380,15 @@ async fn relayer_xdr_hardening_blocks_all_spoofing_and_ceiling_attacks() {
         .stellar
         .set_sac_balance(NATIVE_XLM_SAC_TESTNET, &c_addr, 500_000_000)
         .await;
-    let (unsigned_fee_xdr, _) = harness
-        .state
-        .relayer
-        .prepare_recording_proposal_xdr(
-            NATIVE_XLM_SAC_TESTNET,
-            "transfer",
-            vec![
-                ScVal::Address(strkey_to_sc_address(&c_addr).unwrap()),
-                ScVal::Address(
-                    strkey_to_sc_address(
-                        "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
-                    )
-                    .unwrap(),
-                ),
-                i128_to_scval(100),
-            ],
-        )
-        .await
-        .expect("recording fee tx");
-    let valid_shaped = sign_soroban_auth_entries(
-        &unsigned_fee_xdr,
-        STELLAR_TESTNET_PASSPHRASE,
-        &c_addr,
+    let valid_shaped = prepare_signed_transfer_xdr(
+        &harness,
         &kp,
+        &c_addr,
+        "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+        100,
         55_000,
     )
-    .expect("sign fee tx");
+    .await;
     harness.stellar.set_min_resource_fee(5_000_000).await;
     let (status, body) = send_sponsor(valid_shaped).await;
     assert_eq!(status, 403);
@@ -1049,28 +1031,10 @@ async fn sponsor_endpoint_requires_registered_wallet_valid_ml_dsa_and_blocks_nes
     );
 
     // 3. Invalid / mismatched ML-DSA signature for registered c_address rejected (401 INVALID_ML_DSA_SIGNATURE).
-    let (unsigned_xdr, _) = harness
-        .state
-        .relayer
-        .prepare_recording_proposal_xdr(
-            NATIVE_XLM_SAC_TESTNET,
-            "transfer",
-            vec![
-                ScVal::Address(strkey_to_sc_address(&c_address).unwrap()),
-                ScVal::Address(strkey_to_sc_address(recipient).unwrap()),
-                i128_to_scval(10_000_000),
-            ],
-        )
-        .await
-        .expect("prepare");
-    let bad_sig_xdr = sign_soroban_auth_entries(
-        &unsigned_xdr,
-        STELLAR_TESTNET_PASSPHRASE,
-        &c_address,
-        &other_kp,
-        55_000,
+    let bad_sig_xdr = prepare_signed_transfer_xdr(
+        &harness, &other_kp, &c_address, recipient, 10_000_000, 55_000,
     )
-    .expect("bad sig");
+    .await;
     let bad_sig_resp = harness
         .http
         .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
@@ -1125,14 +1089,8 @@ async fn sponsor_endpoint_requires_registered_wallet_valid_ml_dsa_and_blocks_nes
         .set_wallet_frozen(&c_address, true, None)
         .await
         .expect("freeze db");
-    let valid_sig_xdr = sign_soroban_auth_entries(
-        &unsigned_xdr,
-        STELLAR_TESTNET_PASSPHRASE,
-        &c_address,
-        &kp,
-        55_000,
-    )
-    .expect("sign valid");
+    let valid_sig_xdr =
+        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000, 55_000).await;
     let frozen_resp = harness
         .http
         .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
