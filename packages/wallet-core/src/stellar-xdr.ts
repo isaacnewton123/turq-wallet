@@ -1219,6 +1219,102 @@ function delegateReferencesWallet(
   );
 }
 
+interface SorobanEnvelopeParseErrorMessages {
+  base64FieldName?: string;
+  trailingBytes: string;
+  unsupportedEnvelopeType: (envelopeType: string) => string;
+  invalidOperationCount: (operationCount: number) => string;
+  unsupportedOperationType: (operationType: string) => string;
+}
+
+type ParsedSorobanInvokeEnvelope =
+  | {
+      ok: true;
+      operationType: "invokeHostFunction";
+      invokeHostFunctionOp: xdr.InvokeHostFunctionOp;
+    }
+  | { ok: false; error: string };
+
+function parseSorobanInvokeEnvelope(
+  unsignedXdrB64: string,
+  messages: SorobanEnvelopeParseErrorMessages,
+): ParsedSorobanInvokeEnvelope {
+  const rawBytes = decodeStrictBase64(unsignedXdrB64, messages.base64FieldName);
+  const trimmed = unsignedXdrB64.trim();
+  const env = xdr.TransactionEnvelope.fromXDR(trimmed, "base64");
+
+  // Belt-and-suspenders check against trailing bytes beyond the decoded XDR structure.
+  const reencoded = env.toXDR();
+  if (reencoded.length !== rawBytes.length) {
+    return {
+      ok: false,
+      error: messages.trailingBytes,
+    };
+  }
+
+  if (env.type !== "envelopeTypeTx") {
+    return {
+      ok: false,
+      error: messages.unsupportedEnvelopeType(env.type),
+    };
+  }
+
+  const ops = env.v1.tx.operations;
+  const firstOp = ops[0];
+  if (ops.length !== 1 || !firstOp) {
+    return {
+      ok: false,
+      error: messages.invalidOperationCount(ops.length),
+    };
+  }
+
+  if (firstOp.body.type !== "invokeHostFunction") {
+    return {
+      ok: false,
+      error: messages.unsupportedOperationType(firstOp.body.type),
+    };
+  }
+
+  return {
+    ok: true,
+    operationType: firstOp.body.type,
+    invokeHostFunctionOp: firstOp.body.invokeHostFunctionOp,
+  };
+}
+
+interface ResolvedSorobanNetwork {
+  expectedPassphrase: string;
+  effectivePassphrase: string;
+  expectedNetworkIdHex: string;
+  expectedNetworkName: string;
+  networkIdHex: string;
+  networkName: string;
+  networkMatchesExpected: boolean;
+}
+
+function resolveSorobanNetwork(options?: {
+  networkPassphrase?: string | null;
+  expectedNetworkPassphrase?: string;
+}): ResolvedSorobanNetwork {
+  const expectedPassphrase = options?.expectedNetworkPassphrase ?? STELLAR_TESTNET_PASSPHRASE;
+  const effectivePassphrase = options?.networkPassphrase ?? expectedPassphrase;
+  const expectedNetworkIdHex = computeNetworkIdHex(expectedPassphrase);
+  const expectedNetworkName = resolveNetworkName(expectedNetworkIdHex);
+  const networkIdHex = computeNetworkIdHex(effectivePassphrase);
+  const networkName = resolveNetworkName(networkIdHex);
+  const networkMatchesExpected = networkIdHex.toLowerCase() === expectedNetworkIdHex.toLowerCase();
+
+  return {
+    expectedPassphrase,
+    effectivePassphrase,
+    expectedNetworkIdHex,
+    expectedNetworkName,
+    networkIdHex,
+    networkName,
+    networkMatchesExpected,
+  };
+}
+
 /**
  * Decodes a base64 Soroban TransactionV1Envelope client-side and inspects every
  * recorded SorobanAuthorizationEntry, including nested sub-invocations and risk banners.
@@ -1232,42 +1328,20 @@ export function inspectSorobanTransactionAuthXdr(
   },
 ): InspectSorobanTxAuthResult {
   try {
-    const rawBytes = decodeStrictBase64(unsignedXdrB64);
-    const trimmed = unsignedXdrB64.trim();
-    const env = xdr.TransactionEnvelope.fromXDR(trimmed, "base64");
-
-    const reencoded = env.toXDR();
-    if (reencoded.length !== rawBytes.length) {
-      return {
-        ok: false,
-        error: "Invalid transaction XDR: unexpected trailing bytes after XDR payload.",
-      };
+    const parsedEnvelope = parseSorobanInvokeEnvelope(unsignedXdrB64, {
+      trailingBytes: "Invalid transaction XDR: unexpected trailing bytes after XDR payload.",
+      unsupportedEnvelopeType: (envelopeType) =>
+        `Unsupported transaction envelope type "${envelopeType}". Expected TransactionV1Envelope.`,
+      invalidOperationCount: (operationCount) =>
+        `Expected a single-operation transaction, found ${operationCount} operations.`,
+      unsupportedOperationType: (operationType) =>
+        `Unsupported operation type "${operationType}". Expected InvokeHostFunction.`,
+    });
+    if (!parsedEnvelope.ok) {
+      return parsedEnvelope;
     }
 
-    if (env.type !== "envelopeTypeTx") {
-      return {
-        ok: false,
-        error: `Unsupported transaction envelope type "${env.type}". Expected TransactionV1Envelope.`,
-      };
-    }
-
-    const ops = env.v1.tx.operations;
-    const firstOp = ops[0];
-    if (ops.length !== 1 || !firstOp) {
-      return {
-        ok: false,
-        error: `Expected a single-operation transaction, found ${ops.length} operations.`,
-      };
-    }
-
-    if (firstOp.body.type !== "invokeHostFunction") {
-      return {
-        ok: false,
-        error: `Unsupported operation type "${firstOp.body.type}". Expected InvokeHostFunction.`,
-      };
-    }
-
-    const ihf = firstOp.body.invokeHostFunctionOp;
+    const { operationType, invokeHostFunctionOp: ihf } = parsedEnvelope;
     let contractId: string | null = null;
     let method: string | null = null;
     let argCount = 0;
@@ -1278,14 +1352,8 @@ export function inspectSorobanTransactionAuthXdr(
       argCount = invoke.args.length;
     }
 
-    const expectedPassphrase = options?.expectedNetworkPassphrase ?? STELLAR_TESTNET_PASSPHRASE;
-    const actualPassphrase = options?.networkPassphrase ?? expectedPassphrase;
-    const expectedNetworkIdHex = computeNetworkIdHex(expectedPassphrase);
-    const expectedNetworkName = resolveNetworkName(expectedNetworkIdHex);
-    const networkIdHex = computeNetworkIdHex(actualPassphrase);
-    const networkName = resolveNetworkName(networkIdHex);
-    const networkMatchesExpected =
-      networkIdHex.toLowerCase() === expectedNetworkIdHex.toLowerCase();
+    const { networkIdHex, networkName, expectedNetworkName, networkMatchesExpected } =
+      resolveSorobanNetwork(options);
 
     const normalizedWallet = options?.walletCAddress?.trim() || null;
     const aggregateWarnings: SorobanAuthRiskWarning[] = [];
@@ -1452,7 +1520,7 @@ export function inspectSorobanTransactionAuthXdr(
     return {
       ok: true,
       data: {
-        operationType: firstOp.body.type,
+        operationType,
         contractId,
         method,
         argCount,
@@ -1578,43 +1646,21 @@ export function inspectSorobanTransactionEnvelopeXdr(
   },
 ): InspectSorobanTransactionResult {
   try {
-    const rawBytes = decodeStrictBase64(unsignedXdrB64, "unsignedXdr");
-    const trimmed = unsignedXdrB64.trim();
-    const env = xdr.TransactionEnvelope.fromXDR(trimmed, "base64");
-
-    // Belt-and-suspenders check against trailing bytes beyond the decoded XDR structure.
-    const reencoded = env.toXDR();
-    if (reencoded.length !== rawBytes.length) {
-      return {
-        ok: false,
-        error: "Invalid unsignedXdr: unexpected trailing bytes after XDR payload.",
-      };
+    const parsedEnvelope = parseSorobanInvokeEnvelope(unsignedXdrB64, {
+      base64FieldName: "unsignedXdr",
+      trailingBytes: "Invalid unsignedXdr: unexpected trailing bytes after XDR payload.",
+      unsupportedEnvelopeType: (envelopeType) =>
+        `Unsupported TransactionEnvelope type "${envelopeType}". Only TransactionV1Envelope is supported.`,
+      invalidOperationCount: (operationCount) =>
+        `Unsupported transaction operation count (${operationCount}). Expected exactly 1 invokeHostFunction operation.`,
+      unsupportedOperationType: (operationType) =>
+        `Unsupported operation type "${operationType}". Only invokeHostFunction operations are supported.`,
+    });
+    if (!parsedEnvelope.ok) {
+      return parsedEnvelope;
     }
 
-    if (env.type !== "envelopeTypeTx") {
-      return {
-        ok: false,
-        error: `Unsupported TransactionEnvelope type "${env.type}". Only TransactionV1Envelope is supported.`,
-      };
-    }
-
-    const ops = env.v1.tx.operations;
-    const firstOp = ops[0];
-    if (ops.length !== 1 || !firstOp) {
-      return {
-        ok: false,
-        error: `Unsupported transaction operation count (${ops.length}). Expected exactly 1 invokeHostFunction operation.`,
-      };
-    }
-
-    if (firstOp.body.type !== "invokeHostFunction") {
-      return {
-        ok: false,
-        error: `Unsupported operation type "${firstOp.body.type}". Only invokeHostFunction operations are supported.`,
-      };
-    }
-
-    const invokeOp = firstOp.body.invokeHostFunctionOp;
+    const invokeOp = parsedEnvelope.invokeHostFunctionOp;
     const normalizedWallet = options?.walletCAddress?.trim() || null;
 
     const treeState = { truncated: false, count: 0 };
@@ -1675,17 +1721,13 @@ export function inspectSorobanTransactionEnvelopeXdr(
       }
     }
 
-    const expectedPassphrase = options?.expectedNetworkPassphrase ?? STELLAR_TESTNET_PASSPHRASE;
-    const effectivePassphrase =
-      options?.networkPassphrase !== undefined && options.networkPassphrase !== null
-        ? options.networkPassphrase
-        : expectedPassphrase;
-    const expectedNetworkIdHex = computeNetworkIdHex(expectedPassphrase);
-    const expectedNetworkName = resolveNetworkName(expectedNetworkIdHex);
-    const networkIdHex = computeNetworkIdHex(effectivePassphrase);
-    const networkName = resolveNetworkName(networkIdHex);
-    const networkMatchesExpected =
-      networkIdHex.toLowerCase() === expectedNetworkIdHex.toLowerCase();
+    const {
+      effectivePassphrase,
+      networkIdHex,
+      networkName,
+      expectedNetworkName,
+      networkMatchesExpected,
+    } = resolveSorobanNetwork(options);
 
     const risks = evaluateSorobanAuthRisks({
       networkIdHex,
