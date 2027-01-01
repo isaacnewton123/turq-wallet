@@ -33,7 +33,7 @@ import {
 import { isAbortError } from "@turq/wallet-core/fetch-with-timeout";
 import { createLatestRequestController } from "@turq/wallet-core/wallet-refresh";
 import { useTurqTheme } from "@turq/wallet-ui/theme-toggle";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
 import {
   DEFAULT_PULSE_CONTRACT_ID,
   DOCS_URL,
@@ -120,6 +120,89 @@ function PulseErrorStatus({
         </>
       ) : null}
     </StatusMessage>
+  );
+}
+
+interface WalletConnectOptionsProps {
+  walletOptions: readonly WalletConnectionMode[];
+  extensionReady: boolean;
+  connectBusy: boolean;
+  connectBusyMode: WalletConnectionMode | null;
+  onConnect: (mode: WalletConnectionMode) => void;
+  testIdPrefix: string;
+  buttonPaddingClassName: string;
+  primaryOptionRef?: RefObject<HTMLButtonElement | null>;
+  installLinkClassName?: string;
+  onInstallClick?: () => void;
+}
+
+function WalletConnectOptions({
+  walletOptions,
+  extensionReady,
+  connectBusy,
+  connectBusyMode,
+  onConnect,
+  testIdPrefix,
+  buttonPaddingClassName,
+  primaryOptionRef,
+  installLinkClassName = "w-full justify-between py-1",
+  onInstallClick,
+}: WalletConnectOptionsProps) {
+  return (
+    <>
+      <div className="space-y-2">
+        {walletOptions.map((mode, idx) =>
+          mode === "extension" ? (
+            <button
+              key="extension"
+              ref={idx === 0 ? primaryOptionRef : undefined}
+              type="button"
+              data-testid={`${testIdPrefix}-extension-btn`}
+              disabled={connectBusy || !extensionReady}
+              onClick={() => onConnect("extension")}
+              className={`flex w-full items-center justify-between rounded-2xl bg-well ${buttonPaddingClassName} text-left text-xs font-semibold text-ink transition-colors hover:bg-container-high disabled:opacity-45`}
+            >
+              <span>Browser Extension</span>
+              <span className="text-caption font-medium text-muted">
+                {connectBusyMode === "extension"
+                  ? "Connecting…"
+                  : extensionReady
+                    ? "Detected"
+                    : "Not installed"}
+              </span>
+            </button>
+          ) : (
+            <button
+              key="web"
+              ref={idx === 0 ? primaryOptionRef : undefined}
+              type="button"
+              data-testid={`${testIdPrefix}-web-btn`}
+              disabled={connectBusy}
+              onClick={() => onConnect("web")}
+              className={`flex w-full items-center justify-between rounded-2xl bg-well ${buttonPaddingClassName} text-left text-xs font-semibold text-ink transition-colors hover:bg-container-high disabled:opacity-45`}
+            >
+              <span>Turq Web Wallet</span>
+              <span className="text-caption font-medium text-muted">
+                {connectBusyMode === "web" ? "Connecting…" : "Open in browser"}
+              </span>
+            </button>
+          ),
+        )}
+      </div>
+
+      {!extensionReady ? (
+        <CompactTextLink
+          href={EXTENSION_DOWNLOAD_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={onInstallClick}
+          className={`rounded-xl px-2 text-caption font-medium text-primary hover:underline ${installLinkClassName}`}
+        >
+          <span>Install Turq Wallet extension</span>
+          <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+        </CompactTextLink>
+      ) : null}
+    </>
   );
 }
 
@@ -735,53 +818,17 @@ export default function App() {
                   data-testid="pulse-connect-dropdown"
                   className="turq-disclosure-popover turq-pulse-connect-popover surface-sheet w-72 max-w-[calc(100dvw-2rem)] space-y-2 p-3 text-ink"
                 >
-                  {walletOptions.map((mode) =>
-                    mode === "extension" ? (
-                      <button
-                        key="extension"
-                        type="button"
-                        data-testid="pulse-connect-extension-btn"
-                        disabled={connectBusy || !extensionReady}
-                        onClick={() => void handleConnect("extension")}
-                        className="flex w-full items-center justify-between rounded-2xl bg-well px-3.5 py-2.5 text-left text-xs font-semibold text-ink transition-colors hover:bg-container-high disabled:opacity-45"
-                      >
-                        <span>Browser Extension</span>
-                        <span className="text-caption font-medium text-muted">
-                          {connectBusyMode === "extension"
-                            ? "Connecting..."
-                            : extensionReady
-                              ? "Detected"
-                              : "Not installed"}
-                        </span>
-                      </button>
-                    ) : (
-                      <button
-                        key="web"
-                        type="button"
-                        data-testid="pulse-connect-web-btn"
-                        disabled={connectBusy}
-                        onClick={() => void handleConnect("web")}
-                        className="flex w-full items-center justify-between rounded-2xl bg-well px-3.5 py-2.5 text-left text-xs font-semibold text-ink transition-colors hover:bg-container-high disabled:opacity-45"
-                      >
-                        <span>Turq Web Wallet</span>
-                        <span className="text-caption font-medium text-muted">
-                          {connectBusyMode === "web" ? "Connecting..." : "Open in browser"}
-                        </span>
-                      </button>
-                    ),
-                  )}
-                  {!extensionReady && (
-                    <a
-                      href={EXTENSION_DOWNLOAD_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => closeConnectMenu({ restoreFocus: true })}
-                      className="flex items-center justify-between rounded-xl px-2 py-1.5 text-caption font-medium text-primary hover:underline"
-                    >
-                      <span>Install Turq Wallet extension</span>
-                      <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                    </a>
-                  )}
+                  <WalletConnectOptions
+                    walletOptions={walletOptions}
+                    extensionReady={extensionReady}
+                    connectBusy={connectBusy}
+                    connectBusyMode={connectBusyMode}
+                    onConnect={(mode) => void handleConnect(mode)}
+                    testIdPrefix="pulse-connect"
+                    buttonPaddingClassName="px-3.5 py-2.5"
+                    installLinkClassName="w-full justify-between py-1.5"
+                    onInstallClick={() => closeConnectMenu({ restoreFocus: true })}
+                  />
                 </div>
               </div>
             )}
@@ -1360,57 +1407,16 @@ export default function App() {
               </button>
             </div>
 
-            <div className="space-y-2">
-              {walletOptions.map((mode, idx) =>
-                mode === "extension" ? (
-                  <button
-                    key="extension"
-                    ref={idx === 0 ? connectDialogPrimaryOptionRef : undefined}
-                    type="button"
-                    data-testid="pulse-connect-dialog-extension-btn"
-                    disabled={connectBusy || !extensionReady}
-                    onClick={() => void handleConnect("extension")}
-                    className="flex w-full items-center justify-between rounded-2xl bg-well px-4 py-3 text-left text-xs font-semibold text-ink transition-colors hover:bg-container-high disabled:opacity-45"
-                  >
-                    <span>Browser Extension</span>
-                    <span className="text-caption font-medium text-muted">
-                      {connectBusyMode === "extension"
-                        ? "Connecting…"
-                        : extensionReady
-                          ? "Detected"
-                          : "Not installed"}
-                    </span>
-                  </button>
-                ) : (
-                  <button
-                    key="web"
-                    ref={idx === 0 ? connectDialogPrimaryOptionRef : undefined}
-                    type="button"
-                    data-testid="pulse-connect-dialog-web-btn"
-                    disabled={connectBusy}
-                    onClick={() => void handleConnect("web")}
-                    className="flex w-full items-center justify-between rounded-2xl bg-well px-4 py-3 text-left text-xs font-semibold text-ink transition-colors hover:bg-container-high disabled:opacity-45"
-                  >
-                    <span>Turq Web Wallet</span>
-                    <span className="text-caption font-medium text-muted">
-                      {connectBusyMode === "web" ? "Connecting…" : "Open in browser"}
-                    </span>
-                  </button>
-                ),
-              )}
-            </div>
-
-            {!extensionReady ? (
-              <CompactTextLink
-                href={EXTENSION_DOWNLOAD_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full justify-between rounded-xl px-2 py-1 text-caption font-medium text-primary hover:underline"
-              >
-                <span>Install Turq Wallet extension</span>
-                <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-              </CompactTextLink>
-            ) : null}
+            <WalletConnectOptions
+              walletOptions={walletOptions}
+              extensionReady={extensionReady}
+              connectBusy={connectBusy}
+              connectBusyMode={connectBusyMode}
+              onConnect={(mode) => void handleConnect(mode)}
+              testIdPrefix="pulse-connect-dialog"
+              buttonPaddingClassName="px-4 py-3"
+              primaryOptionRef={connectDialogPrimaryOptionRef}
+            />
           </div>
         </AccessibleDialog>
       ) : null}
