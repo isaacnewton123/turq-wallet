@@ -1015,40 +1015,103 @@ describe("ApprovalReviewShell unified review flows", () => {
     );
   });
 
-  it("renders ReviewErrorBox technicalDetail inside a collapsed TechDetails disclosure", async () => {
-    const adapter = createTestAdapter();
-    await act(async () => {
-      root?.render(
-        <PlatformAdapterProvider adapter={adapter}>
-          <WalletTestProvider value={createTestWallet()}>
-            <ApprovalReviewShell
-              headerLabel="Transaction Review"
-              title="Confirm transaction"
-              errorBox={{
-                title: "Transaction check failed",
-                message:
-                  "This transaction could not be checked right now. Check your balance and try again.",
-                technicalDetail: "Soroban simulation failed: HostError: Error(Contract, #7)",
-                testId: "sim-error-box",
-              }}
-            />
-          </WalletTestProvider>
-        </PlatformAdapterProvider>,
+  it("renders ReviewErrorBox technicalDetail inside a collapsed TechDetails disclosure with ScrollableRegion and CopyButton liveStatus", async () => {
+    const writeText = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("Clipboard denied"));
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+
+    try {
+      const adapter = createTestAdapter();
+      await act(async () => {
+        root?.render(
+          <PlatformAdapterProvider adapter={adapter}>
+            <WalletTestProvider value={createTestWallet()}>
+              <ApprovalReviewShell
+                headerLabel="Transaction Review"
+                title="Confirm transaction"
+                errorBox={{
+                  title: "Transaction check failed",
+                  message:
+                    "This transaction could not be checked right now. Check your balance and try again.",
+                  technicalDetail: "Soroban simulation failed: HostError: Error(Contract, #7)",
+                  testId: "sim-error-box",
+                }}
+              />
+            </WalletTestProvider>
+          </PlatformAdapterProvider>,
+        );
+      });
+
+      const alertBox = findByTestId(dom.container, "sim-error-box");
+      expect(alertBox).toBeDefined();
+      expect(alertBox?.getAttribute("role")).toBe("alert");
+      expect(alertBox?.getAttribute("aria-live")).toBe("assertive");
+      expect(alertBox?.getAttribute("aria-atomic")).toBe("true");
+      expect(alertBox?.textContent).toContain("This transaction could not be checked right now.");
+
+      const techDetails = findByTestId(dom.container, "sim-error-box-tech-details");
+      expect(techDetails?.tagName).toBe("DETAILS");
+      expect(techDetails?.hasAttribute("open")).toBe(false);
+      expect((techDetails?.parentNode as FakeElement | null)?.getAttribute("aria-live")).toBe(
+        "off",
       );
-    });
 
-    const alertBox = findByTestId(dom.container, "sim-error-box");
-    expect(alertBox).toBeDefined();
-    expect(alertBox?.textContent).toContain("This transaction could not be checked right now.");
+      const detailText = findByTestId(dom.container, "sim-error-box-tech-detail-text");
+      expect(detailText?.tagName).toBe("PRE");
+      expect(detailText?.getAttribute("role")).toBe("region");
+      expect(detailText?.getAttribute("tabindex")).toBe("0");
+      const labelledById = detailText?.getAttribute("aria-labelledby");
+      expect(labelledById).toBeTruthy();
+      const labelEl = dom.container.findAll((el) => el.getAttribute("id") === labelledById)[0];
+      expect(labelEl?.textContent).toBe("Diagnostic output");
+      expect(detailText?.textContent).toBe(
+        "Soroban simulation failed: HostError: Error(Contract, #7)",
+      );
 
-    const techDetails = findByTestId(dom.container, "sim-error-box-tech-details");
-    expect(techDetails?.tagName).toBe("DETAILS");
-    expect(techDetails?.hasAttribute("open")).toBe(false);
+      const copyBtn = findByTestId(dom.container, "sim-error-box-copy-tech-detail");
+      expect(copyBtn).toBeDefined();
 
-    const detailText = findByTestId(dom.container, "sim-error-box-tech-detail-text");
-    expect(detailText?.textContent).toBe(
-      "Soroban simulation failed: HostError: Error(Contract, #7)",
-    );
-    expect(findByTestId(dom.container, "sim-error-box-copy-tech-detail")).toBeDefined();
+      const liveStatus = findByTestId(dom.container, "sim-error-box-copy-tech-detail-status");
+      expect(liveStatus).toBeDefined();
+      expect(liveStatus?.getAttribute("role")).toBe("status");
+      expect(liveStatus?.getAttribute("aria-live")).toBe("polite");
+      expect(liveStatus?.getAttribute("aria-atomic")).toBe("true");
+      expect(liveStatus?.textContent).toBe("");
+
+      // First copy succeeds -> polite status region announces copied message
+      await act(async () => {
+        clickButton(copyBtn);
+        await Promise.resolve();
+      });
+      expect(writeText).toHaveBeenCalledWith(
+        "Soroban simulation failed: HostError: Error(Contract, #7)",
+      );
+      expect(copyBtn?.getAttribute("data-copy-status")).toBe("copied");
+      expect(liveStatus?.textContent).toBe("Diagnostic output copied.");
+
+      // Repeat copy toggles trailing no-break space so VoiceOver re-announces
+      await act(async () => {
+        clickButton(copyBtn);
+        await Promise.resolve();
+      });
+      expect(copyBtn?.getAttribute("data-copy-status")).toBe("copied");
+      expect(liveStatus?.textContent).toBe("Diagnostic output copied.\u00A0");
+
+      // Clipboard denial -> polite status region announces copy failure
+      await act(async () => {
+        clickButton(copyBtn);
+        await Promise.resolve();
+      });
+      expect(copyBtn?.getAttribute("data-copy-status")).toBe("error");
+      expect(copyBtn?.textContent).toContain("Copy failed");
+      expect(liveStatus?.textContent.trim()).toBe(
+        "Could not copy diagnostic output. Select and copy it manually.",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
