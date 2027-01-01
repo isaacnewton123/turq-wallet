@@ -297,7 +297,10 @@ export interface PlatformStellarXdr {
     expirationLedger: number;
     signPayloadHex: (payloadHex: string) => Promise<string>;
   }) => Promise<PlatformTwoPassPreviewResult>;
-  resolveExpirationLedger: (rpcUrl: string) => Promise<number>;
+  resolveExpirationLedger: (
+    rpcUrl: string,
+    options?: { timeoutMs?: number; signal?: AbortSignal },
+  ) => Promise<number>;
   buildClassicMigrationXdrAndCli: (params: {
     fromGAddress: string;
     toCAddress: string;
