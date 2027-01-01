@@ -18,6 +18,7 @@
     },
     "./primitives": "./src/primitives.ts",
     "./types": "./src/types.ts",
+    "./context/live-announcer": "./src/context/live-announcer.tsx",
     "./context/platform-adapter": "./src/context/platform-adapter.tsx",
     "./context/wallet-context": "./src/context/wallet-context.tsx",
     "./address-pill": "./src/components/address-pill.tsx",

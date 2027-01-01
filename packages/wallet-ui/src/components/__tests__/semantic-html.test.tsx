@@ -756,7 +756,7 @@ describe("Semantic HTML and control regression checks", () => {
       allowed_recipients: [],
       allowed_contracts: [],
       created_at: "2026-01-01T00:00:00Z",
-      expires_at: "2027-01-01T00:00:00Z",
+      expires_at: "2099-01-01T00:00:00Z",
       revoked_at: null,
     };
     const adapter = createMockPlatformAdapter({
