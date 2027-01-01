@@ -326,7 +326,7 @@ describe("Modal safety flows & guided key rotation", () => {
       pauseBtn?.dispatchEvent(new FakeEvent("click"));
     });
     expect(pauseBtn?.getAttribute("aria-pressed")).toBe("true");
-    expect(pauseBtn?.textContent).toContain("Resume timer");
+    expect(pauseBtn?.textContent).toContain("Pause timer");
     expect(countdown?.textContent).toContain("Auto-hide paused (45s left)");
     expect(statusRegion?.textContent).toContain("paused with 45 seconds remaining");
     expect(dom.doc.activeElement).toBe(pauseBtn);
@@ -356,6 +356,7 @@ describe("Modal safety flows & guided key rotation", () => {
       pauseBtn?.dispatchEvent(new FakeEvent("click"));
     });
     expect(pauseBtn?.getAttribute("aria-pressed")).toBe("true");
+    expect(pauseBtn?.textContent).toContain("Pause timer");
 
     dom.doc.visibilityState = "hidden";
     await act(async () => {
@@ -630,6 +631,239 @@ describe("Modal safety flows & guided key rotation", () => {
     expect(postWarning).not.toBeNull();
     expect(postWarning?.textContent).toContain("can no longer sign");
     expect(postWarning?.textContent).not.toMatch(/ML-DSA-65|Smart Account|on-chain|local vault/i);
+
+    const dialog = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "key-rotation-modal",
+    );
+    expect(dialog?.getAttribute("closedby")).toBe("any");
+    const doneBtn = findElement(
+      postWarning!,
+      (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Done",
+    );
+    expect(dom.doc.activeElement).toBe(doneBtn);
+  });
+
+  it("KeyRotationModal locks dismissal during submission and rekeyError, requires confirmation before closing partial failure, and resets ack on retry", async () => {
+    const dom = mountDom();
+    let resolvePreview: ((identity: ReturnType<typeof makeIdentity>) => void) | null = null;
+    const previewIdentity = vi.fn(
+      () =>
+        new Promise<ReturnType<typeof makeIdentity>>((resolve) => {
+          resolvePreview = resolve;
+        }),
+    );
+    const adapter = createModalAdapter({ previewIdentity });
+    const requestTxApproval = vi.fn(async () => MOCK_TX_RESPONSE);
+    const rekeyVault = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("IndexedDB quota exceeded"))
+      .mockRejectedValueOnce(new Error("Browser storage still full"));
+    const wallet = createWalletTestSlices({
+      ...BASE_WALLET_OVERRIDES,
+      requestTxApproval,
+      rekeyVault,
+    });
+    const onClose = vi.fn();
+
+    await act(async () => {
+      dom.root.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={wallet}>
+            <KeyRotationModal open={true} onClose={onClose} />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const dialog = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "key-rotation-modal",
+    );
+    expect(dialog?.getAttribute("closedby")).toBe("any");
+
+    const ackCheckbox = findElement(dom.container, (el) => el.id === "rotate-guided-ack");
+    const form = findParentForm(ackCheckbox);
+    await act(async () => {
+      setCheckboxChecked(ackCheckbox!, true);
+    });
+    await act(async () => {
+      form?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+
+    // While submitting, native dismissal is blocked (closedby="none" and cancel is prevented)
+    expect(dialog?.getAttribute("closedby")).toBe("none");
+    const submittingCancel = new FakeEvent("cancel");
+    await act(async () => {
+      dialog?.dispatchEvent(submittingCancel);
+    });
+    expect(submittingCancel.defaultPrevented).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Finish preview -> approval -> first rekeyVault failure -> rekeyError panel
+    await act(async () => {
+      resolvePreview?.(
+        makeIdentity(WALLET_C, {
+          public_key_hex: NEW_PK_HEX,
+          public_key_sha256_hex: NEW_PK_SHA256_HEX,
+          deploy_salt_hex: "00".repeat(32),
+        }),
+      );
+      await vi.waitFor(() => {
+        expect(rekeyVault).toHaveBeenCalledTimes(1);
+      });
+      await Promise.resolve();
+    });
+
+    expect(
+      findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "rekey-partial-failure-panel",
+      ),
+    ).not.toBeNull();
+
+    const rekeyDialog = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "key-rotation-modal",
+    );
+    expect(rekeyDialog?.getAttribute("closedby")).toBe("none");
+    expect(dom.doc.activeElement).toBe(rekeyDialog);
+
+    const rekeyCancel = new FakeEvent("cancel");
+    await act(async () => {
+      rekeyDialog?.dispatchEvent(rekeyCancel);
+    });
+    expect(rekeyCancel.defaultPrevented).toBe(true);
+
+    // Header close button and panel Close button are both disabled until rekeyCloseAck is checked
+    const headerCloseBtn = findElement(
+      rekeyDialog!,
+      (el) => el.getAttribute("aria-label") === "Close key rotation modal",
+    );
+    const panelCloseBtn = findElement(
+      rekeyDialog!,
+      (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Close",
+    );
+    const rekeyAckCheckbox = findElement(rekeyDialog!, (el) => el.id === "rotate-rekey-close-ack");
+    expect(headerCloseBtn?.hasAttribute("disabled")).toBe(true);
+    expect(panelCloseBtn?.hasAttribute("disabled")).toBe(true);
+    expect(rekeyAckCheckbox).not.toBeNull();
+    expect(rekeyAckCheckbox?.checked).toBe(false);
+
+    // Checking the box enables closing, but retrying and failing again resets the checkbox
+    await act(async () => {
+      setCheckboxChecked(rekeyAckCheckbox!, true);
+    });
+    expect(headerCloseBtn?.hasAttribute("disabled")).toBe(false);
+    expect(panelCloseBtn?.hasAttribute("disabled")).toBe(false);
+
+    const retryBtn = findElement(
+      rekeyDialog!,
+      (el) => el.tagName === "BUTTON" && el.textContent.includes("Retry saving in this browser"),
+    );
+    await act(async () => {
+      retryBtn?.dispatchEvent(new FakeEvent("click"));
+      await vi.waitFor(() => {
+        expect(rekeyVault).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    const rekeyAckAfterRetry = findElement(
+      dom.container,
+      (el) => el.id === "rotate-rekey-close-ack",
+    );
+    const panelCloseAfterRetry = findElement(
+      dom.container,
+      (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Close",
+    );
+    const headerCloseAfterRetry = findElement(
+      dom.container,
+      (el) => el.getAttribute("aria-label") === "Close key rotation modal",
+    );
+    expect(rekeyAckAfterRetry?.checked).toBe(false);
+    expect(panelCloseAfterRetry?.hasAttribute("disabled")).toBe(true);
+    expect(headerCloseAfterRetry?.hasAttribute("disabled")).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Confirming backup now enables Close and closes the modal
+    await act(async () => {
+      setCheckboxChecked(rekeyAckAfterRetry!, true);
+    });
+    expect(panelCloseAfterRetry?.hasAttribute("disabled")).toBe(false);
+    expect(headerCloseAfterRetry?.hasAttribute("disabled")).toBe(false);
+    await act(async () => {
+      panelCloseAfterRetry?.dispatchEvent(new FakeEvent("click"));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("KeyRotationModal catches advanced raw-hex rotation errors and displays them in an alert banner", async () => {
+    const dom = mountDom();
+    const adapter = createModalAdapter();
+    const requestTxApproval = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Relayer simulation failed"))
+      .mockResolvedValueOnce(MOCK_TX_RESPONSE);
+    const wallet = createWalletTestSlices({ ...BASE_WALLET_OVERRIDES, requestTxApproval });
+
+    await act(async () => {
+      dom.root.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={wallet}>
+            <KeyRotationModal open={true} onClose={vi.fn()} />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const rawHexDetails = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "rotate-raw-hex-details",
+    );
+    const hexInput = findElement(rawHexDetails!, (el) => el.id === "rotate-pk-hex");
+    const ackInput = findElement(rawHexDetails!, (el) => el.id === "rotate-ack");
+    const form = findParentForm(hexInput);
+
+    await act(async () => {
+      setInputValue(hexInput!, NEW_PK_HEX);
+      setCheckboxChecked(ackInput!, true);
+    });
+    await act(async () => {
+      form?.dispatchEvent(new FakeEvent("submit"));
+      await vi.waitFor(() => {
+        expect(requestTxApproval).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    const alertBanners = findElements(rawHexDetails!, (el) => el.getAttribute("role") === "alert");
+    expect(
+      alertBanners.some((banner) => banner.textContent.includes("Relayer simulation failed")),
+    ).toBe(true);
+    expect(
+      findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "raw-hex-lockout-notice",
+      ),
+    ).toBeNull();
+
+    // Resubmitting clears the previous error and completes rotation
+    await act(async () => {
+      form?.dispatchEvent(new FakeEvent("submit"));
+      await vi.waitFor(() => {
+        expect(requestTxApproval).toHaveBeenCalledTimes(2);
+      });
+    });
+    expect(
+      findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "raw-hex-lockout-notice",
+      ),
+    ).not.toBeNull();
   });
 
   it("UnlockScreen reset confirmation modal warns of permanent fund loss, focuses Cancel, and requires checkbox before wipeVault", async () => {
