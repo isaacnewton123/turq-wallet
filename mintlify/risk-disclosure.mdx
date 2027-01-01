@@ -1,0 +1,60 @@
+---
+title: "Risk disclosure and non-custodial notice"
+sidebarTitle: "Risk disclosure"
+description: "Key ownership responsibility, Stellar Testnet Protocol 30 limits, smart contract and Stage 1 relayer boundaries, AI agent risks, and regulated classic asset flags."
+keywords: ["risk disclosure", "non-custodial", "stellar testnet", "key loss", "smart contract risk", "stage 1 relayer", "clawback", "ai agent risk"]
+icon: "triangle-alert"
+---
+
+<Badge color="orange" icon="triangle-alert" size="md">Read before signing</Badge> <Badge color="green" icon="circle-check" size="md">Stellar Testnet Protocol 30</Badge>
+
+Using a non-custodial Smart Account wallet places full responsibility for key security and transaction verification on you. Review these risks before creating a wallet, connecting a dApp, migrating a classic account, or pairing an AI assistant.
+
+<Danger>
+  Turq Wallet `v0.1.6` runs on **Stellar Testnet (Protocol 30)**. Testnet tokens have zero monetary value. Never send real Stellar Mainnet funds to any `C...` Smart Account or contract address shown in Turq Wallet or TurqPulse.
+</Danger>
+
+## 1. Non-custodial key loss and compromise
+
+- **No recovery service.** Turq never receives or stores your 24-word recovery phrase, unlock passphrase, or ML-DSA-65 private keys. If you lose your 24-word phrase and lose access to your unlocked device, **no one can recover control of your `C...` Smart Account**.
+- **Permanent control after compromise.** Anyone who obtains your 24-word recovery phrase (or your unlocked device plus passphrase) can authorize transactions and call `rotate_signer` to lock you out permanently.
+- **Key rotation irreversibility.** Once you confirm `rotate_signer(new_pk)`, only the new ML-DSA-65 keypair can authorize `__check_auth`. Back up the replacement 24-word phrase offline before confirming rotation. Using the raw public-key override under **Advanced** updates the on-chain signer without updating your local vault; confirm you hold the matching private key first.
+- **Browser and device risks.** Malware, compromised browser profiles, or malicious extensions on your machine can observe screen content or intercept input while your wallet is unlocked. Lock your wallet when idle (default auto-lock is `15` minutes) and avoid saving recovery phrases in cloud notes or screenshots.
+
+## 2. Stellar Testnet and irreversibility risks
+
+- **Ledger resets.** Stellar Testnet is periodically reset by Stellar network operators. Resets erase Testnet balances, contract instances, and transaction history.
+- **Irreversible execution.** Once a Soroban transaction settles on-chain, Turq cannot cancel, undo, or refund it. Double-check destination addresses, amounts, and contract IDs before signing.
+
+## 3. Smart contract and cryptography risks
+
+- **Protocol 30 and contract software risk.** `TurqFactory`, `TurqAccount`, and `TurqPulse` run on Stellar Protocol 30 (`CAP-0087`) and depend on Soroban runtime behavior, `soroban-sdk 30.0.0`, and `crates/turq-crypto`. Independent third-party security audits are planned before any Mainnet release and have not been completed for `v0.1.6`.
+- **Upgrades and third-party dApps.** Calling external Soroban contracts via the browser extension (`window.turq`) or approving contract calls proposed by AI assistants exposes your account to the logic and risks of those third-party contracts. Turq does not audit or insure external dApps.
+- **Not a guarantee of total quantum immunity.** ML-DSA-65 (`FIPS 204` Category 3) protects user Smart Account authorization and domain-separated signatures against known quantum algorithms, but no software system eliminates all classical implementation bugs, side-channel risks, or future cryptographic breakthroughs.
+
+## 4. Stage 1 relayer boundary
+
+Turq uses a classic Ed25519 `G...` relayer account to sponsor Testnet transaction fees and sequence numbers during Stage 1 of Stellar's post-quantum transition.
+
+- **Availability risk.** If `api.turqwallet.xyz` and backup `turq-api.duckdns.org` are unreachable, rate-limited, or out of Testnet XLM, fee-sponsored submissions may fail until service resumes.
+- **Trust boundary.** The relayer has zero signer authority inside `TurqAccount::__check_auth`. It cannot move funds from your `C...` Smart Account or forge ML-DSA-65 signatures, even if the relayer's Ed25519 key were compromised.
+- **Metadata visibility.** While the relayer never sees secret keys, it sees unsigned transaction XDR sent for sponsorship and public addresses needed to submit transactions to Stellar RPC. See [Privacy Policy](/privacy-policy) for details.
+
+## 5. AI assistant and MCP delegation risks
+
+- **Prompt injection and misinterpretation.** An AI assistant reading untrusted web pages, issues, or tool outputs could propose an unintended transfer or contract call. Scoped tokens prevent silent broadcasting, but you are the final safeguard.
+- **Always review approval screens.** Before signing an AI proposal, inspect the plain-language summary, exact recipient or target contract, method name, amount (both unit display and integer stroops), and any `risk_flags` (`NEW_RECIPIENT`, `UNVERIFIED_CONTRACT`, `LARGE_AMOUNT`).
+- **Act quickly on unexpected activity.** Revoke the scoped token in **Assistants** immediately, or trigger **Emergency pause** to freeze all tokens, cancel pending proposals, and optionally freeze your `TurqAccount` on-chain (`set_frozen(true)`).
+- **Do not rely solely on allowlists.** Leaving `allowed_recipients` or `allowed_contracts` empty permits proposals to any address (with risk flags attached). Configure strict caps and allowlists for higher-risk agents.
+
+## 6. Classic `G...` audit and regulated asset risks
+
+The classic account safety check highlights Ed25519 exposure, signer thresholds, XLM reserves, and issuer flags before migration.
+
+- **Informational only.** Automated checks cannot guarantee complete detection of complex multisig setups, pending authorizations, off-chain agreements, or issuer policies.
+- **Regulated asset restrictions.** Assets issued with `AUTH_CLAWBACK_ENABLED`, `AUTH_REQUIRED`, or `AUTH_REVOCABLE` can be frozen, blocked, or clawed back by the asset issuer even after moving into a `C...` Smart Account. Moving a regulated asset does not remove issuer controls.
+- **Account deletion and reserve rules.** Classic accounts remain subject to Stellar base reserves and trustline rules while migrating balances.
+
+## 7. Questions and reporting
+
+If you encounter unexpected approval screens, suspicious contracts, or potential vulnerabilities, do not sign the request and follow [Security and Disclosure](/security-and-disclosure) or email [support@turqwallet.xyz](mailto:support@turqwallet.xyz).

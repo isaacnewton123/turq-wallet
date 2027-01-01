@@ -1,0 +1,72 @@
+---
+title: "Support and contact"
+sidebarTitle: "Support and contact"
+description: "Contact Turq Wallet support at support@turqwallet.xyz, troubleshoot common wallet and extension issues, and route security reports privately."
+keywords: ["support", "contact", "support@turqwallet.xyz", "help", "troubleshooting", "bug report", "turq wallet"]
+icon: "life-buoy"
+---
+
+<Badge color="blue" icon="mail" size="md">support@turqwallet.xyz</Badge> <Badge color="green" icon="activity" size="md">Current release: v0.1.6</Badge>
+
+For account questions, extension review inquiries, privacy requests, or general help with Turq Wallet, email **[support@turqwallet.xyz](mailto:support@turqwallet.xyz)**.
+
+<Danger>
+  Turq Wallet support will **never** ask for your 24-word recovery phrase, unlock passphrase, private keys, or an active `turq_tok_...` agent token. Never send secrets by email or post them in a GitHub issue.
+</Danger>
+
+## Contact channels
+
+| Inquiry type | Where to go | Details |
+| :--- | :--- | :--- |
+| General support and troubleshooting | [support@turqwallet.xyz](mailto:support@turqwallet.xyz) | Questions about the web wallet, browser extension, TurqPulse, or pairing AI assistants. |
+| Security vulnerabilities | [support@turqwallet.xyz](mailto:support@turqwallet.xyz) | Private reporting only. See [Security and Disclosure](/security-and-disclosure) (48-hour acknowledgment). |
+| Privacy and data deletion requests | [support@turqwallet.xyz](mailto:support@turqwallet.xyz) | Include your public `C...` address if requesting deletion of off-chain server records. See [Privacy Policy](/privacy-policy). |
+| Non-sensitive bugs and feature requests | [GitHub Issues](https://github.com/isaacnewton123/turq-wallet/issues) | Public tracker for reproducible bugs that contain no private data or security impact. |
+| Extension store review inquiries | [support@turqwallet.xyz](mailto:support@turqwallet.xyz) | Contact for Chrome Web Store, Edge Add-ons, Firefox Add-ons, or Opera Add-ons reviewers. |
+
+## What to include when emailing support
+
+Sharing these details helps us investigate faster on the first reply:
+
+- Which surface you are using (web wallet, browser extension, TurqPulse, or MCP client)
+- Your browser and version, plus the extension version (for example, `v0.1.6`)
+- Your public `C...` Smart Account address (optional, safe to share)
+- Any Stellar Testnet transaction hash or `approval_id` (`apr_...`)
+- The exact error message or HTTP status code (for example, `429 RATE_LIMITED`)
+
+## Quick self-service checks
+
+<AccordionGroup>
+  <Accordion title="Transactions or balances fail to load">
+    Check the live relayer status at [api.turqwallet.xyz/api/v1/health](https://api.turqwallet.xyz/api/v1/health) and the backup endpoint at [turq-api.duckdns.org/api/v1/health](https://turq-api.duckdns.org/api/v1/health). In the browser extension, you can switch API or Soroban RPC URLs under **Settings**. If Stellar Testnet itself is experiencing downtime or a reset, wait for network recovery and retry.
+  </Accordion>
+  <Accordion title="Extension cannot connect to a dApp">
+    Confirm the site uses `http://` or `https://` and loads as an HTML document (`window.turq` is not injected into restricted browser pages such as `chrome://`, `about:`, or extension stores). Unlock the extension, reload the tab, and verify the site appears under **Settings -> Connected Sites** once approved. See [dApp Integration](/dapp-integration) for testing steps.
+  </Accordion>
+  <Accordion title="AI assistant receives 401, 403, or 429 errors">
+    Check **Assistants** in Turq Wallet to confirm the token has not expired or been revoked and that **Emergency pause** is off. A `429 RATE_LIMITED` response means the hourly per-IP, per-token, or global limit was reached; honor the `Retry-After` header and retry later. See [Agent MCP Setup](/agent-mcp-setup) and [MCP Tools Reference](/mcp-tools-reference).
+  </Accordion>
+  <Accordion title="Lost unlock passphrase or missing local vault">
+    Because Turq Wallet is non-custodial, support cannot reset your local passphrase. Reset the local vault from the Unlock screen and restore your wallet with your 24-word BIP-39 recovery phrase to regain access to the same `C...` Smart Account. See [Smart Accounts and Recovery](/smart-accounts-and-recovery).
+  </Accordion>
+</AccordionGroup>
+
+## Official live links
+
+| Resource | URL |
+| :--- | :--- |
+| Website | [https://turqwallet.xyz](https://turqwallet.xyz) |
+| Web wallet | [https://app.turqwallet.xyz](https://app.turqwallet.xyz) |
+| TurqPulse dApp | [https://pulse.turqwallet.xyz](https://pulse.turqwallet.xyz) |
+| Documentation | [https://docs.turqwallet.xyz](https://docs.turqwallet.xyz) |
+| Latest browser extension release | [https://github.com/isaacnewton123/turq-wallet/releases/latest](https://github.com/isaacnewton123/turq-wallet/releases/latest) |
+| Primary API health | [https://api.turqwallet.xyz/api/v1/health](https://api.turqwallet.xyz/api/v1/health) |
+| Backup API health | [https://turq-api.duckdns.org/api/v1/health](https://turq-api.duckdns.org/api/v1/health) |
+
+## Trust and legal pages
+
+- [Whitepaper](/whitepaper)
+- [Privacy Policy](/privacy-policy)
+- [Terms of Service](/terms-of-service)
+- [Risk Disclosure](/risk-disclosure)
+- [Security and Disclosure](/security-and-disclosure)
