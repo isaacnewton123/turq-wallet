@@ -1,0 +1,85 @@
+---
+title: "Security and responsible disclosure"
+sidebarTitle: "Security and disclosure"
+description: "Supported versions, private vulnerability reporting to support@turqwallet.xyz, in-scope components, safe testing rules, and release artifact verification for Turq Wallet v0.1.6."
+keywords: ["security policy", "responsible disclosure", "vulnerability report", "slsa attestation", "sha256sums", "support@turqwallet.xyz", "turq wallet"]
+icon: "shield-alert"
+---
+
+<Badge color="green" icon="shield-check" size="md">Supported: 0.1.x (current v0.1.6)</Badge> <Badge color="blue" icon="clock" size="md">48-hour acknowledgment</Badge>
+
+Security findings help protect users across Turq's smart contracts, cryptography crate, relayer, MCP server, web wallet, browser extension, and TurqPulse. Report vulnerabilities privately so fixes can ship before public disclosure.
+
+## Supported versions
+
+| Version | Security fixes |
+| :--- | :--- |
+| `0.1.x` (current: `v0.1.6`) | Yes |
+| `< 0.1.0` | No |
+
+## How to report a vulnerability
+
+<Warning>
+  Do **not** open a public GitHub issue, pull request, or discussion for security vulnerabilities.
+</Warning>
+
+Send your report privately to **[support@turqwallet.xyz](mailto:support@turqwallet.xyz)** with:
+
+- Affected component (`contracts/turq-account`, `contracts/turq-factory`, `contracts/turq-pulse`, `crates/turq-crypto`, `crates/turq-server`, Turq MCP, `apps/web`, `apps/extension`, or `apps/pulse`)
+- Exact version or commit tested
+- Step-by-step reproduction instructions or a minimal proof of concept
+- Potential security impact and any suggested remediation
+
+We acknowledge reports within **48 hours**, investigate privately, and coordinate disclosure timing after a verified fix is released.
+
+## Priority scope
+
+We prioritize reports affecting these security invariants:
+
+- **On-chain authorization and domain separation.** Bypassing `TurqAccount::__check_auth`, `MaxPerTx` cumulative SEP-41 checks, `Frozen` enforcement, or FIPS 204 context separation (`b"turq:soroban-auth:v1"`, `b"turq:message:v1"`, `b"turq:admin-proof:v1"`).
+- **Client cryptography and vault custody.** Secret key leaks, missing `Zeroize` / `ZeroizeOnDrop` cleanup, Argon2id/AES-256-GCM vault flaws in `crates/turq-crypto`, or `turq_session_seal_v1` envelope weaknesses in `apps/extension`.
+- **Relayer and XDR validation.** Bypassing `xdr_guard` single-operation or fee-ceiling rules, spoofing the relayer fee-payer `G...` address, or circumventing rate limits and replay checks (`admin_nonces`) in `crates/turq-server`.
+- **Turq MCP policy enforcement.** Bypassing token scopes, `per_tx_limit_stroop`, rolling 24-hour `daily_limit_stroop`, `allowed_recipients` / `allowed_contracts` checks (including nested auth trees and `transfer_muxed`), `mcp-session-id` isolation, token revocation, or Emergency pause.
+- **Browser extension and web app isolation.** Cross-origin `window.turq` injection, `frameId` or tab-origin validation bypasses, unauthorized signing flows, MV3 CSP / Trusted Types bypasses, or XSS in `apps/web`, `apps/extension`, or `apps/pulse`.
+
+## Out of scope
+
+- Missing security alerts or availability issues caused solely by upstream Stellar Testnet outages or resets
+- Theoretical quantum breaks against Stellar's Stage 1 classic Ed25519 fee-payer envelope (already documented in [Post-Quantum Security](/post-quantum-security) and [Whitepaper](/whitepaper))
+- Automated scanner output with no reproducible impact
+- Denial-of-service flooding against shared hosted infrastructure (`api.turqwallet.xyz`, `turq-api.duckdns.org`, `app.turqwallet.xyz`, `pulse.turqwallet.xyz`, or `docs.turqwallet.xyz`)
+
+## Safe testing guidelines
+
+- Reproduce issues locally or exclusively against **Stellar Testnet** accounts you control.
+- Never send real Mainnet funds to Testnet contracts.
+- Never include a live 24-word recovery phrase, private key, unlock passphrase, or active `turq_tok_...` bearer token in a vulnerability report. Use synthetic values or revoke test tokens immediately.
+- Stop testing and report promptly if you accidentally encounter data belonging to another user.
+
+## Audit status
+
+Turq Wallet `v0.1.6` enforces automated static analysis, Clippy (`-D warnings`), dependency auditing (`cargo deny` and `pnpm audit`), contract/integration tests, MV3 Trusted Types and CSP parity checks, and automated release governance checks in CI. An independent external third-party security audit has **not** yet been completed and is planned before any Stellar Mainnet deployment.
+
+## Verify browser extension releases
+
+Official browser extension packages are built automatically from tagged commits on `main` (with reviewer approval in the protected `release` environment) and published at [GitHub Releases](https://github.com/isaacnewton123/turq-wallet/releases/latest) with `SHA256SUMS.txt` and GitHub SLSA build provenance attestations.
+
+Verify downloaded archives before installing them locally:
+
+```bash Verify SHA-256 and SLSA provenance
+# 1. Verify archive digest against SHA256SUMS.txt from the same release
+sha256sum -c SHA256SUMS.txt --ignore-missing
+
+# 2. Verify SLSA build provenance with GitHub CLI
+gh attestation verify turq-wallet-0.1.6-chrome.zip --repo isaacnewton123/turq-wallet
+gh attestation verify SHA256SUMS.txt --repo isaacnewton123/turq-wallet
+```
+
+Replace `chrome` with `brave`, `edge`, `opera`, `firefox`, or `sources` to verify other `v0.1.6` archives.
+
+## Related pages
+
+- [Post-Quantum Security](/post-quantum-security)
+- [Risk Disclosure](/risk-disclosure)
+- [Privacy Policy](/privacy-policy)
+- [Support and Contact](/support)

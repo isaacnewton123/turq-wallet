@@ -1,0 +1,184 @@
+---
+title: "Turq Wallet whitepaper"
+sidebarTitle: "Whitepaper"
+description: "Technical overview of Turq Wallet v0.1.6: post-quantum Stellar Protocol 30 Smart Accounts (CAP-0087 ML-DSA-65), scoped AI agent approvals, trust boundaries, and roadmap."
+keywords: ["turq whitepaper", "post-quantum wallet", "stellar protocol 30", "cap-0087", "ml-dsa-65", "smart account", "turq mcp", "ai agent wallet"]
+icon: "book-open"
+---
+
+<Badge color="blue" icon="tag" size="md">Version v0.1.6</Badge> <Badge color="green" icon="circle-check" size="md">Stellar Testnet Protocol 30</Badge> <Badge color="gray" icon="calendar" size="md">January 1, 2027</Badge>
+
+## Abstract
+
+Turq Wallet is a non-custodial post-quantum Smart Account wallet and policy-enforced AI agent gateway built on Stellar Protocol 30 (`CAP-0087`). Your device generates a 24-word BIP-39 recovery phrase, derives NIST FIPS 204 ML-DSA-65 signing keys inside an isolated Rust WebAssembly Web Worker, and authorizes Soroban transactions verified natively on-chain by `TurqAccount::__check_auth`.
+
+To let AI assistants work with a wallet without taking custody of keys, Turq pairs external assistants over the Model Context Protocol (Turq MCP) using revocable, SHA-256-hashed bearer tokens bounded by explicit scopes, per-transaction and rolling 24-hour stroop limits, allowlists, and human ML-DSA-65 approval on every state-changing proposal.
+
+This whitepaper describes the `v0.1.6` system as built and running on Stellar Testnet today, documents the Stage 1 relayer boundary explicitly, and separates implemented controls from planned roadmap milestones.
+
+## 1. Problem statement
+
+Wallets face two distinct security failures today:
+
+1. **Quantum exposure on classical account keys.** Classic Stellar `G...` accounts rely on Ed25519 signatures. Their security rests on the Elliptic Curve Discrete Logarithm Problem, which a sufficiently capable quantum computer running Shor's algorithm would break. Public keys exposed on-ledger become long-lived targets for future key-recovery attacks.
+2. **All-or-nothing key sharing with AI agents.** Giving an autonomous assistant a recovery phrase or private signing key removes spending limits, exposes every asset in the account, and makes revoking access equivalent to migrating funds.
+
+Stellar Protocol 30 (`CAP-0087`) introduced native Soroban host verification for NIST FIPS 204 ML-DSA signatures. Turq builds a consumer wallet, browser extension, standalone savings dApp ([TurqPulse](https://pulse.turqwallet.xyz)), classic account safety auditor, and scoped MCP gateway around that capability.
+
+## 2. Design principles
+
+- **Zero server custody.** `turq-server`, SQLite, URLs, and logs never receive, store, or process a 24-word mnemonic, BIP-39 seed, HKDF output, unlock passphrase, or ML-DSA-65 secret key.
+- **Native contract verification.** Authorization runs inside Soroban `CustomAccountInterface::__check_auth` via the Protocol 30 `ml_dsa_65_verify` host function rather than off-chain signature proxies.
+- **Strict cryptographic domain separation.** Three distinct FIPS 204 context strings prevent cross-protocol signature replay between on-chain auth, dApp messages, and administrative API proofs.
+- **Bounded delegation.** AI assistants read state and queue proposals using revocable `turq_tok_...` tokens; only a human holding the unlocked local vault can sign and settle a transaction.
+- **Integer accounting.** All amounts, caps, and rolling 24-hour budgets use `i128` stroops (`1 XLM = 10,000,000` stroops) serialized as base-10 integer strings.
+
+## 3. Post-quantum Smart Account architecture
+
+### 3.1 Key derivation and parameter selection
+
+Turq defaults to `ML-DSA-65` (NIST FIPS 204 Category 3 security, comparable to AES-192) because it balances post-quantum security against Soroban transaction size and CPU metering:
+
+| Parameter set | NIST category | Public key | Expanded secret key | Signature | Status in `v0.1.6` |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `ML-DSA-44` | Category 2 | 1,312 B | 2,560 B | 2,420 B | Not used |
+| `ML-DSA-65` | Category 3 | 1,952 B | 4,032 B | 3,309 B | Active default signer |
+| `ML-DSA-87` | Category 5 | 2,592 B | 4,896 B | 4,627 B | Planned upgrade path via `TurqAccount::upgrade` |
+
+Every Smart Account derives deterministically from a 24-word English BIP-39 phrase (256 bits of CSPRNG entropy; 12-word phrases are rejected):
+
+```text
+256-bit CSPRNG entropy (crypto.getRandomValues)
+  -> 24-word BIP-39 English mnemonic
+  -> 64-byte BIP-39 master seed (empty passphrase)
+  -> HKDF-SHA256 (salt: "turq-wallet-stellar-mldsa65-v1", info: "m/turq/65'/148'/0'")
+  -> 32-byte ML-DSA-65 seed (xi)
+  -> FIPS 204 KeyGen_internal(xi)
+       ├── 4,032-byte signing key (in WASM worker memory while unlocked; zeroized on lock)
+       └── 1,952-byte public key (pk)
+             -> SHA-256("turq:account:v1" || pk)
+             -> deterministic C... Smart Account address via TurqFactory
+```
+
+On Stellar Protocol 30, a single-signer ML-DSA-65 authorization uses roughly 2.74M CPU instructions (within the 400M per-transaction ceiling) and about 5.3 KB of auth footprint.
+
+### 3.2 Deterministic deployment (`TurqFactory`)
+
+`TurqFactory` (`CBSNNEU6E57QEZRPXY5PFIHKNTDGYSYEE2RCHIJIZEH2LP5O2P6WD7M5`) computes each account salt as `SHA-256(b"turq:account:v1" || pk)`.
+
+- You can compute your exact `C...` Smart Account address offline before deployment.
+- Calling `deploy_account(public_key)` is idempotent: if the contract already exists on-ledger, it returns the existing address.
+- Restoring the same 24-word recovery phrase on any device recovers the same `C...` address and balances.
+
+### 3.3 On-chain authorization (`TurqAccount::__check_auth`)
+
+Each `TurqAccount` stores three fields in Soroban instance storage: `OwnerPk` (`BytesN<1952>`), `Frozen` (`bool`), and `MaxPerTx` (`Option<i128>`). When a transaction requires account authorization, `__check_auth` executes in strict order:
+
+1. **Extend instance TTL.** Refreshes contract instance TTL (`BUMP_THRESHOLD = 3 * 17,280`, `BUMP_TO = 14 * 17,280` ledgers) on active calls.
+2. **Verify ML-DSA-65 signature.** Calls `env.crypto().ml_dsa_65_verify` over Soroban's 32-byte host `signature_payload` with exact context `b"turq:soroban-auth:v1"`. Invalid signatures or mismatched contexts trap immediately.
+3. **Check freeze state.** When `Frozen == true`, external contract invocations fail with `AccountError::AccountFrozen` (`#1`). Only self-targeted `set_frozen` and `rotate_signer` calls can proceed so you keep recovery control.
+4. **Enforce cumulative `MaxPerTx`.** When configured, sums `amount` with `checked_add` across all six SEP-41 spending methods in `auth_contexts` (`burn` at `args[1]`; `transfer`, `approve`, `burn_from`, and `transfer_muxed` at `args[2]`; `transfer_from` at `args[3]`). Single-call excesses and multi-call batch splits fail with `AccountError::ExceedsMaxPerTx` (`#3`).
+
+`rotate_signer(new_pk)` swaps the authorized ML-DSA-65 public key in place without changing your `C...` address or asset balances. Guided key rotation in **Settings** generates a fresh 24-word phrase, requires backup confirmation, rotates the on-chain key, and updates the local vault. `TurqAccount::upgrade(new_wasm_hash)` allows contract-level upgrades when authorized by the account owner.
+
+### 3.4 Two-pass Soroban simulation
+
+Turq runs two Soroban simulations for every post-quantum transaction so resource fees and CPU instructions reflect real ML-DSA-65 verification:
+
+1. **Recording mode (`authMode = "record"`).** Simulates the unsigned `InvokeHostFunction` transaction to capture required `SorobanAuthorizationEntry` preimages and nonces.
+2. **Client signing.** The isolated Web Worker computes the 32-byte `HashIdPreimage` auth digest and signs it with ML-DSA-65 under `b"turq:soroban-auth:v1"`, attaching the 3,309-byte signature.
+3. **Enforcing mode (`authMode = "enforce"`).** Re-simulates the signed envelope so Soroban executes `TurqAccount::__check_auth` and `verify_sig_ml_dsa_65`, metering actual CPU instructions and footprint bytes before submission.
+
+## 4. Cryptographic model and Stage 1 boundary
+
+### 4.1 FIPS 204 context separation
+
+Turq rejects empty contexts and never reuses a context string across protocols:
+
+| Flow | Context string | Signed digest | Replay protection |
+| :--- | :--- | :--- | :--- |
+| On-chain Soroban authorization | `b"turq:soroban-auth:v1"` (20 B) | Host 32-byte `HashIdPreimage` digest | Soroban `network_id`, per-entry `nonce`, `signature_expiration_ledger` |
+| Personal and dApp messages | `b"turq:message:v1"` (15 B) | `Turq Signed Message` digest (rejects `turq-admin:` domains) | Domain binding and timestamp included in digest |
+| Browser-to-server admin proofs | `b"turq:admin-proof:v1"` (19 B) | `Turq Signed Message` digest (`domain = "turq-admin:v1"`, binds method, path, body SHA-256, nonce) | ±60s timestamp window and single-use SQLite `admin_nonces` |
+
+On privileged REST endpoints, `turq-server` enforces pre-authentication per-IP (`300/h`) and global (`3000/h`) rate limits before querying Soroban RPC for the live on-chain `OwnerPk`, verifies the ML-DSA-65 signature under `b"turq:admin-proof:v1"`, and only then marks the nonce used.
+
+### 4.2 Client vault and browser extension isolation
+
+- **Encrypted vault.** Both the web wallet and browser extension store your encrypted mnemonic locally in IndexedDB (`turq_wallet_vault_v1`, store `vaults`). Argon2id (`m = 65,536 KiB`, `t = 3`, `p = 1`) derives a 32-byte wrapping key for AES-256-GCM with fresh random salt (16 B) and nonce (12 B), binding public identity metadata as AAD. Imported vault parameters are clamped (`m` in `8–256 MiB`, `t` in `1–16`, `p` in `1–4`) to prevent resource exhaustion.
+- **Memory zeroization.** `crates/turq-crypto` wraps mnemonics, seeds, expanded signing keys, and wrapping keys in `Zeroize` / `ZeroizeOnDrop` buffers. Locking the wallet or reaching the auto-lock timeout drops `WasmUnlockedSigner` inside the Web Worker.
+- **Extension session sealing (`v3`).** While unlocked, the extension restricts `browser.storage.session` to `TRUSTED_CONTEXTS` and seals the passphrase and 32-byte seed inside a v3 AAD-bound AES-256-GCM envelope (`turq-session:v3|`). The non-extractable `CryptoKey` lives in extension IndexedDB (`turq_session_seal_v1`) and is deleted on explicit lock, auto-lock alarm expiry, install, or browser startup.
+- **Extension CSP and origin checks.** Manifest V3 extension pages enforce `require-trusted-types-for 'script'`, `trusted-types turq-worker`, `form-action 'self'`, `worker-src 'self'`, and `script-src 'self' 'wasm-unsafe-eval'`. Every `window.turq` request requires `frameId === 0` with matching sender origin and tab URL before reaching the wallet, and site connection approval (`4100` gate) before account disclosure or signing.
+
+### 4.3 Stage 1 relayer boundary
+
+Today on Stellar Protocol 30, user Smart Accounts (`C...`) verify ML-DSA-65 natively, while classic fee-paying outer transaction accounts (`G...`) still use Ed25519. Turq documents this Stage 1 boundary explicitly:
+
+- **What the relayer controls:** Sequence numbers and Testnet XLM transaction fees on the outer envelope, plus the optional Testnet SAC faucet.
+- **What the relayer cannot do:** Forge a `TurqAccount::__check_auth` authorization, transfer assets from your `C...` account, alter `MaxPerTx`, or rotate your signer.
+- **XDR guardrails:** Before sponsoring fees, `turq-server` parses client XDR within `CLIENT_XDR_LIMITS` (max recursion depth `64`, max decoded length `256 KiB`), permits exactly one `InvokeHostFunction` (or `ExtendFootprintTtl` / `RestoreFootprint`) operation, blocks any operation source or auth entry naming the relayer's `G...` address, enforces `TURQ_MAX_RESOURCE_FEE_STROOPS` (`150,000,000` stroops / 15 XLM) and `TURQ_MAX_INCLUSION_FEE_STROOPS` (`1,000,000` stroops / 0.1 XLM), and serializes sequence submission with `Relayer::submit_mutex`.
+
+See [Post-Quantum Security](/post-quantum-security) and [System Architecture](/architecture) for full implementation details.
+
+## 5. Scoped AI agent approvals (Turq MCP)
+
+Turq MCP exposes 8 structured tools over Streamable HTTP (`https://api.turqwallet.xyz/mcp`) and local stdio (`turq-server --mcp-stdio`):
+
+- **Read tools (6):** `turq_get_wallet_overview` (`read:balances`), `turq_get_policy_status` (`read:policy`), `turq_audit_classic_account` (`read:audit`), `turq_list_dapps` (`read:dapps`), `turq_get_approval_status` (`read:activity`), and `turq_list_recent_activity` (`read:activity`).
+- **Proposal tools (2):** `turq_propose_transfer` (`propose:transfer`) and `turq_propose_contract_call` (`propose:contract_call`).
+
+Key operational safeguards:
+
+1. **Browser consent pairing.** Assistants request access with a human-readable `TRQ-XXXX` code and requested scopes, limits, and TTL. You review and approve the pairing inside Turq Wallet with an ML-DSA-65 admin proof. The server stores only the SHA-256 hash of `turq_tok_...` bearer tokens and `poll_secret`.
+2. **Policy evaluation on recorded auth trees.** Both proposal tools run Recording Mode simulation and inspect the full recorded Soroban auth tree (including nested SEP-41 methods such as `transfer_muxed`). Proposals targeting your own `C...` address, unallowlisted recipients or contracts, or amounts above `per_tx_limit_stroop` or rolling 24-hour `daily_limit_stroop` are rejected server-side before queueing.
+3. **Deterministic risk flags and full-view approvals.** Valid proposals enter `PENDING_APPROVAL` with risk flags (such as `NEW_RECIPIENT`, `UNVERIFIED_CONTRACT`, or `LARGE_AMOUNT`) and return an `approval_url`. Nothing broadcasts until you review the plain-language summary and sign with ML-DSA-65 in a dedicated full-screen approval view.
+4. **Transport limits.** Hosted `/mcp` enforces `600/h` per-IP and `3000/h` global request caps, a `256 KiB` body limit, `32` concurrent sessions per token (`128` globally), `60s` idle keep-alive timeout, and strict `mcp-session-id` ownership bound to the creating token.
+5. **Instant kill switches.** Revoking a token blocks new requests and tears down owned MCP sessions. Triggering **Emergency pause** freezes all agent tokens, cancels every `PENDING_APPROVAL` request in `turq-server`, and optionally sets `TurqAccount::set_frozen(true)` on-chain.
+
+See [MCP Tools Reference](/mcp-tools-reference) and [Wallet Review and Approvals](/wallet-review-and-approvals) for schemas and state transitions.
+
+## 6. Ecosystem surfaces in `v0.1.6`
+
+| Surface | Address | Function |
+| :--- | :--- | :--- |
+| Website | [turqwallet.xyz](https://turqwallet.xyz) | Product overview and browser extension release links |
+| Web wallet | [app.turqwallet.xyz](https://app.turqwallet.xyz) | Consumer wallet, classic `G...` auditor, pairing, and approval views |
+| Browser extension | [GitHub Releases v0.1.6](https://github.com/isaacnewton123/turq-wallet/releases/tag/v0.1.6) | Chrome, Brave, Edge, Opera, and Firefox builds with `window.turq` provider and SLSA attestations |
+| TurqPulse | [pulse.turqwallet.xyz](https://pulse.turqwallet.xyz) | Standalone XLM and USDC savings vault UI (`deposit` and `withdraw` only) |
+| Relayer and MCP API | `https://api.turqwallet.xyz` | Fee sponsorship, SAC faucet, classic auditor, SSE approvals, pairing, and `/mcp` |
+| Backup API | `https://turq-api.duckdns.org` | Secondary endpoint serving the same stateless relayer and API contract |
+
+All wallet apps pull Activity directly from the Stellar Testnet blockchain (enriched with server activity records) so the web wallet and browser extension show consistent history for the same `C...` address.
+
+Classic `G...` safety checks inspect Ed25519 exposure, signers, thresholds, XLM reserves, and regulated asset flags (`AUTH_CLAWBACK_ENABLED`, `AUTH_REQUIRED`, `AUTH_REVOCABLE`, `AUTH_IMMUTABLE`), then construct unsigned migration transactions into your `C...` Smart Account.
+
+## 7. Roadmap
+
+Items below are **planned future work** and are **not live in `v0.1.6`**.
+
+<Steps>
+  <Step title="Current release: v0.1.6 on Stellar Testnet Protocol 30">
+    Live deterministic `TurqFactory`, `TurqAccount` (`ML-DSA-65`), `TurqPulse` vault (`deposit` and `withdraw`), Web Wallet, cross-browser extension distributed via signed GitHub Releases, classic `G...` auditor, and Turq MCP gateway.
+  </Step>
+  <Step title="Browser extension store distribution (planned)">
+    Submit signed `v0.1.x` packages to Chrome Web Store, Microsoft Edge Add-ons, Firefox Add-ons (AMO), and Opera Add-ons once review requirements and store listings are complete.
+  </Step>
+  <Step title="Independent security audit and Mainnet readiness (planned)">
+    Commission external audits covering `contracts/turq-account`, `contracts/turq-factory`, `crates/turq-crypto`, `crates/turq-server`, and `apps/extension` before enabling Stellar Mainnet Protocol 30 support.
+  </Step>
+  <Step title="Stage 2 post-quantum alignment (planned)">
+    Track Stellar protocol proposals for native post-quantum classic `G...` accounts and post-quantum outer fee-payer transactions so the Stage 1 Ed25519 relayer envelope can be retired.
+  </Step>
+  <Step title="Expanded contract policies and signer options (planned)">
+    Evaluate opt-in `ML-DSA-87` contract upgrades via `TurqAccount::upgrade`, multi-signer / threshold authorization policies, and broader ecosystem dApp and MCP tool integrations.
+  </Step>
+</Steps>
+
+## Related documentation
+
+- [Privacy Policy](/privacy-policy)
+- [Terms of Service](/terms-of-service)
+- [Risk Disclosure](/risk-disclosure)
+- [Security and Disclosure](/security-and-disclosure)
+- [Live Stellar Testnet Contracts](/testnet-contracts)
+- [Support and Contact](/support)

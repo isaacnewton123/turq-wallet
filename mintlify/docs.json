@@ -134,6 +134,7 @@
             "group": "Getting started",
             "pages": [
               "index",
+              "whitepaper",
               "quickstart"
             ]
           },
@@ -158,6 +159,16 @@
             "group": "Releases",
             "pages": [
               "changelog"
+            ]
+          },
+          {
+            "group": "Trust, legal, and support",
+            "pages": [
+              "privacy-policy",
+              "terms-of-service",
+              "risk-disclosure",
+              "security-and-disclosure",
+              "support"
             ]
           }
         ]
@@ -258,6 +269,35 @@
           {
             "label": "Agent Skill File",
             "href": "/skill.md"
+          }
+        ]
+      },
+      {
+        "header": "Trust and legal",
+        "items": [
+          {
+            "label": "Whitepaper",
+            "href": "/whitepaper"
+          },
+          {
+            "label": "Privacy Policy",
+            "href": "/privacy-policy"
+          },
+          {
+            "label": "Terms of Service",
+            "href": "/terms-of-service"
+          },
+          {
+            "label": "Risk Disclosure",
+            "href": "/risk-disclosure"
+          },
+          {
+            "label": "Security and Disclosure",
+            "href": "/security-and-disclosure"
+          },
+          {
+            "label": "Support and Contact",
+            "href": "/support"
           }
         ]
       }

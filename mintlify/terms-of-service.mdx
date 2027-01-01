@@ -1,0 +1,90 @@
+---
+title: "Terms of service"
+description: "Terms governing your use of the Turq Wallet web app, browser extension, TurqPulse, relayer and MCP API, and documentation on Stellar Testnet Protocol 30."
+keywords: ["terms of service", "legal", "non-custodial", "stellar testnet", "acceptable use", "turq wallet"]
+icon: "scale"
+---
+
+<Badge color="gray" icon="calendar" size="md">Effective January 1, 2027</Badge> <Badge color="blue" icon="tag" size="md">Applies to v0.1.6</Badge>
+
+These terms govern your access to and use of Turq Wallet, including [turqwallet.xyz](https://turqwallet.xyz), [app.turqwallet.xyz](https://app.turqwallet.xyz), the Turq Wallet browser extension (`v0.1.6`), [pulse.turqwallet.xyz](https://pulse.turqwallet.xyz), the Turq API and MCP gateway (`https://api.turqwallet.xyz` and backup `https://turq-api.duckdns.org`), and [docs.turqwallet.xyz](https://docs.turqwallet.xyz) (together, the **Services**).
+
+By accessing or using any part of the Services, you agree to these terms and acknowledge the [Privacy Policy](/privacy-policy) and [Risk Disclosure](/risk-disclosure). If you do not agree, do not use the Services.
+
+## 1. Non-custodial software
+
+Turq Wallet is non-custodial software. You hold sole custody of your 24-word recovery phrase, unlock passphrase, and ML-DSA-65 private keys inside your browser.
+
+- Turq Wallet never stores your recovery phrase or signing keys.
+- Turq Wallet cannot unlock your vault, recover a lost recovery phrase, reset your local passphrase, freeze third-party contracts, or reverse a settled Stellar transaction.
+- You are solely responsible for securing your device, backing up your 24-word phrase offline, and confirming every transaction before signing.
+
+## 2. Stellar Testnet Protocol 30 scope
+
+In `v0.1.6`, Turq Wallet operates exclusively on **Stellar Testnet (Protocol 30)** (`Test SDF Network ; September 2015`, CAIP-2 `stellar:testnet`).
+
+- Testnet XLM, Testnet USDC, and all balances displayed in Turq Wallet or TurqPulse have **no real-world monetary value** and cannot be redeemed for cash or Mainnet assets.
+- Do not send Stellar Mainnet assets to any Testnet `C...` Smart Account or contract address.
+- Public Testnet networks can experience ledger resets, latency spikes, downtime, or protocol changes outside our control.
+
+## 3. Your responsibilities
+
+When you use Turq Wallet, you agree to:
+
+1. **Verify before signing.** Read every recipient address, contract ID, method name, amount (in asset units and stroops), and risk flag in the approval screen before signing with ML-DSA-65.
+2. **Protect delegated credentials.** Keep scoped AI assistant tokens (`turq_tok_...`) confidential, grant only the minimum scopes and spend limits you need, and revoke tokens immediately if you suspect misuse or exposure.
+3. **Use lawful destinations and inputs.** Follow applicable laws in your jurisdiction when interacting with Stellar Testnet, connected dApps, or AI assistants.
+4. **Verify extension downloads.** When installing outside a browser's official store, download only from [Turq Wallet GitHub Releases](https://github.com/isaacnewton123/turq-wallet/releases/latest) and verify `SHA256SUMS.txt` and SLSA build provenance attestations.
+
+## 4. Acceptable use and rate limits
+
+The hosted relayer, SAC faucet, classic account auditor, pairing service, and `/mcp` gateway share finite Stellar Testnet capacity. You must not:
+
+- Circumvent or probe per-IP, per-wallet, global, or session rate limits (for example, by rotating IPs to drain the Testnet faucet or exhaust fee-payer funds).
+- Submit malformed, oversized, or malicious XDR envelopes designed to bypass `xdr_guard` validation or consume excessive server or RPC resources.
+- Attempt unauthorized access to other users' tokens, pairing sessions, `mcp-session-id` slots, or infrastructure.
+- Interfere with `api.turqwallet.xyz`, `turq-api.duckdns.org`, `app.turqwallet.xyz`, `pulse.turqwallet.xyz`, or `docs.turqwallet.xyz`, or disrupt other users' access.
+- Use the Services for unlawful activity, fraud, or harassment.
+
+We may throttle, suspend, or block IP addresses, tokens, or requests that violate these rules or put shared Testnet capacity at risk, without prior notice.
+
+## 5. Third-party dApps, AI assistants, and network services
+
+Turq Wallet lets you connect to external websites (via `window.turq`), invoke third-party Soroban contracts, query Stellar public infrastructure (`soroban-testnet.stellar.org`, `horizon-testnet.stellar.org`, `api.stellar.expert`), and pair third-party AI assistants over MCP.
+
+- Third-party websites, contracts, and AI assistants operate independently of Turq Wallet.
+- Approving a site connection, signing a message, or pairing an assistant does not constitute an endorsement or guarantee by Turq Wallet.
+- Review a third party's code, contract ID, and terms before approving transactions.
+
+## 6. Intellectual property
+
+The Turq Wallet name, logos, visual assets, documentation content, and hosted interfaces are protected by applicable intellectual property laws. Nothing in these terms grants you a license to use Turq Wallet trademarks or branding in a way that suggests endorsement or affiliation without prior written permission.
+
+## 7. No financial, legal, or tax advice
+
+Information shown in Turq Wallet, TurqPulse, the classic `G...` safety check, AI assistant risk flags, or these docs is provided for technical reference only. It is not financial, investment, legal, security, or tax advice.
+
+## 8. Disclaimers
+
+The Services are provided **"AS IS"** and **"AS AVAILABLE"** without warranties of any kind, whether express, implied, or statutory, including implied warranties of merchantability, fitness for a particular purpose, title, and non-infringement.
+
+We do not warrant that:
+
+- The Services will operate uninterrupted, timely, secure, or error-free.
+- Any smart contract, cryptographic library, relayer, or AI agent guardrail is free from defects or vulnerabilities.
+- Classic `G...` account audits detect every risk, signer arrangement, or regulated asset restriction.
+- Hosted Testnet endpoints or faucet balances will remain continuously available.
+
+## 9. Limitation of liability
+
+To the fullest extent permitted by applicable law, Turq Wallet and its operators and contributors are not liable for any indirect, incidental, special, consequential, exemplary, or punitive damages, or any loss of digital assets, data, goodwill, or profits arising from or related to your use of or inability to use the Services, even if advised of the possibility of such damages.
+
+## 10. Changes and termination
+
+We may modify, pause, or discontinue any part of the Services at any time (for example, adjusting Testnet faucet drips, rate limits, or contract deployments). We may also update these terms by publishing a new version here with an updated **Effective** date. Continued use of the Services after an update means you accept the revised terms.
+
+You may stop using the Services at any time by resetting your local wallet, revoking any scoped agent tokens, and uninstalling the browser extension.
+
+## 11. Contact
+
+If you have questions about these terms, contact [support@turqwallet.xyz](mailto:support@turqwallet.xyz).

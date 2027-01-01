@@ -1,0 +1,169 @@
+---
+title: "Privacy policy"
+description: "How Turq Wallet v0.1.6 handles local device storage, browser extension permissions, API and relayer data, public blockchain records, and your deletion controls."
+keywords: ["privacy policy", "data collection", "browser extension permissions", "local storage", "indexeddb", "firefox amo", "edge add-ons", "turq wallet"]
+icon: "eye-off"
+---
+
+<Badge color="gray" icon="calendar" size="md">Effective January 1, 2027</Badge> <Badge color="blue" icon="tag" size="md">Applies to v0.1.6</Badge>
+
+This privacy policy explains what data stays on your device, what the Turq Wallet browser extension accesses, what the Turq API (`api.turqwallet.xyz` and backup `turq-api.duckdns.org`) stores, and what becomes public on Stellar Testnet when you use Turq Wallet.
+
+Turq Wallet does not sell personal data, run advertising trackers, or use third-party analytics SDKs across the web wallet, browser extension, TurqPulse, or API.
+
+## Summary at a glance
+
+| Data category | Where it lives | Sent to Turq servers? |
+| :--- | :--- | :--- |
+| 24-word recovery phrase, BIP-39 seed, ML-DSA-65 private keys, unlock passphrase | Local device only (`IndexedDB` encrypted vault and worker memory while unlocked) | **No** |
+| Extension preferences, connected site origins, auto-lock timer, endpoint overrides | Local browser storage (`browser.storage.local`) | **No** |
+| Temporary unlocked session envelope | `browser.storage.session` (`TRUSTED_CONTEXTS`) sealed by non-extractable `CryptoKey` in `turq_session_seal_v1` | **No** |
+| Public `C...` address and ML-DSA-65 public key | Local storage, `turq-server` SQLite (`wallets`), and public Stellar Testnet ledger | Yes (public key material only) |
+| AI agent scoped token metadata and SHA-256 hash (`turq_tok_...` raw secret never stored) | `turq-server` SQLite (`scoped_tokens`, `pairing_sessions`) | Yes (hash and policy fields only) |
+| Approval queue records, server activity log, and single-use admin nonces | `turq-server` SQLite (`approval_requests`, `activity_log`, `admin_nonces`) | Yes |
+| Client IP address for rate limiting | Transient in-memory sliding-window buckets (1-hour window) | Processed in memory; not written to SQLite |
+| On-chain transactions, balances, and smart contract state | Public Stellar Testnet ledger | Permanently public on Stellar |
+
+## 1. Scope
+
+This policy covers:
+
+- The Turq Wallet web application ([app.turqwallet.xyz](https://app.turqwallet.xyz))
+- The Turq Wallet browser extension for Chrome, Brave, Edge, Opera, and Firefox (`v0.1.6`)
+- The TurqPulse savings application ([pulse.turqwallet.xyz](https://pulse.turqwallet.xyz))
+- The Turq marketing site ([turqwallet.xyz](https://turqwallet.xyz)) and documentation site ([docs.turqwallet.xyz](https://docs.turqwallet.xyz))
+- The Turq API, relayer, and Streamable HTTP MCP gateway (`https://api.turqwallet.xyz` and backup `https://turq-api.duckdns.org`)
+
+If you connect Turq Wallet to a third-party dApp or AI assistant, that third party's privacy policy governs data sent directly to it.
+
+## 2. What stays strictly local on your device
+
+Turq Wallet is non-custodial. The following secrets are generated and used only inside your browser's isolated Web Worker running `turq-crypto` WebAssembly:
+
+- Your 24-word BIP-39 recovery phrase (`256-bit` entropy)
+- Your 64-byte BIP-39 master seed and 32-byte ML-DSA-65 seed
+- Your expanded 4,032-byte ML-DSA-65 signing key
+- Your local unlock passphrase and Argon2id key-encryption key
+
+When encrypted at rest, your vault is stored locally in browser `IndexedDB` (`turq_wallet_vault_v1`, object store `vaults`) using Argon2id (`m = 65,536 KiB`, `t = 3`, `p = 1`) and AES-256-GCM with AAD-bound public identity metadata. `turq_wallet_vault_v1` also creates an `activity` object store for schema compatibility, which is not populated and is wiped during wallet reset; Activity history loads from Stellar Testnet and server activity records instead.
+
+Your wallet secrets are never sent to `turq-server`, Vercel, Mintlify, or any connected dApp or AI assistant.
+
+## 3. Browser extension permissions, scripts, and storage
+
+This section documents every permission declared in `apps/extension/wxt.config.ts` (`v0.1.6`) for browser users and extension store reviewers (Chrome Web Store, Microsoft Edge Add-ons, Firefox Add-ons, and Opera Add-ons).
+
+### 3.1 Declared permissions
+
+| Permission | Why the extension needs it | What it does **not** do |
+| :--- | :--- | :--- |
+| `storage` | Stores your public identity mirror, connected site origins, auto-lock timeout, endpoint settings, theme preference, and sealed unlocked session envelope inside extension storage. | Does not sync secrets to cloud storage or read storage from other extensions. |
+| `alarms` | Runs the `turq-auto-lock` timer so your unlocked session locks automatically after inactivity (default `15` minutes, configurable from `0` to `240`). | Does not schedule background tracking or telemetry uploads. |
+| `tabs` | Checks that a dApp request comes from the top-level frame (`frameId === 0`) whose tab URL matches the claimed origin (`resolveValidatedDappSenderOrigin`), and opens or focuses the wallet or confirmation window when you approve a request. | Does not collect browsing history, inspect unrelated tabs, or transmit visited URLs to Turq servers. |
+
+### 3.2 Host permissions
+
+The extension requests access only to the Stellar Testnet and Turq API endpoints it calls directly (plus loopback addresses for local development):
+
+- `https://api.turqwallet.xyz/*` (primary Turq API, relayer, and MCP backend)
+- `https://turq-api.duckdns.org/*` (backup Turq API and relayer endpoint)
+- `https://soroban-testnet.stellar.org/*` (Stellar Testnet Soroban RPC)
+- `https://horizon-testnet.stellar.org/*` (Stellar Testnet Horizon REST API)
+- `http://127.0.0.1/*` and `http://localhost/*` (optional local development backend)
+
+### 3.3 Content script and `window.turq` provider
+
+- The content script runs on `http://*/*` and `https://*/*` pages at `document_start`, exiting immediately unless `document.contentType` is `text/html` or `application/xhtml+xml` and the origin uses `http:` or `https:`.
+- Its only role is to inject `inpage.js` (the sole file listed in `web_accessible_resources`) to expose the `window.turq` provider and relay explicit `window.postMessage` RPC messages (`turq:inpage->content`) between the page and the extension background worker.
+- It does **not** scrape page text, inject ads, monitor form inputs, or report visited pages anywhere.
+- A website cannot read your `C...` address or request signatures until you approve that origin (`4100` gate), and every signature or transaction opens a dedicated confirmation view for your explicit approval.
+
+### 3.4 Exact extension storage keys
+
+| Storage location | Key / database | Contents | Lifecycle |
+| :--- | :--- | :--- | :--- |
+| `browser.storage.local` | `turq_public_identity_v1` | Public `C...` Smart Account address and ML-DSA-65 public key hex | Cleared on wallet reset or extension removal |
+| `browser.storage.local` | `turq_connected_sites_v1` | Origins you approved for `window.turq` access | Removed per site in **Settings**, on disconnect all, or on uninstall |
+| `browser.storage.local` | `turq_auto_lock_minutes_v1` | Inactivity auto-lock duration (default `15`, range `0` to `240`) | Retained until changed or extension removed |
+| `browser.storage.local` | `turq_endpoints_v1` | Optional custom API / Soroban RPC endpoint overrides | Retained until changed or extension removed |
+| `browser.storage.local` | Theme preference key | Dark or light theme selection | Retained until changed or extension removed |
+| `browser.storage.session` (`TRUSTED_CONTEXTS`) | `turq_session_envelope_v1` | v3 AAD-bound AES-256-GCM envelope sealing your unlock passphrase and 32-byte seed while unlocked (never stores plaintext secrets or raw `keyB64`) | Cleared on lock, auto-lock alarm, browser startup, or extension install |
+| `browser.storage.session` (`TRUSTED_CONTEXTS`) | `turq_pending_dapp_v1` | Transient pending dApp approval requests | Expires after 5 minutes or on approval/rejection |
+| `browser.storage.session` (falls back to `local` if unavailable) | `turq_onboarding_draft_v1` | Temporary onboarding step state | Cleared when onboarding completes or is cancelled |
+| Extension `IndexedDB` | `turq_session_seal_v1` (`session_keys` / `active`) | Non-extractable AES-256-GCM `CryptoKey` that seals `turq_session_envelope_v1` | Cleared on lock, auto-lock alarm, browser startup, or extension install |
+| Extension `IndexedDB` | `turq_wallet_vault_v1` (`vaults`) | Argon2id + AES-256-GCM encrypted wallet vault | Cleared on wallet reset or extension uninstall |
+
+### 3.5 Firefox data collection declaration
+
+In `apps/extension/wxt.config.ts`, the Firefox build declares:
+
+```text
+browser_specific_settings.gecko.id = "extension@turqwallet.xyz"
+strict_min_version = "128.0"
+data_collection_permissions.required = ["none"]
+```
+
+Turq Wallet does not collect personal data, browsing history, or behavioral telemetry from Firefox or any Chromium browser.
+
+## 4. What `turq-server` processes and stores
+
+When you use features backed by `https://api.turqwallet.xyz` (or backup `https://turq-api.duckdns.org`), the server stores only operational records needed for fee sponsorship, classic account checks, pairing, and human-approved AI agent proposals:
+
+| SQLite table | Stored fields | Purpose |
+| :--- | :--- | :--- |
+| `wallets` | `c_address`, `ml_dsa_pk_hex`, `is_frozen`, `created_at` | Tracks registered Smart Account public keys and off-chain Emergency pause state. |
+| `scoped_tokens` | `token_id`, `c_address`, `label`, `token_hash` (SHA-256 only), `scopes_json`, `per_tx_limit_stroop`, `daily_limit_stroop`, `allowed_recipients`, `allowed_contracts`, `expires_at`, `revoked_at`, `created_at` | Enforces AI agent permissions, budgets, allowlists, expiry, and revocation. Raw `turq_tok_...` bearer tokens are never saved at rest. |
+| `approval_requests` | `approval_id`, `c_address`, `token_id`, `kind`, `status`, `asset_or_contract`, `method`, `recipient`, `amount_stroops`, `args_json`, `unsigned_xdr`, `risk_flags_json`, `summary`, `tx_hash`, `error_message`, `expires_at`, timestamps | Queues unsigned AI agent proposals until you approve, reject, freeze, or they expire (default `600s` TTL). |
+| `activity_log` | `c_address`, `actor`, `action`, `tx_hash`, `amount_stroops`, `metadata_json`, `created_at` | Enriches on-chain activity history with server-confirmed deployment, faucet, and sponsorship records. |
+| `admin_nonces` | `c_address`, `nonce`, `expires_at` | Prevents replay of ML-DSA-65 admin proofs within the ±60s timestamp window. |
+| `pairing_sessions` | `pairing_id`, `user_code`, `poll_secret_hash` (SHA-256 only), `client_name`, `client_type`, requested policy/TTL, `status`, `c_address`, `token_id`, `rejection_reason`, `expires_at`, timestamps | Coordinates browser consent pairing between AI assistants and Turq Wallet. |
+| `server_meta` | `key`, `value` | Internal server metadata (for example, schema and bootstrap contract markers). |
+
+### 4.1 Rate-limiting and transport metadata
+
+To protect the Testnet relayer and faucet from abuse, `turq-server` tracks per-IP request counts inside **in-memory** sliding-window buckets (1-hour window, swept periodically every 30 seconds or at key thresholds). These IP addresses are not persisted to SQLite.
+
+When `turq-server` runs behind a reverse proxy or CDN, standard network transport logs (such as connection timestamps, HTTP status codes, and client IP addresses) may be handled briefly at the proxy layer to serve requests and mitigate denial-of-service traffic.
+
+### 4.2 Web app CSP violation reports
+
+`apps/web` exposes `POST /api/csp-report` to catch Content Security Policy breakage. Before writing a diagnostic log (`csp_violation_report`) to server stdout, the route:
+
+- Caps payload size at `16 KiB` and at most `20` reports per batch.
+- Strips query strings and URL fragments from reported URLs.
+- Redacts Stellar `G...` and `C...` addresses, `turq_tok_...` tokens, and `Bearer` headers.
+- Sets no cookies and records no user identifiers.
+
+## 5. Public blockchain data and external services
+
+Every settled transaction on **Stellar Testnet** is permanently public and cannot be deleted or modified. That includes your `C...` Smart Account address, your ML-DSA-65 public key, token balances, contract calls, counterparties, and transaction hashes.
+
+Turq Wallet interacts with these external infrastructure providers:
+
+- **Stellar Development Foundation public Testnet endpoints:** `soroban-testnet.stellar.org`, `horizon-testnet.stellar.org`, and `friendbot.stellar.org` (when funding accounts)
+- **StellarExpert Testnet explorer API:** `api.stellar.expert/explorer/testnet` (read-only transaction/history lookups)
+- **Hosting and documentation delivery:** Vercel (web wallet and TurqPulse hosting), Cloudflare and Caddy reverse proxy on VPS infrastructure (API TLS and routing), and Mintlify (documentation hosting at `docs.turqwallet.xyz`)
+
+These services process standard HTTP request metadata (such as IP address, TLS handshake metadata, and requested path) under their own privacy terms.
+
+## 6. Retention, deletion, and your choices
+
+You control your local and delegated data directly:
+
+- **Delete your local wallet.** Open **Settings** and reset the wallet, clear site/extension data, or uninstall the browser extension. Because Turq has no copy of your 24-word recovery phrase, removing the local vault does not remove on-chain assets from Stellar Testnet, which remain recoverable only with your backup words.
+- **Disconnect websites.** Remove individual origins or disconnect all sites from **Settings -> Connected Sites** in the browser extension.
+- **Revoke AI assistant access.** Revoke any scoped token in **Assistants**, or trigger **Emergency pause** to block all active tokens and cancel pending proposals immediately.
+- **Delete server-side records.** Email [support@turqwallet.xyz](mailto:support@turqwallet.xyz) with your public `C...` address if you want us to delete off-chain records associated with it from `turq-server` SQLite (such as revoked tokens, expired pairing sessions, and activity logs). Public Stellar Testnet ledger data cannot be deleted.
+- **Privacy requests.** Questions about this policy or requests involving your email correspondence can be sent to [support@turqwallet.xyz](mailto:support@turqwallet.xyz).
+
+## 7. Children's privacy
+
+Turq Wallet is not directed at children under 13 (or the minimum digital-consent age in your jurisdiction), and we do not knowingly collect personal information from children.
+
+## 8. Changes to this policy
+
+When we update this policy to reflect new permissions, endpoints, or data handling changes, we will revise the **Effective** date at the top of this page and publish the update on [docs.turqwallet.xyz/privacy-policy](https://docs.turqwallet.xyz/privacy-policy).
+
+## 9. Contact
+
+For privacy questions or data deletion requests, contact [support@turqwallet.xyz](mailto:support@turqwallet.xyz).
