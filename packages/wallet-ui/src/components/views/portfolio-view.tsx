@@ -229,7 +229,7 @@ export function PortfolioView() {
         className="surface-sheet min-w-0 space-y-4 p-4 @sm/wallet:space-y-6 @sm/wallet:p-6 @md/wallet:p-7"
       >
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1 rounded-full bg-secondary-container px-2.5 py-0.5 text-caption font-semibold text-on-secondary-container @sm/wallet:gap-1.5 @sm/wallet:px-3 @sm/wallet:py-1 @sm/wallet:text-xs">
+          <span className="turq-pill-badge inline-flex items-center gap-1 rounded-full bg-secondary-container px-2.5 py-0.5 text-caption font-semibold text-on-secondary-container @sm/wallet:gap-1.5 @sm/wallet:px-3 @sm/wallet:py-1 @sm/wallet:text-xs">
             <ShieldCheck className="h-3 w-3 @sm/wallet:h-3.5 @sm/wallet:w-3.5" aria-hidden="true" />
             {isFrozen ? "Paused" : "Quantum-safe"}
           </span>

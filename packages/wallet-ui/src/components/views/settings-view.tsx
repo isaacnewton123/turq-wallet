@@ -611,7 +611,7 @@ export function SettingsView() {
               Cap the maximum XLM allowed in a single transaction directly on Stellar.
             </p>
           </div>
-          <span className="rounded-full bg-secondary-container px-3 py-0.5 text-caption font-semibold tabular-nums text-on-secondary-container @sm/wallet:px-3.5 @sm/wallet:py-1 @sm/wallet:text-xs">
+          <span className="turq-pill-badge rounded-full bg-secondary-container px-3 py-0.5 text-caption font-semibold tabular-nums text-on-secondary-container @sm/wallet:px-3.5 @sm/wallet:py-1 @sm/wallet:text-xs">
             {accountInfo?.max_per_tx_stroops
               ? `${services.stroops.formatFriendlyAmount(accountInfo.max_per_tx_stroops)} XLM limit`
               : "No limit set"}

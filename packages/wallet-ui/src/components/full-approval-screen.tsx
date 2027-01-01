@@ -144,7 +144,10 @@ export function FullReviewScaffold({
                 translate="no"
                 className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-well px-2.5 py-1 font-mono text-caption text-ink"
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden="true" />
+                <span
+                  className="turq-status-dot-accent h-1.5 w-1.5 rounded-full bg-primary"
+                  aria-hidden="true"
+                />
                 {services.stroops.truncateStrKey(accountAddress, 4, 4)}
               </span>
             )}

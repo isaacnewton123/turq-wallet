@@ -95,9 +95,9 @@ export function AccountMenu() {
           <span translate="no">{avatarInitials}</span>
           <span
             aria-hidden="true"
-            className={`absolute -bottom-0.5 -right-0.5 rounded-full ring-2 ring-[var(--surface-well)] ${
+            className={`turq-status-dot-overlay absolute -bottom-0.5 -right-0.5 rounded-full ring-2 ring-[var(--surface-well)] ${
               isCompact ? "h-2 w-2" : "h-2.5 w-2.5"
-            } ${isFrozen ? "bg-danger" : "bg-success"}`}
+            } ${isFrozen ? "turq-status-dot-accent bg-danger" : "turq-status-dot bg-success"}`}
           />
         </span>
         <span
@@ -131,8 +131,11 @@ export function AccountMenu() {
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-ink">Main Wallet</span>
             {isFrozen ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-danger-container px-2 py-0.5 text-2xs font-semibold text-on-danger-container">
-                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-danger" />
+              <span className="turq-pill-badge inline-flex items-center gap-1 rounded-full bg-danger-container px-2 py-0.5 text-2xs font-semibold text-on-danger-container">
+                <span
+                  aria-hidden="true"
+                  className="turq-status-dot-accent h-1.5 w-1.5 rounded-full bg-danger"
+                />
                 Paused
               </span>
             ) : (

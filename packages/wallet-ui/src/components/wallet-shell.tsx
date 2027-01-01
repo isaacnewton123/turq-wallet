@@ -141,14 +141,14 @@ function NavPendingBadge({ variant }: { variant: "desktop" | "mobile" }) {
     return (
       <span
         data-testid="nav-pending-badge"
-        className="inline-flex min-h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-2xs font-semibold tabular-nums text-on-primary"
+        className="turq-pill-badge-accent inline-flex min-h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-2xs font-semibold tabular-nums text-on-primary"
       >
         {pendingCount}
       </span>
     );
   }
   return (
-    <span className="absolute right-2.5 top-0.5 inline-flex min-h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-3xs font-bold text-on-primary sm:right-3 sm:top-1">
+    <span className="turq-pill-badge-accent turq-pill-badge-overlay absolute right-2.5 top-0.5 inline-flex min-h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-3xs font-bold text-on-primary sm:right-3 sm:top-1">
       {pendingCount}
     </span>
   );
