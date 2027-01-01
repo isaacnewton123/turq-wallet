@@ -90,7 +90,7 @@ For GitHub Actions workflow, composite action, and tooling (`.github/workflows/`
 
 ```bash
 actionlint -shellcheck "$(command -v shellcheck)"
-pnpm verify:ci-filters # verifies CI path filters, lefthook.yml parity hooks (api-docs-parity, security-docs-parity, ux-docs-parity, ci-path-filters), and contributor docs parity (AGENTS.md, CONTRIBUTING.md)
+pnpm verify:ci-filters # verifies CI path filters, lefthook.yml parity hooks (api-docs-parity, security-docs-parity, ux-docs-parity, ci-path-filters), and contributor/governance docs parity (AGENTS.md, CONTRIBUTING.md, docs/security-and-testing.md, .github/PULL_REQUEST_TEMPLATE.md)
 ```
 
 CI triggers and Merge Queue notes:
