@@ -18,9 +18,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Load pinned Rust tool versions
-        uses: ./.github/actions/load-rust-tool-versions
-
       - name: Setup Rust toolchain
         uses: ./.github/actions/setup-rust-toolchain
         with:
@@ -52,9 +49,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Load pinned Rust tool versions
-        uses: ./.github/actions/load-rust-tool-versions
 
       - name: Setup Rust toolchain
         uses: ./.github/actions/setup-rust-toolchain
