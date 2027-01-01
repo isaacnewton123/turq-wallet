@@ -311,12 +311,12 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
               </CompactIconButton>
             </div>
 
-            <h2
+            <h1
               id="wallet-tour-title"
               className="mt-2 text-sm font-semibold text-ink @xs/tour:mt-2.5 @xs/tour:text-base"
             >
               {step.title}
-            </h2>
+            </h1>
             <p
               id="wallet-tour-description"
               className="mt-1 text-xs leading-relaxed text-muted @xs/tour:mt-1.5"

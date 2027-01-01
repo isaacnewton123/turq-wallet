@@ -1385,17 +1385,17 @@ export default function App() {
           describedBy={connectDialogDescId}
           initialFocusRef={connectDialogPrimaryOptionRef}
           testId="pulse-connect-dialog"
-          className="surface-sheet max-h-[92dvh] w-[calc(100dvw-1.5rem)] max-w-sm min-w-0 overflow-y-auto"
+          className="surface-sheet turq-scroll max-h-[92dvh] w-[calc(100dvw-1.5rem)] max-w-sm min-w-0 overflow-y-auto"
         >
           <div className="space-y-4 p-5 @sm/dialog:p-6">
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-1">
-                <h2
+                <h1
                   id={connectDialogTitleId}
                   className="text-base font-semibold text-ink @sm/dialog:text-lg"
                 >
                   Connect Turq Wallet
-                </h2>
+                </h1>
                 <p id={connectDialogDescId} className="text-xs text-muted">
                   Choose how to connect your Stellar Testnet wallet.
                 </p>

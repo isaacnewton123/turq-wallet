@@ -74,7 +74,7 @@ describe("SegmentedControl primitive", () => {
     const html = renderToStaticMarkup(
       <SegmentedControl
         variant="nav"
-        ariaLabel="Primary wallet navigation"
+        ariaLabel="Primary wallet"
         items={[
           { key: "/", href: "/", label: "Wallet", active: false },
           {
@@ -88,7 +88,7 @@ describe("SegmentedControl primitive", () => {
       />,
     );
 
-    expect(html).toContain('<nav aria-label="Primary wallet navigation"');
+    expect(html).toContain('<nav aria-label="Primary wallet"');
     expect(html).toContain("bg-well");
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('data-tour="nav-settings"');
