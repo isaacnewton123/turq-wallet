@@ -288,10 +288,12 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
       }));
     });
     expect(headingInfo[0]?.tag).toBe("h1");
-    expect(headingInfo.slice(1).filter((h) => h.tag !== "h2")).toEqual([]);
+    expect(headingInfo[1]?.tag).toBe("h2");
+    expect(headingInfo.slice(1).filter((h) => h.tag !== "h2" && h.tag !== "h3")).toEqual([]);
     expect(headingInfo.some((h) => h.tag === "h2" && h.text === "Emergency pause")).toBe(true);
 
     await screen.getByText("Advanced cryptography & key settings").tap();
+    await expect(browser.locator("h3#settings-rotate-signer-heading")).toBeVisible();
     const pkDetails = browser.locator("details:has(> #full-public-key-hex)");
     const pkToggle = screen.getByText("View full 1,952-byte public key hex");
     await expect(pkDetails).not.toHaveAttribute("open", "");
