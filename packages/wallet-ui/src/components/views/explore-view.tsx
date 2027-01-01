@@ -358,7 +358,7 @@ export function ExploreView() {
           </StatusBanner>
         )}
         {!dappsLoading && filteredDapps.length > 0 && (
-          <ul className="m-0 list-none divide-y divide-hairline p-0">
+          <ul role="list" className="m-0 list-none divide-y divide-hairline p-0">
             {filteredDapps.map((entry, idx) => {
               const primaryHref = entry.app_url || entry.explorer_url;
               const isDeferred = idx >= EAGER_DAPP_ROW_COUNT;

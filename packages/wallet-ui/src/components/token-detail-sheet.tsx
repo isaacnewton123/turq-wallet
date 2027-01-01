@@ -178,7 +178,10 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
               No {meta.symbol} activity yet.
             </div>
           ) : (
-            <ul className="list-none m-0 p-0 min-w-0 divide-y divide-hairline overflow-clip rounded-2xl bg-well px-3.5 py-1 @sm/dialog:px-4">
+            <ul
+              role="list"
+              className="list-none m-0 p-0 min-w-0 divide-y divide-hairline overflow-clip rounded-2xl bg-well px-3.5 py-1 @sm/dialog:px-4"
+            >
               {tokenActivity.map((row) => {
                 const hasAmount = BigInt(row.amount_stroops || "0") > 0n;
                 const prefix = row.direction === "in" ? "+" : row.direction === "out" ? "-" : "";

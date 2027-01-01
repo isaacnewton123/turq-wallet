@@ -576,7 +576,11 @@ export function AgentsView() {
                   )}
                 </div>
               ) : (
-                <ul className="list-none m-0 p-0 space-y-3" data-testid="pending-approvals-list">
+                <ul
+                  role="list"
+                  className="list-none m-0 p-0 space-y-3"
+                  data-testid="pending-approvals-list"
+                >
                   {pendingApprovals.map((item) => {
                     const assetMeta = services.stroops.friendlyAssetMeta(item.asset_or_contract);
                     const assistantLabel = resolveAssistantRequesterLabel(
@@ -662,7 +666,7 @@ export function AgentsView() {
                 <h2 className="text-base font-semibold text-ink @sm/wallet:text-lg">
                   Past requests
                 </h2>
-                <ul className="list-none m-0 p-0 divide-y divide-hairline text-xs">
+                <ul role="list" className="list-none m-0 p-0 divide-y divide-hairline text-xs">
                   {historyApprovals.map((item, idx) => (
                     <li
                       key={item.approval_id}
@@ -787,6 +791,7 @@ export function AgentsView() {
               </div>
             ) : (
               <ul
+                role="list"
                 className="list-none m-0 p-0 divide-y divide-hairline"
                 data-testid="scoped-tokens-list"
               >

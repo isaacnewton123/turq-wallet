@@ -1111,7 +1111,7 @@ export default function App() {
         {receipts.length > 0 && (
           <section className="surface-sheet space-y-3 p-5 sm:p-6">
             <h2 className="text-sm font-semibold text-ink">Confirmed transactions</h2>
-            <ul className="list-none m-0 p-0 divide-y divide-hairline">
+            <ul className="list-none m-0 p-0 divide-y divide-hairline" role="list">
               {receipts.map((item, idx) => {
                 const isDeferred = idx >= EAGER_RECEIPT_ROW_COUNT;
                 return (
