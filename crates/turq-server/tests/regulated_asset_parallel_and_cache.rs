@@ -23,8 +23,8 @@ use axum::{
 use serde_json::json;
 use stellar_strkey::{Contract as StrkeyContract, Strkey};
 use stellar_xdr::{
-    ContractId, Hash, HostFunction, LedgerKey, Limits, OperationBody, ReadXdr, ScAddress, ScVal,
-    SorobanAuthorizationEntry, SorobanTransactionData, TransactionEnvelope, WriteXdr,
+    ContractId, Hash, Limits, ScAddress, ScVal, SorobanAuthorizationEntry, SorobanTransactionData,
+    WriteXdr,
 };
 use tokio::sync::{Barrier, Mutex};
 use turq_server::{
@@ -32,7 +32,7 @@ use turq_server::{
     db::{AuthenticatedToken, NewScopedTokenParams},
     stellar_rpc::StellarRpcClient,
     test_fixtures::{contract_invocation, invocation_from_args, sc_addr, AuthEntryBuilder},
-    tx_builder::{i128_to_scval, sc_address_to_strkey},
+    tx_builder::i128_to_scval,
     AppState,
 };
 use turq_types::{
@@ -99,45 +99,20 @@ async fn mock_rpc_handler(
             Ok(json!({ "id": "ledger", "protocolVersion": 30, "sequence": 1000 })),
         )
         .into_response(),
-        "getLedgerEntries" => {
-            let key_b64 = req.params["keys"][0].as_str().unwrap_or_default();
-            let key = LedgerKey::from_xdr_base64(key_b64, Limits::none()).expect("ledger key");
-            let LedgerKey::Account(acct_key) = key else {
-                return common::json_rpc_response(
-                    req.id,
-                    Ok(json!({ "entries": [], "latestLedger": 1000 })),
-                )
-                .into_response();
-            };
-            let xdr =
-                common::encode_account_entry_xdr(acct_key.account_id, 100_000_000_000, 10).unwrap();
-            common::json_rpc_response(
-                req.id,
-                Ok(json!({
-                    "entries": [{
-                        "key": key_b64,
-                        "xdr": xdr,
-                        "lastModifiedLedgerSeq": 999
-                    }],
-                    "latestLedger": 1000
-                })),
-            )
-            .into_response()
-        }
+        "getLedgerEntries" => common::json_rpc_response(
+            req.id,
+            Ok(common::get_ledger_account_entries_response(
+                &req.params,
+                1000,
+                |_| Some((100_000_000_000, 10)),
+            )),
+        )
+        .into_response(),
         "simulateTransaction" => {
-            let tx_b64 = req.params["transaction"].as_str().unwrap();
-            let env = TransactionEnvelope::from_xdr_base64(tx_b64, Limits::none()).expect("tx env");
-            let TransactionEnvelope::Tx(v1) = env else {
-                panic!("expected v1 tx");
-            };
-            let OperationBody::InvokeHostFunction(ref ihf) = v1.tx.operations[0].body else {
-                panic!("expected InvokeHostFunction");
-            };
-            let HostFunction::InvokeContract(ref invoke) = ihf.host_function else {
-                panic!("expected InvokeContract");
-            };
-            let contract = sc_address_to_strkey(&invoke.contract_address).unwrap();
-            let fn_name = std::str::from_utf8(invoke.function_name.0.as_slice()).unwrap();
+            let call = common::decode_invoke_contract_from_params(&req.params);
+            let contract = call.contract_address;
+            let fn_name = call.function_name.as_str();
+            let invoke = call.invoke;
 
             let (sim_in_flight, max_sim_in_flight, barrier) = {
                 let mut guard = state.lock().await;
