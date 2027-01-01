@@ -231,5 +231,7 @@ describe("WalletShell route gating and lazy modal rendering", () => {
     expect(html).not.toContain("Agent Setup");
     expect(html).toContain("whitespace-nowrap");
     expect(html).toContain("hidden sm:inline-flex");
+    expect(html).toContain('popover="auto"');
+    expect(html).toContain('aria-label="Show full Wallet address"');
   });
 });

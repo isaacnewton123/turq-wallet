@@ -57,6 +57,7 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
                 <AddressPill
                   address={identity.c_address}
                   labelPrefix="Wallet address"
+                  panelPlacement="popover"
                   className="hidden sm:inline-flex"
                 />
               )}

@@ -8,8 +8,10 @@ import {
   RefreshCw,
   Sun,
   Wallet,
+  X,
 } from "lucide-react";
 import {
+  AccessibleDialog,
   BrandLogoPicture,
   CompactTextButton,
   CompactTextLink,
@@ -25,7 +27,6 @@ import {
   getToggleGroupProps,
   hideNativePopover,
   restoreFocus,
-  showNativePopover,
   useFocusTransition,
 } from "@turq/wallet-ui/primitives";
 import { isAbortError } from "@turq/wallet-core/fetch-with-timeout";
@@ -96,10 +97,15 @@ export default function App() {
   const connectMenuBaseId = useId();
   const connectTriggerId = `${connectMenuBaseId}-trigger`;
   const connectPopoverId = `${connectMenuBaseId}-popover`;
+  const connectDialogTitleId = `${connectMenuBaseId}-dialog-title`;
+  const connectDialogDescId = `${connectMenuBaseId}-dialog-desc`;
   const connectTriggerRef = useRef<HTMLButtonElement>(null);
   const connectPopoverRef = useRef<HTMLDivElement>(null);
+  const connectDialogPrimaryOptionRef = useRef<HTMLButtonElement>(null);
   const connectInvokerRef = useRef<HTMLElement | null>(null);
   const restoreFocusAfterConnectRef = useRef<HTMLElement | null>(null);
+  const restoreFocusAfterConnectErrorRef = useRef<HTMLElement | null>(null);
+  const [connectDialogOpen, setConnectDialogOpen] = useState(false);
   const accountMenuBaseId = useId();
   const accountTriggerId = `${accountMenuBaseId}-trigger`;
   const accountPopoverId = `${accountMenuBaseId}-popover`;
@@ -178,16 +184,6 @@ export default function App() {
     );
   }, []);
 
-  const openConnectMenu = useCallback((invoker?: HTMLElement | null) => {
-    const resolvedInvoker =
-      invoker ??
-      (typeof document !== "undefined" && document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null);
-    connectInvokerRef.current = resolvedInvoker;
-    showNativePopover(connectPopoverRef.current, { focusOnOpen: true });
-  }, []);
-
   const closeConnectMenu = useCallback((options?: { restoreFocus?: boolean }) => {
     const restoreTarget = options?.restoreFocus
       ? (connectInvokerRef.current ?? connectTriggerRef.current)
@@ -196,9 +192,34 @@ export default function App() {
     hideNativePopover(connectPopoverRef.current, restoreTarget);
   }, []);
 
+  const openConnectDialog = useCallback(() => {
+    if (connectBusyMode !== null) return;
+    closeConnectMenu({ restoreFocus: false });
+    setConnectDialogOpen(true);
+  }, [closeConnectMenu, connectBusyMode]);
+
+  const closeConnectDialog = useCallback(() => {
+    if (connectBusyMode !== null) return;
+    setConnectDialogOpen(false);
+  }, [connectBusyMode]);
+
   const balanceDisplayMode = getBalanceDisplayMode(state);
   const refreshing = balanceStatus === "loading";
   const connectBusy = connectBusyMode !== null;
+
+  useEffect(() => {
+    if (connectBusy) return;
+    const target = restoreFocusAfterConnectErrorRef.current;
+    if (!target) return;
+    restoreFocusAfterConnectErrorRef.current = null;
+    if (typeof document !== "undefined") {
+      restoreFocus(target, document);
+    }
+  }, [connectBusy]);
+  const walletOptions: readonly WalletConnectionMode[] = extensionReady
+    ? ["extension", "web"]
+    : ["web", "extension"];
+  const hasCardTransactionStatus = Boolean(txStep || txCompletionMessage || actionError);
 
   const actionErrorId = useId();
   const amountErrorId = useId();
@@ -320,17 +341,30 @@ export default function App() {
   }, [account?.cAddress, balanceController, health, refreshBalances]);
 
   const handleConnect = async (mode: WalletConnectionMode) => {
+    const wasDialogOpen = connectDialogOpen;
     dispatch({ type: "CONNECT_START", mode });
     try {
       const connected = await connectWallet(mode);
-      restoreFocusAfterConnectRef.current = connectInvokerRef.current ?? connectTriggerRef.current;
-      closeConnectMenu({ restoreFocus: true });
+      if (wasDialogOpen) {
+        restoreFocusAfterConnectRef.current = amountInputRef.current;
+        setConnectDialogOpen(false);
+      } else {
+        restoreFocusAfterConnectRef.current =
+          connectInvokerRef.current ?? connectTriggerRef.current;
+        closeConnectMenu({ restoreFocus: true });
+      }
       dispatch({ type: "CONNECT_SUCCESS", account: connected, mode });
       if (!health) {
         await loadHealth();
       }
     } catch (err) {
-      closeConnectMenu({ restoreFocus: true });
+      if (wasDialogOpen) {
+        setConnectDialogOpen(false);
+      } else {
+        restoreFocusAfterConnectErrorRef.current =
+          connectInvokerRef.current ?? connectTriggerRef.current;
+        closeConnectMenu({ restoreFocus: false });
+      }
       dispatch({ type: "CONNECT_ERROR", error: formatConnectError(err) });
     }
   };
@@ -369,11 +403,7 @@ export default function App() {
   const handleVaultSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!account || !walletMode) {
-      const invoker =
-        typeof document !== "undefined" && document.activeElement instanceof HTMLElement
-          ? document.activeElement
-          : amountInputRef.current;
-      openConnectMenu(invoker);
+      openConnectDialog();
       return;
     }
     dispatch({ type: "AMOUNT_ERROR_SET", error: null });
@@ -470,11 +500,11 @@ export default function App() {
     <div className="flex min-h-dvh flex-col bg-surface text-ink">
       <SkipLink label="Skip to main content" />
       <header className="@container/pulse-header sticky top-0 z-30 border-b border-hairline bg-surface">
-        <div className="mx-auto flex min-h-16 max-w-[820px] items-center justify-between gap-2 px-4 py-2 @sm/pulse-header:gap-3 sm:px-6">
+        <div className="mx-auto flex min-h-16 max-w-[820px] flex-wrap items-center justify-between gap-x-2 gap-y-2 px-3 py-2 @sm/pulse-header:gap-3 sm:px-6">
           <div className="flex shrink-0 items-center gap-2 @sm/pulse-header:gap-2.5">
             <BrandLogoPicture
               src={theme === "dark" ? "/brand/dark-mode-logo.png" : "/brand/light-mode-logo.png"}
-              alt="TurqPulse"
+              alt=""
               width={28}
               height={28}
               fetchPriority="high"
@@ -484,7 +514,7 @@ export default function App() {
             <span className="whitespace-nowrap text-sm font-semibold text-ink">TurqPulse</span>
           </div>
 
-          <div className="flex min-w-0 items-center gap-1.5 @sm/pulse-header:gap-2">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 @sm/pulse-header:gap-2">
             <button
               type="button"
               onClick={toggleTheme}
@@ -499,7 +529,7 @@ export default function App() {
             </button>
 
             {account ? (
-              <div className="flex min-w-0 items-center gap-1.5">
+              <div className="flex min-w-0 flex-wrap items-center justify-end gap-1 @sm/pulse-header:gap-1.5">
                 <CopyButton
                   text={account.cAddress}
                   resetMs={1600}
@@ -605,17 +635,30 @@ export default function App() {
                   ref={connectTriggerRef}
                   id={connectTriggerId}
                   type="button"
+                  disabled={connectBusy}
                   popoverTarget={connectPopoverId}
                   aria-controls={connectPopoverId}
                   aria-expanded={connectMenuOpen}
                   data-testid="pulse-connect-btn"
                   className={fluidButtonClassName(
                     "md",
-                    "turq-pulse-connect-trigger gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity hover:opacity-90",
+                    "turq-pulse-connect-trigger gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-45",
                   )}
                 >
-                  <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Connect Wallet</span>
+                  {connectBusy ? (
+                    <>
+                      <RefreshCw
+                        className="h-3.5 w-3.5 shrink-0 motion-safe:animate-spin"
+                        aria-hidden="true"
+                      />
+                      <span>Connecting…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Connect Wallet</span>
+                    </>
+                  )}
                 </button>
 
                 <div
@@ -627,34 +670,41 @@ export default function App() {
                   data-testid="pulse-connect-dropdown"
                   className="turq-disclosure-popover turq-pulse-connect-popover surface-sheet w-72 max-w-[calc(100dvw-2rem)] space-y-2 p-3 text-ink"
                 >
-                  <button
-                    type="button"
-                    data-testid="pulse-connect-extension-btn"
-                    disabled={connectBusy || !extensionReady}
-                    onClick={() => void handleConnect("extension")}
-                    className="flex w-full items-center justify-between rounded-2xl bg-well px-3.5 py-2.5 text-left text-xs font-semibold text-ink transition-colors hover:bg-container-high disabled:opacity-45"
-                  >
-                    <span>Browser Extension</span>
-                    <span className="text-caption font-medium text-muted">
-                      {connectBusyMode === "extension"
-                        ? "Connecting..."
-                        : extensionReady
-                          ? "Detected"
-                          : "Not installed"}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="pulse-connect-web-btn"
-                    disabled={connectBusy}
-                    onClick={() => void handleConnect("web")}
-                    className="flex w-full items-center justify-between rounded-2xl bg-well px-3.5 py-2.5 text-left text-xs font-semibold text-ink transition-colors hover:bg-container-high disabled:opacity-45"
-                  >
-                    <span>Turq Web Wallet</span>
-                    <span className="text-caption font-medium text-muted">
-                      {connectBusyMode === "web" ? "Connecting..." : "Open in browser"}
-                    </span>
-                  </button>
+                  {walletOptions.map((mode) =>
+                    mode === "extension" ? (
+                      <button
+                        key="extension"
+                        type="button"
+                        data-testid="pulse-connect-extension-btn"
+                        disabled={connectBusy || !extensionReady}
+                        onClick={() => void handleConnect("extension")}
+                        className="flex w-full items-center justify-between rounded-2xl bg-well px-3.5 py-2.5 text-left text-xs font-semibold text-ink transition-colors hover:bg-container-high disabled:opacity-45"
+                      >
+                        <span>Browser Extension</span>
+                        <span className="text-caption font-medium text-muted">
+                          {connectBusyMode === "extension"
+                            ? "Connecting..."
+                            : extensionReady
+                              ? "Detected"
+                              : "Not installed"}
+                        </span>
+                      </button>
+                    ) : (
+                      <button
+                        key="web"
+                        type="button"
+                        data-testid="pulse-connect-web-btn"
+                        disabled={connectBusy}
+                        onClick={() => void handleConnect("web")}
+                        className="flex w-full items-center justify-between rounded-2xl bg-well px-3.5 py-2.5 text-left text-xs font-semibold text-ink transition-colors hover:bg-container-high disabled:opacity-45"
+                      >
+                        <span>Turq Web Wallet</span>
+                        <span className="text-caption font-medium text-muted">
+                          {connectBusyMode === "web" ? "Connecting..." : "Open in browser"}
+                        </span>
+                      </button>
+                    ),
+                  )}
                   {!extensionReady && (
                     <a
                       href={EXTENSION_DOWNLOAD_URL}
@@ -705,7 +755,7 @@ export default function App() {
                   <span className="block break-words">{healthError.message}</span>
                   {healthError.technicalDetails ? (
                     <details className="text-caption">
-                      <summary className="cursor-pointer font-medium underline">
+                      <summary className="inline-flex cursor-pointer items-center font-medium underline touch-target-24">
                         Technical details
                       </summary>
                       <p className="mt-1 break-words font-mono">{healthError.technicalDetails}</p>
@@ -718,71 +768,6 @@ export default function App() {
                 className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
               >
                 Try again
-              </CompactTextButton>
-            </>
-          ) : null}
-        </StatusMessage>
-
-        <StatusMessage
-          data-testid="pulse-tx-step-status"
-          restoreFocusTo={amountInputRef}
-          className={
-            txStep
-              ? "flex items-center gap-2.5 rounded-2xl border border-primary/35 bg-secondary-container px-4 py-3 text-xs font-semibold text-on-secondary-container"
-              : txCompletionMessage
-                ? "flex items-start justify-between gap-3 rounded-2xl border border-success/35 bg-well px-4 py-3 text-xs font-semibold text-success"
-                : undefined
-          }
-        >
-          {txStep ? (
-            <>
-              <RefreshCw className="h-4 w-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
-              <span>{txStep}</span>
-            </>
-          ) : txCompletionMessage ? (
-            <>
-              <div className="flex min-w-0 items-start gap-2">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="break-words">{txCompletionMessage}</span>
-              </div>
-              <CompactTextButton
-                onClick={() => dispatch({ type: "TX_COMPLETION_DISMISS" })}
-                className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
-              >
-                Dismiss
-              </CompactTextButton>
-            </>
-          ) : null}
-        </StatusMessage>
-
-        <StatusMessage
-          id={actionErrorId}
-          politeness="assertive"
-          data-testid="pulse-action-error"
-          restoreFocusTo={amountInputRef}
-          className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
-        >
-          {actionError ? (
-            <>
-              <div className="flex min-w-0 items-start gap-2">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <div className="min-w-0 space-y-1">
-                  <span className="block break-words">{actionError.message}</span>
-                  {actionError.technicalDetails ? (
-                    <details className="text-caption">
-                      <summary className="cursor-pointer font-medium underline">
-                        Technical details
-                      </summary>
-                      <p className="mt-1 break-words font-mono">{actionError.technicalDetails}</p>
-                    </details>
-                  ) : null}
-                </div>
-              </div>
-              <CompactTextButton
-                onClick={() => dispatch({ type: "ACTION_ERROR_SET", error: null })}
-                className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
-              >
-                Dismiss
               </CompactTextButton>
             </>
           ) : null}
@@ -826,7 +811,7 @@ export default function App() {
                     <span className="block break-words">{balanceError.message}</span>
                     {balanceError.technicalDetails ? (
                       <details className="text-caption">
-                        <summary className="cursor-pointer font-medium underline">
+                        <summary className="inline-flex cursor-pointer items-center font-medium underline touch-target-24">
                           Technical details
                         </summary>
                         <p className="mt-1 break-words font-mono">
@@ -927,7 +912,7 @@ export default function App() {
           </div>
         </section>
 
-        <section className="surface-sheet space-y-5 p-5 sm:p-6">
+        <section data-testid="pulse-vault-card" className="surface-sheet space-y-5 p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <SegmentedControl
               variant="toggle"
@@ -1042,15 +1027,15 @@ export default function App() {
                   {vaultAsset === "xlm" ? (
                     <>
                       <span>No XLM in your wallet yet.</span>
-                      <a
+                      <CompactTextLink
                         href={getWebWalletUrl()}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+                        className="gap-1 font-semibold text-primary hover:underline"
                       >
                         Get free Testnet XLM in Turq Wallet
                         <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                      </a>
+                      </CompactTextLink>
                     </>
                   ) : (
                     <>
@@ -1097,31 +1082,130 @@ export default function App() {
 
             {account ? (
               <button
+                key="pulse-submit-btn"
                 type="submit"
                 data-testid="pulse-submit-btn"
                 disabled={Boolean(txStep)}
                 className={fluidButtonClassName(
                   "xl",
-                  "w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-45",
+                  "w-full gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-45",
                 )}
               >
-                {vaultAction === "deposit"
-                  ? `Deposit ${activeAsset.symbol}`
-                  : `Withdraw ${activeAsset.symbol}`}
+                {txStep ? (
+                  <>
+                    <RefreshCw
+                      className="h-4 w-4 shrink-0 motion-safe:animate-spin"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{txStep}</span>
+                  </>
+                ) : vaultAction === "deposit" ? (
+                  `Deposit ${activeAsset.symbol}`
+                ) : (
+                  `Withdraw ${activeAsset.symbol}`
+                )}
               </button>
             ) : (
               <button
+                key="pulse-bottom-connect-btn"
                 type="button"
-                onClick={(e) => openConnectMenu(e.currentTarget)}
+                data-testid="pulse-bottom-connect-btn"
+                disabled={connectBusy}
+                onClick={openConnectDialog}
                 className={fluidButtonClassName(
                   "xl",
-                  "w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity hover:opacity-90",
+                  "w-full gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-45",
                 )}
               >
-                Connect Turq Wallet
+                {connectBusy ? (
+                  <>
+                    <RefreshCw
+                      className="h-4 w-4 shrink-0 motion-safe:animate-spin"
+                      aria-hidden="true"
+                    />
+                    <span>Connecting…</span>
+                  </>
+                ) : (
+                  "Connect Turq Wallet"
+                )}
               </button>
             )}
           </form>
+
+          <div
+            data-testid="pulse-tx-status-region"
+            className={hasCardTransactionStatus ? "space-y-3" : "!mt-0"}
+          >
+            <StatusMessage
+              data-testid="pulse-tx-step-status"
+              restoreFocusTo={amountInputRef}
+              className={
+                txStep
+                  ? "flex items-center gap-2.5 rounded-2xl border border-primary/35 bg-secondary-container px-4 py-3 text-xs font-semibold text-on-secondary-container"
+                  : txCompletionMessage
+                    ? "flex items-start justify-between gap-3 rounded-2xl border border-success/35 bg-well px-4 py-3 text-xs font-semibold text-success"
+                    : undefined
+              }
+            >
+              {txStep ? (
+                <>
+                  <RefreshCw
+                    className="h-4 w-4 shrink-0 motion-safe:animate-spin"
+                    aria-hidden="true"
+                  />
+                  <span>{txStep}</span>
+                </>
+              ) : txCompletionMessage ? (
+                <>
+                  <div className="flex min-w-0 items-start gap-2">
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span className="break-words">{txCompletionMessage}</span>
+                  </div>
+                  <CompactTextButton
+                    onClick={() => dispatch({ type: "TX_COMPLETION_DISMISS" })}
+                    className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
+                  >
+                    Dismiss
+                  </CompactTextButton>
+                </>
+              ) : null}
+            </StatusMessage>
+
+            <StatusMessage
+              id={actionErrorId}
+              politeness="assertive"
+              data-testid="pulse-action-error"
+              restoreFocusTo={amountInputRef}
+              className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
+            >
+              {actionError ? (
+                <>
+                  <div className="flex min-w-0 items-start gap-2">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                    <div className="min-w-0 space-y-1">
+                      <span className="block break-words">{actionError.message}</span>
+                      {actionError.technicalDetails ? (
+                        <details className="text-caption">
+                          <summary className="inline-flex cursor-pointer items-center font-medium underline touch-target-24">
+                            Technical details
+                          </summary>
+                          <p className="mt-1 break-words font-mono">
+                            {actionError.technicalDetails}
+                          </p>
+                        </details>
+                      ) : null}
+                    </div>
+                  </div>
+                  <CompactTextButton
+                    onClick={() => dispatch({ type: "ACTION_ERROR_SET", error: null })}
+                    className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
+                  >
+                    Dismiss
+                  </CompactTextButton>
+                </>
+              ) : null}
+            </StatusMessage>
+          </div>
         </section>
 
         {receipts.length > 0 && (
@@ -1137,16 +1221,16 @@ export default function App() {
                     <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
                     <span className="truncate font-medium text-ink">{item.label}</span>
                   </div>
-                  <a
+                  <CompactTextLink
                     href={item.explorerUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline"
+                    className="shrink-0 gap-1 font-medium text-primary hover:underline"
                   >
                     View on StellarExpert
                     <span className="sr-only"> for {item.label}</span>{" "}
                     <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                  </a>
+                  </CompactTextLink>
                 </li>
               ))}
             </ul>
@@ -1196,23 +1280,23 @@ export default function App() {
             data-testid="pulse-technical-details"
             className="rounded-2xl border border-hairline bg-well px-3.5 py-2 text-caption"
           >
-            <summary className="cursor-pointer font-medium text-muted transition-colors hover:text-ink">
+            <summary className="inline-flex cursor-pointer items-center font-medium text-muted transition-colors hover:text-ink touch-target-24">
               Technical details
             </summary>
             <dl className="m-0 mt-2.5 grid grid-cols-1 gap-2 border-t border-hairline pt-2.5 sm:grid-cols-2">
               <div className="flex items-center justify-between gap-2">
                 <dt className="text-muted">Vault contract</dt>
                 <dd className="m-0">
-                  <a
+                  <CompactTextLink
                     href={stellarExpertContractUrl(pulseContractId)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 font-mono text-ink hover:text-primary hover:underline"
+                    className="gap-1 font-mono text-ink hover:text-primary hover:underline"
                   >
                     <span translate="no">{truncateAddress(pulseContractId, 5, 4)}</span>
                     <span className="sr-only">{" View TurqPulse contract on StellarExpert"}</span>
                     <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                  </a>
+                  </CompactTextLink>
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-2">
@@ -1237,6 +1321,97 @@ export default function App() {
           </details>
         </div>
       </footer>
+
+      {isDisconnected && connectDialogOpen ? (
+        <AccessibleDialog
+          modal={true}
+          dismissible={!connectBusy}
+          onClose={closeConnectDialog}
+          labelledBy={connectDialogTitleId}
+          describedBy={connectDialogDescId}
+          initialFocusRef={connectDialogPrimaryOptionRef}
+          testId="pulse-connect-dialog"
+          className="surface-sheet max-h-[92dvh] w-[calc(100dvw-1.5rem)] max-w-sm min-w-0 overflow-y-auto"
+        >
+          <div className="space-y-4 p-5 @sm/dialog:p-6">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h2
+                  id={connectDialogTitleId}
+                  className="text-base font-semibold text-ink @sm/dialog:text-lg"
+                >
+                  Connect Turq Wallet
+                </h2>
+                <p id={connectDialogDescId} className="text-xs text-muted">
+                  Choose how to connect your Stellar Testnet wallet.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={connectBusy}
+                onClick={closeConnectDialog}
+                aria-label="Close wallet chooser"
+                data-testid="pulse-connect-dialog-close"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-well hover:text-ink disabled:opacity-45"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {walletOptions.map((mode, idx) =>
+                mode === "extension" ? (
+                  <button
+                    key="extension"
+                    ref={idx === 0 ? connectDialogPrimaryOptionRef : undefined}
+                    type="button"
+                    data-testid="pulse-connect-dialog-extension-btn"
+                    disabled={connectBusy || !extensionReady}
+                    onClick={() => void handleConnect("extension")}
+                    className="flex w-full items-center justify-between rounded-2xl bg-well px-4 py-3 text-left text-xs font-semibold text-ink transition-colors hover:bg-container-high disabled:opacity-45"
+                  >
+                    <span>Browser Extension</span>
+                    <span className="text-caption font-medium text-muted">
+                      {connectBusyMode === "extension"
+                        ? "Connecting…"
+                        : extensionReady
+                          ? "Detected"
+                          : "Not installed"}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    key="web"
+                    ref={idx === 0 ? connectDialogPrimaryOptionRef : undefined}
+                    type="button"
+                    data-testid="pulse-connect-dialog-web-btn"
+                    disabled={connectBusy}
+                    onClick={() => void handleConnect("web")}
+                    className="flex w-full items-center justify-between rounded-2xl bg-well px-4 py-3 text-left text-xs font-semibold text-ink transition-colors hover:bg-container-high disabled:opacity-45"
+                  >
+                    <span>Turq Web Wallet</span>
+                    <span className="text-caption font-medium text-muted">
+                      {connectBusyMode === "web" ? "Connecting…" : "Open in browser"}
+                    </span>
+                  </button>
+                ),
+              )}
+            </div>
+
+            {!extensionReady ? (
+              <CompactTextLink
+                href={EXTENSION_DOWNLOAD_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full justify-between rounded-xl px-2 py-1 text-caption font-medium text-primary hover:underline"
+              >
+                <span>Install Turq Wallet extension</span>
+                <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+              </CompactTextLink>
+            ) : null}
+          </div>
+        </AccessibleDialog>
+      ) : null}
     </div>
   );
 }

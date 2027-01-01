@@ -83,15 +83,15 @@ describe("TurqPulse and wallet-ui theming and loading hints", () => {
     );
   });
 
-  it("sets explicit dimensions and high fetchPriority on the TurqPulse header logo", () => {
+  it("sets explicit dimensions, empty decorative alt, and high fetchPriority on the TurqPulse header logo", () => {
     expect(pulseAppTsx).toMatch(
-      /<BrandLogoPicture[^>]*alt="TurqPulse"[^>]*width=\{28\}[^>]*height=\{28\}[^>]*fetchPriority="high"[^>]*pictureClassName="shrink-0"[^>]*className="h-7 w-7 shrink-0 object-contain"/s,
+      /<BrandLogoPicture[^>]*alt=""[^>]*width=\{28\}[^>]*height=\{28\}[^>]*fetchPriority="high"[^>]*pictureClassName="shrink-0"[^>]*className="h-7 w-7 shrink-0 object-contain"/s,
     );
 
     const html = renderToStaticMarkup(
       createElement(BrandLogoPicture, {
         src: "/brand/dark-mode-logo.png",
-        alt: "TurqPulse",
+        alt: "",
         width: 28,
         height: 28,
         fetchPriority: "high",
@@ -102,7 +102,7 @@ describe("TurqPulse and wallet-ui theming and loading hints", () => {
 
     expect(html).toMatch(/^<picture class="shrink-0">.*<\/picture>$/);
     expect(html).toMatch(
-      /<img[^>]*alt="TurqPulse"[^>]*width="28"[^>]*height="28"[^>]*fetchpriority="high"/i,
+      /<img[^>]*alt=""[^>]*width="28"[^>]*height="28"[^>]*fetchpriority="high"/i,
     );
   });
 
