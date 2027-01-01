@@ -23,6 +23,7 @@
     "./crypto/vault-db": "./src/crypto/vault-db.ts",
     "./crypto/worker": "./src/crypto/crypto.worker.ts",
     "./crypto/worker-client": "./src/crypto/worker-client.ts",
+    "./crypto/trusted-worker": "./src/crypto/trusted-worker.ts",
     "./wasm": {
       "types": "./wasm/turq_crypto.d.ts",
       "default": "./wasm/turq_crypto.js"

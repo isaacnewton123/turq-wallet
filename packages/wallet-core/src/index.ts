@@ -14,3 +14,4 @@ export * from "./wallet-refresh";
 export * from "./crypto/worker-protocol";
 export * from "./crypto/vault-db";
 export * from "./crypto/worker-client";
+export * from "./crypto/trusted-worker";

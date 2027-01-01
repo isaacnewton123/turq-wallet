@@ -38,7 +38,7 @@ function parseCspDirectives(csp) {
   return directives;
 }
 
-function assertHardenedExtensionCsp(csp, target) {
+function assertHardenedExtensionCsp(csp, target, { requireTrustedTypes }) {
   assert.equal(typeof csp, "string", `${target} CSP must be a string`);
   const directives = parseCspDirectives(csp);
   assert.ok(
@@ -61,6 +61,39 @@ function assertHardenedExtensionCsp(csp, target) {
     ["'none'"],
     `${target} CSP must enforce frame-ancestors 'none' (got: ${csp})`,
   );
+  assert.deepEqual(
+    directives.get("form-action"),
+    ["'self'"],
+    `${target} CSP must enforce form-action 'self' (got: ${csp})`,
+  );
+  assert.deepEqual(
+    directives.get("worker-src"),
+    ["'self'"],
+    `${target} CSP must enforce worker-src 'self' (got: ${csp})`,
+  );
+  if (requireTrustedTypes) {
+    assert.deepEqual(
+      directives.get("require-trusted-types-for"),
+      ["'script'"],
+      `${target} CSP must enforce require-trusted-types-for 'script' (got: ${csp})`,
+    );
+    assert.deepEqual(
+      directives.get("trusted-types"),
+      ["turq-worker"],
+      `${target} CSP must enforce trusted-types turq-worker (got: ${csp})`,
+    );
+  } else {
+    assert.equal(
+      directives.has("require-trusted-types-for"),
+      false,
+      `${target} MV2 CSP must omit require-trusted-types-for for Firefox 128–147 compatibility (got: ${csp})`,
+    );
+    assert.equal(
+      directives.has("trusted-types"),
+      false,
+      `${target} MV2 CSP must omit trusted-types for Firefox 128–147 compatibility (got: ${csp})`,
+    );
+  }
 }
 
 function verifyAllManifests() {
@@ -72,7 +105,9 @@ function verifyAllManifests() {
     const m = readJson(manifestPath);
     assert.equal(m.manifest_version, 3, `${target} should be MV3`);
     assert.equal(m.version, EXPECTED_VERSION, `${target} should be version ${EXPECTED_VERSION}`);
-    assertHardenedExtensionCsp(m.content_security_policy?.extension_pages, target);
+    assertHardenedExtensionCsp(m.content_security_policy?.extension_pages, target, {
+      requireTrustedTypes: true,
+    });
     assert.ok(
       Array.isArray(m.permissions) && m.permissions.includes("sidePanel"),
       `${target} must request sidePanel permission`,
@@ -88,7 +123,9 @@ function verifyAllManifests() {
   const opera = readJson(operaPath);
   assert.equal(opera.manifest_version, 3, "opera-mv3 should be MV3");
   assert.equal(opera.version, EXPECTED_VERSION, `opera-mv3 should be version ${EXPECTED_VERSION}`);
-  assertHardenedExtensionCsp(opera.content_security_policy?.extension_pages, "opera-mv3");
+  assertHardenedExtensionCsp(opera.content_security_policy?.extension_pages, "opera-mv3", {
+    requireTrustedTypes: true,
+  });
   assert.ok(
     Array.isArray(opera.permissions) && !opera.permissions.includes("sidePanel"),
     "opera-mv3 must not request sidePanel permission",
@@ -105,11 +142,18 @@ function verifyAllManifests() {
   const ff = readJson(ffPath);
   assert.equal(ff.manifest_version, 2, "firefox-mv2 should be MV2");
   assert.equal(ff.version, EXPECTED_VERSION, `firefox-mv2 should be version ${EXPECTED_VERSION}`);
-  assertHardenedExtensionCsp(ff.content_security_policy, "firefox-mv2");
+  assertHardenedExtensionCsp(ff.content_security_policy, "firefox-mv2", {
+    requireTrustedTypes: false,
+  });
   assert.equal(
     ff.browser_specific_settings?.gecko?.id,
     "extension@turqwallet.xyz",
     "firefox-mv2 gecko.id mismatch",
+  );
+  assert.equal(
+    ff.browser_specific_settings?.gecko?.strict_min_version,
+    "128.0",
+    "firefox-mv2 gecko.strict_min_version mismatch",
   );
   assert.deepEqual(
     ff.browser_specific_settings?.gecko?.data_collection_permissions?.required,
@@ -211,6 +255,27 @@ async function main() {
         `--disable-extensions-except=${CHROME_EXT_DIR}`,
         `--load-extension=${CHROME_EXT_DIR}`,
       ],
+    });
+
+    const extensionCspViolations = [];
+    await context.exposeBinding("__recordTurqExtensionCspViolation", (_source, violation) => {
+      extensionCspViolations.push(violation);
+    });
+    await context.addInitScript(() => {
+      if (window.location.protocol !== "chrome-extension:") return;
+      document.addEventListener("securitypolicyviolation", (event) => {
+        const record = window.__recordTurqExtensionCspViolation;
+        if (typeof record === "function") {
+          void record({
+            page: window.location.pathname,
+            effectiveDirective: event.effectiveDirective,
+            violatedDirective: event.violatedDirective,
+            blockedURI: event.blockedURI,
+            sourceFile: event.sourceFile,
+            sample: event.sample,
+          });
+        }
+      });
     });
 
     const sw =
@@ -555,6 +620,13 @@ async function main() {
     );
     assert.equal(connectedAfter, false, "Expected disconnected state after disconnect()");
     console.log("  ✓ window.turq.disconnect() cleared site connection");
+
+    assert.deepEqual(
+      extensionCspViolations,
+      [],
+      `Expected zero extension CSP/Trusted Types violations, got: ${JSON.stringify(extensionCspViolations)}`,
+    );
+    console.log("  ✓ Zero extension CSP / Trusted Types violations recorded across all surfaces");
 
     console.log("\nALL EXTENSION E2E CHECKS PASSED.");
   } finally {
