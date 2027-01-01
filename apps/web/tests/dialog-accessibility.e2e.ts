@@ -10,7 +10,7 @@ import {
 } from "./support/fixtures";
 
 describe("accessible dialog focus lifecycle", { tags: ["a11y", "dialogs"] }, () => {
-  test("ReceiveModal opens as native modal dialog, supports keyboard navigation, drag-safe backdrop dismiss, copy toast, and focus restoration", async ({
+  test("ReceiveModal opens as native modal dialog, supports keyboard navigation, drag-safe backdrop dismiss, in-modal copy status, and focus restoration", async ({
     app,
     browser,
     screen,
@@ -77,7 +77,7 @@ describe("accessible dialog focus lifecycle", { tags: ["a11y", "dialogs"] }, () 
     );
     expect(backToCopy).toBe("Copy address");
 
-    // Clicking Copy address keeps inline confirmation inside modal and opens ToastViewport in top layer
+    // Clicking Copy address keeps inline confirmation inside modal without opening inert global ToastViewport
     await browser.evaluate(() => {
       Object.defineProperty(navigator, "clipboard", {
         configurable: true,
@@ -87,19 +87,19 @@ describe("accessible dialog focus lifecycle", { tags: ["a11y", "dialogs"] }, () 
     });
     await screen.getByRole("button", "Copy address").tap();
     await expect(screen.getByRole("button", "Address copied")).toBeVisible();
-    await expect(screen.getByTestId("toast-success")).toBeVisible();
-    const toastOverlayState = await browser.evaluate(() => {
+    const copyFeedbackState = await browser.evaluate(() => {
       const viewport = document.querySelector<HTMLElement>('[data-testid="toast-viewport"]');
+      const toastSuccess = document.querySelector<HTMLElement>('[data-testid="toast-success"]');
       const modalStatus = document.querySelector<HTMLElement>('dialog:modal [role="status"]');
       return {
-        popoverAttr: viewport?.getAttribute("popover") ?? null,
+        hasToastSuccess: Boolean(toastSuccess),
         isPopoverOpen: Boolean(viewport?.matches(":popover-open")),
         modalStatusText: modalStatus?.textContent?.trim() ?? "",
       };
     });
-    expect(toastOverlayState).toEqual({
-      popoverAttr: "manual",
-      isPopoverOpen: true,
+    expect(copyFeedbackState).toEqual({
+      hasToastSuccess: false,
+      isPopoverOpen: false,
       modalStatusText: "Wallet address copied.",
     });
 

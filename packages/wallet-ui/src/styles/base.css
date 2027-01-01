@@ -514,6 +514,7 @@ html[data-turq-surface="popup"] {
     scrollbar-gutter: stable;
     scroll-padding-top: var(--turq-scroll-pad-top);
     scroll-padding-bottom: var(--turq-scroll-pad-bottom);
+    overscroll-behavior: contain;
   }
 
   @media (prefers-contrast: more) {

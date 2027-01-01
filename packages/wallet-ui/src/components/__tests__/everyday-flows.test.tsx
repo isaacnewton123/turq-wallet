@@ -115,8 +115,19 @@ describe("Refactored upgrade, settings, and assistant flows", () => {
     });
 
     const inputUnset = findElement(dom.container, (el) => el.id === "max-pertx-input");
+    const labelUnset = findElement(
+      dom.container,
+      (el) => el.tagName === "LABEL" && el.getAttribute("for") === "max-pertx-input",
+    );
+    expect(labelUnset).not.toBeNull();
+    expect(labelUnset?.className).not.toContain("sr-only");
+    expect(labelUnset?.textContent.trim()).toBe("Spending limit in XLM");
     expect(inputUnset?.value).toBe("");
-    expect(inputUnset?.getAttribute("placeholder")).toBeTruthy();
+    const placeholderUnset = inputUnset?.getAttribute("placeholder") ?? "";
+    expect(placeholderUnset).toBe("250");
+    expect(adapter.services.stroops.parseUserAmountToStroops(placeholderUnset)).toBe(
+      2_500_000_000n,
+    );
     expect(
       findElement(
         dom.container,

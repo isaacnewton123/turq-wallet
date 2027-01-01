@@ -9,9 +9,11 @@ import {
   extractBacktickTokens,
   extractReusableWorkflowCall,
   getConditionalCiJobs,
+  getWatchedApiDocsParityMarkdownPaths,
   parseCiWorkflow,
   parseLefthookCommand,
   UX_DOCS_PARITY_PATHS,
+  UX_DOCS_PARITY_REFERENCE_DOC_PATHS,
   validateLefthookWorkflowLint,
   verifyContributorDocsParity,
   verifyRustArtifactsCacheKey,
@@ -500,6 +502,33 @@ describe("verifyContributorDocsParity", () => {
     ["apps/web", { dir: "apps/web", name: "turq-wallet-web" }],
   ]);
 
+  const sampleApiDocsParityPaths = [
+    ".env.example",
+    "docs/architecture.md",
+    "docs/security-and-testing.md",
+    "README.md",
+    "crates/turq-server/src/*.rs",
+  ];
+
+  const completeContributorDoc = [
+    "Packages: `packages/eslint-config` and `packages/wallet-core`.",
+    "Conditional CI jobs: `rust-lint-and-test`, `security-docs-parity`.",
+    "Watched API docs: `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`.",
+  ].join("\n");
+
+  const completeUxRefDoc =
+    "UX Docs Parity (`ux-docs-parity`): `pnpm --filter @turq/wallet-ui exec vitest run src/lib/__tests__/ux-docs-parity.test.ts`.";
+
+  function makeCompleteFiles(overrides = {}) {
+    return {
+      "AGENTS.md": completeContributorDoc,
+      "CONTRIBUTING.md": completeContributorDoc,
+      "docs/security-and-testing.md": completeUxRefDoc,
+      ".github/PULL_REQUEST_TEMPLATE.md": completeUxRefDoc,
+      ...overrides,
+    };
+  }
+
   it("extracts inline backtick tokens while ignoring fenced code blocks", () => {
     const tokens = extractBacktickTokens(`
 Use \`packages/eslint-config\` and \`security-docs-parity\`.
@@ -511,23 +540,34 @@ echo "\`ignored-token\`"
     assert.deepEqual([...tokens].sort(), ["packages/eslint-config", "security-docs-parity"]);
   });
 
-  it("passes when AGENTS.md and CONTRIBUTING.md document all packages/* and conditional CI jobs", () => {
+  it("extracts watched Markdown docs from API_DOCS_PARITY_PATHS while ignoring non-Markdown paths", () => {
+    const watched = getWatchedApiDocsParityMarkdownPaths(sampleApiDocsParityPaths);
+    assert.deepEqual(watched, [
+      "README.md",
+      "docs/architecture.md",
+      "docs/security-and-testing.md",
+    ]);
+
+    const liveWatched = getWatchedApiDocsParityMarkdownPaths();
+    assert.ok(liveWatched.includes("docs/architecture.md"));
+    assert.ok(liveWatched.includes("docs/security-and-testing.md"));
+    assert.ok(liveWatched.includes("README.md"));
+    assert.ok(!liveWatched.includes(".env.example"));
+  });
+
+  it("passes when contributor docs cover all packages/*, conditional CI jobs, watched API docs, and ux-docs-parity references", () => {
     const workflow = parseCiWorkflow(makeConditionalJobsCiYaml());
     assert.deepEqual(getConditionalCiJobs(workflow), [
       "rust-lint-and-test",
       "security-docs-parity",
     ]);
 
-    const completeDoc = [
-      "Packages: `packages/eslint-config` and `packages/wallet-core`.",
-      "Conditional CI jobs: `rust-lint-and-test`, `security-docs-parity`.",
-    ].join("\n");
-
-    withTempRepo({ "AGENTS.md": completeDoc, "CONTRIBUTING.md": completeDoc }, (tmpDir) => {
+    withTempRepo(makeCompleteFiles(), (tmpDir) => {
       const errors = verifyContributorDocsParity({
         workflow,
         workspaces: sampleWorkspaces,
         repoRoot: tmpDir,
+        apiDocsParityPaths: sampleApiDocsParityPaths,
       });
       assert.deepEqual(errors, []);
     });
@@ -535,16 +575,18 @@ echo "\`ignored-token\`"
 
   it("reports a clear parity failure when a packages/* workspace is omitted from AGENTS.md or CONTRIBUTING.md", () => {
     const workflow = parseCiWorkflow(makeConditionalJobsCiYaml());
-    const completeDoc =
-      "Packages: `packages/eslint-config`, `packages/wallet-core`. Jobs: `rust-lint-and-test`, `security-docs-parity`.";
-    const missingPkgDoc =
-      "Packages: `packages/wallet-core`. Jobs: `rust-lint-and-test`, `security-docs-parity`.";
+    const missingPkgDoc = [
+      "Packages: `packages/wallet-core`.",
+      "Jobs: `rust-lint-and-test`, `security-docs-parity`.",
+      "Watched API docs: `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`.",
+    ].join("\n");
 
-    withTempRepo({ "AGENTS.md": missingPkgDoc, "CONTRIBUTING.md": completeDoc }, (tmpDir) => {
+    withTempRepo(makeCompleteFiles({ "AGENTS.md": missingPkgDoc }), (tmpDir) => {
       const errors = verifyContributorDocsParity({
         workflow,
         workspaces: sampleWorkspaces,
         repoRoot: tmpDir,
+        apiDocsParityPaths: sampleApiDocsParityPaths,
       });
       assert.equal(errors.length, 1);
       assert.match(errors[0], /AGENTS\.md/);
@@ -554,16 +596,18 @@ echo "\`ignored-token\`"
 
   it("reports a clear parity failure when a conditional CI job is omitted from AGENTS.md or CONTRIBUTING.md", () => {
     const workflow = parseCiWorkflow(makeConditionalJobsCiYaml());
-    const completeDoc =
-      "Packages: `packages/eslint-config`, `packages/wallet-core`. Jobs: `rust-lint-and-test`, `security-docs-parity`.";
-    const missingJobDoc =
-      "Packages: `packages/eslint-config`, `packages/wallet-core`. Jobs: `rust-lint-and-test`.";
+    const missingJobDoc = [
+      "Packages: `packages/eslint-config`, `packages/wallet-core`.",
+      "Jobs: `rust-lint-and-test`.",
+      "Watched API docs: `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`.",
+    ].join("\n");
 
-    withTempRepo({ "AGENTS.md": completeDoc, "CONTRIBUTING.md": missingJobDoc }, (tmpDir) => {
+    withTempRepo(makeCompleteFiles({ "CONTRIBUTING.md": missingJobDoc }), (tmpDir) => {
       const errors = verifyContributorDocsParity({
         workflow,
         workspaces: sampleWorkspaces,
         repoRoot: tmpDir,
+        apiDocsParityPaths: sampleApiDocsParityPaths,
       });
       assert.equal(errors.length, 1);
       assert.match(errors[0], /CONTRIBUTING\.md/);
@@ -571,16 +615,91 @@ echo "\`ignored-token\`"
     });
   });
 
-  it("reports a failure when a required contributor guide file is missing", () => {
+  it("reports a clear parity failure when a watched API_DOCS_PARITY_PATHS Markdown doc is omitted from AGENTS.md or CONTRIBUTING.md", () => {
     const workflow = parseCiWorkflow(makeConditionalJobsCiYaml());
-    const completeDoc =
-      "Packages: `packages/eslint-config`, `packages/wallet-core`. Jobs: `rust-lint-and-test`, `security-docs-parity`.";
 
-    withTempRepo({ "AGENTS.md": completeDoc }, (tmpDir) => {
+    for (const omittedDoc of [
+      "docs/architecture.md",
+      "docs/security-and-testing.md",
+      "README.md",
+    ]) {
+      const docWithoutPath = completeContributorDoc.replace(`\`${omittedDoc}\``, "");
+
+      withTempRepo(makeCompleteFiles({ "AGENTS.md": docWithoutPath }), (tmpDir) => {
+        const errors = verifyContributorDocsParity({
+          workflow,
+          workspaces: sampleWorkspaces,
+          repoRoot: tmpDir,
+          apiDocsParityPaths: sampleApiDocsParityPaths,
+        });
+        assert.equal(errors.length, 1);
+        assert.match(errors[0], /AGENTS\.md/);
+        assert.ok(errors[0].includes(omittedDoc));
+      });
+
+      withTempRepo(makeCompleteFiles({ "CONTRIBUTING.md": docWithoutPath }), (tmpDir) => {
+        const errors = verifyContributorDocsParity({
+          workflow,
+          workspaces: sampleWorkspaces,
+          repoRoot: tmpDir,
+          apiDocsParityPaths: sampleApiDocsParityPaths,
+        });
+        assert.equal(errors.length, 1);
+        assert.match(errors[0], /CONTRIBUTING\.md/);
+        assert.ok(errors[0].includes(omittedDoc));
+      });
+    }
+  });
+
+  it("reports a clear parity failure when ux-docs-parity is omitted from docs/security-and-testing.md or .github/PULL_REQUEST_TEMPLATE.md", () => {
+    const workflow = parseCiWorkflow(makeConditionalJobsCiYaml());
+    const docWithoutUxParity =
+      "Verification: `pnpm verify:api-docs` and `pnpm verify:security-docs`.";
+
+    for (const refDoc of UX_DOCS_PARITY_REFERENCE_DOC_PATHS) {
+      withTempRepo(makeCompleteFiles({ [refDoc]: docWithoutUxParity }), (tmpDir) => {
+        const errors = verifyContributorDocsParity({
+          workflow,
+          workspaces: sampleWorkspaces,
+          repoRoot: tmpDir,
+          apiDocsParityPaths: sampleApiDocsParityPaths,
+        });
+        assert.equal(errors.length, 1);
+        assert.ok(errors[0].includes(refDoc));
+        assert.match(errors[0], /ux-docs-parity/);
+      });
+    }
+  });
+
+  it("reports a failure when a required ux-docs-parity reference doc is missing", () => {
+    const workflow = parseCiWorkflow(makeConditionalJobsCiYaml());
+    const files = makeCompleteFiles();
+    delete files[".github/PULL_REQUEST_TEMPLATE.md"];
+
+    withTempRepo(files, (tmpDir) => {
       const errors = verifyContributorDocsParity({
         workflow,
         workspaces: sampleWorkspaces,
         repoRoot: tmpDir,
+        apiDocsParityPaths: sampleApiDocsParityPaths,
+      });
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /\.github\/PULL_REQUEST_TEMPLATE\.md/);
+      assert.match(errors[0], /does not exist/);
+    });
+  });
+
+  it("reports a failure when a required contributor guide file is missing", () => {
+    const workflow = parseCiWorkflow(makeConditionalJobsCiYaml());
+    const files = makeCompleteFiles();
+    delete files["CONTRIBUTING.md"];
+
+    withTempRepo(files, (tmpDir) => {
+      const errors = verifyContributorDocsParity({
+        workflow,
+        workspaces: sampleWorkspaces,
+        repoRoot: tmpDir,
+        apiDocsParityPaths: sampleApiDocsParityPaths,
       });
       assert.equal(errors.length, 1);
       assert.match(errors[0], /CONTRIBUTING\.md/);
@@ -588,7 +707,7 @@ echo "\`ignored-token\`"
     });
   });
 
-  it("passes against the live repository AGENTS.md, CONTRIBUTING.md, and ci.yml", () => {
+  it("passes against the live repository AGENTS.md, CONTRIBUTING.md, docs/security-and-testing.md, .github/PULL_REQUEST_TEMPLATE.md, and ci.yml", () => {
     const ciContent = fs.readFileSync(
       path.join(REPO_ROOT, ".github", "workflows", "ci.yml"),
       "utf8",
