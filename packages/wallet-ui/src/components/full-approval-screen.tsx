@@ -5,7 +5,7 @@ import {
   isUndeployedAccountError,
 } from "@turq/wallet-core/api-client";
 import type { InspectedSorobanTransaction } from "@turq/wallet-core/stellar-xdr";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePlatformServices } from "../context/platform-adapter";
 import {
@@ -22,7 +22,12 @@ import { useStickyFooterScrollPadding } from "../lib/use-scroll-padding";
 import type { AnnounceNoticeOptions, PublicWalletIdentity, RiskFlag, ToastKind } from "../types";
 import { ApprovalReviewShell, useApprovalSimulation } from "./approval-review-shell";
 import { BrandLogo } from "./brand-logo";
-import { ReviewInlineGateCard, ReviewTwoButtonFooter, ReviewWarningBox } from "./review-card";
+import {
+  ReviewErrorBox,
+  ReviewInlineGateCard,
+  ReviewTwoButtonFooter,
+  ReviewWarningBox,
+} from "./review-card";
 import {
   extractBundledActionsFromTransaction,
   summarizeContractAction,
@@ -542,6 +547,7 @@ export function FullPauseApprovalView() {
       key={String(accountInfo?.is_frozen ?? false)}
       identity={identity}
       isFrozen={accountInfo?.is_frozen ?? false}
+      isDeployed={accountInfo?.deployed ?? false}
       relayerGAddress={relayerGAddress}
       closeFreezeModal={closeFreezeModal}
       refreshWalletState={refreshWalletState}
@@ -550,9 +556,20 @@ export function FullPauseApprovalView() {
   );
 }
 
+interface PauseSubmitErrorState {
+  summary: string;
+  technicalDetail: string | null;
+}
+
+interface OnChainFreezeResult {
+  txHash?: string;
+  fellBackToServerOnly: boolean;
+}
+
 function FullPauseApprovalInner({
   identity,
   isFrozen,
+  isDeployed,
   relayerGAddress,
   closeFreezeModal,
   refreshWalletState,
@@ -560,6 +577,7 @@ function FullPauseApprovalInner({
 }: {
   identity: PublicWalletIdentity;
   isFrozen: boolean;
+  isDeployed: boolean;
   relayerGAddress: string | null;
   closeFreezeModal: () => void;
   refreshWalletState: () => Promise<void>;
@@ -567,67 +585,111 @@ function FullPauseApprovalInner({
 }) {
   const { services } = usePlatformServices();
   const targetFreezeState = !isFrozen;
-  const [syncOnChain, setSyncOnChain] = useState(true);
+  const [syncOnChain, setSyncOnChain] = useState(isDeployed);
   const [busy, setBusy] = useState(false);
+  const [pendingTxHash, setPendingTxHash] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<PauseSubmitErrorState | null>(null);
+  const submitLockRef = useRef(false);
+  const effectiveSyncOnChain = isDeployed && syncOnChain;
 
-  const submitOnChainFreeze = async (frozen: boolean): Promise<string> => {
-    const stellarXdr = await services.loadStellarXdr();
-    const rpcUrl = services.runtime.getStellarRpcUrl();
-    const { relayerG } = getApprovalDefaults(relayerGAddress, rpcUrl);
-    const recording = await stellarXdr.runRecordingSimulation({
-      rpcUrl,
-      sourceGAddress: relayerG,
-      contractId: identity.c_address,
-      method: "set_frozen",
-      args: [stellarXdr.encodeTypedScVal("bool", frozen)],
-      networkPassphrase: services.stroops.STELLAR_TESTNET_PASSPHRASE,
-    });
-    const enforced = await stellarXdr.signAndEnforceEnvelope({
-      rpcUrl,
-      assembledXdrB64: recording.assembledXdrB64,
-      walletCAddress: identity.c_address,
-      networkPassphrase: services.stroops.STELLAR_TESTNET_PASSPHRASE,
-      expirationLedger: recording.expirationLedger,
-      signPayloadHex: (payloadHex) => services.cryptoWorker.signSorobanAuth(payloadHex),
-    });
-    const receipt = await services.api.sponsorTx(enforced.enforcingTxXdr);
-    return receipt.tx_hash;
+  const submitOnChainFreeze = async (frozen: boolean): Promise<OnChainFreezeResult> => {
+    try {
+      const stellarXdr = await services.loadStellarXdr();
+      const rpcUrl = services.runtime.getStellarRpcUrl();
+      const { relayerG } = getApprovalDefaults(relayerGAddress, rpcUrl);
+      const recording = await stellarXdr.runRecordingSimulation({
+        rpcUrl,
+        sourceGAddress: relayerG,
+        contractId: identity.c_address,
+        method: "set_frozen",
+        args: [stellarXdr.encodeTypedScVal("bool", frozen)],
+        networkPassphrase: services.stroops.STELLAR_TESTNET_PASSPHRASE,
+      });
+      const enforced = await stellarXdr.signAndEnforceEnvelope({
+        rpcUrl,
+        assembledXdrB64: recording.assembledXdrB64,
+        walletCAddress: identity.c_address,
+        networkPassphrase: services.stroops.STELLAR_TESTNET_PASSPHRASE,
+        expirationLedger: recording.expirationLedger,
+        signPayloadHex: (payloadHex) => services.cryptoWorker.signSorobanAuth(payloadHex),
+      });
+      const receipt = await services.api.sponsorTx(enforced.enforcingTxXdr);
+      return { txHash: receipt.tx_hash, fellBackToServerOnly: false };
+    } catch (err) {
+      if (isUndeployedAccountError(err)) {
+        setSyncOnChain(false);
+        try {
+          await refreshWalletState();
+        } catch {
+          // Proceed with server-only fallback even if state refresh fails.
+        }
+        return { fellBackToServerOnly: true };
+      }
+      throw err;
+    }
   };
 
   const handleConfirm = async () => {
-    if (busy) return;
+    if (submitLockRef.current || busy) return;
+    submitLockRef.current = true;
     setBusy(true);
+    setSubmitError(null);
 
     try {
-      let txHash: string | undefined;
+      let txHash = pendingTxHash ?? undefined;
+      let fellBackToServerOnly = false;
+
+      if (effectiveSyncOnChain && !txHash) {
+        const onChainResult = await submitOnChainFreeze(targetFreezeState);
+        fellBackToServerOnly = onChainResult.fellBackToServerOnly;
+        if (onChainResult.txHash) {
+          txHash = onChainResult.txHash;
+          setPendingTxHash(txHash);
+        }
+      }
+
+      const res = await services.api.freezeWallet(
+        identity.c_address,
+        targetFreezeState,
+        txHash,
+        (m, p, b) => services.cryptoWorker.signAdminProof(m, p, b),
+      );
+      setPendingTxHash(null);
+      setSubmitError(null);
+      await refreshWalletState();
 
       if (targetFreezeState) {
-        if (syncOnChain) {
-          txHash = await submitOnChainFreeze(true);
-        }
-        const res = await services.api.freezeWallet(identity.c_address, true, txHash, (m, p, b) =>
-          services.cryptoWorker.signAdminProof(m, p, b),
-        );
-        await refreshWalletState();
         announceNotice(
           "info",
-          `Wallet paused. Cancelled ${res.cancelled_approvals} pending AI request(s).`,
+          fellBackToServerOnly
+            ? `Wallet paused on the server (account not deployed on-chain yet). Cancelled ${res.cancelled_approvals} pending AI request(s).`
+            : `Wallet paused. Cancelled ${res.cancelled_approvals} pending AI request(s).`,
         );
       } else {
-        await services.api.freezeWallet(identity.c_address, false, undefined, (m, p, b) =>
-          services.cryptoWorker.signAdminProof(m, p, b),
+        announceNotice(
+          "success",
+          fellBackToServerOnly
+            ? "Wallet activity resumed on the server (account not deployed on-chain yet)."
+            : "Wallet activity resumed.",
         );
-        if (syncOnChain) {
-          txHash = await submitOnChainFreeze(false);
-        }
-        await refreshWalletState();
-        announceNotice("success", "Wallet activity resumed.");
       }
 
       closeFreezeModal();
     } catch (err) {
-      announceNotice("error", services.formatActionableError(err));
+      const detail = services.formatActionableErrorDetail
+        ? services.formatActionableErrorDetail(err)
+        : formatActionableErrorDetail(err);
+      setSubmitError({
+        summary: detail.summary || services.formatActionableError(err),
+        technicalDetail: detail.technicalDetail ?? null,
+      });
+      try {
+        await refreshWalletState();
+      } catch {
+        // Keep the inline error visible even if refreshing wallet state fails.
+      }
     } finally {
+      submitLockRef.current = false;
       setBusy(false);
     }
   };
@@ -639,7 +701,7 @@ function FullPauseApprovalInner({
       subtitle="Control outgoing transfers and AI assistant access."
       accountAddress={identity.c_address}
       onBack={closeFreezeModal}
-      backLabel="Cancel wallet pause"
+      backLabel={targetFreezeState ? "Cancel wallet pause" : "Cancel wallet unpause"}
       backDisabled={busy}
       testId="full-pause-screen"
       autoFocusOnMount
@@ -658,6 +720,34 @@ function FullPauseApprovalInner({
         />
       }
     >
+      <ReviewErrorBox
+        title={targetFreezeState ? "Could not pause wallet" : "Could not unpause wallet"}
+        technicalDetail={submitError?.technicalDetail}
+        testId="pause-error-box"
+      >
+        {submitError ? (
+          <div className="space-y-2">
+            <div>{submitError.summary}</div>
+            {pendingTxHash ? (
+              <p className="text-caption opacity-90">
+                The Stellar network transaction already succeeded. Retrying will finish updating the
+                server without sending a second transaction.
+              </p>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => void handleConfirm()}
+              disabled={busy}
+              data-testid="pause-retry-btn"
+              className="inline-flex items-center gap-1.5 rounded-full border border-danger/40 bg-card px-3 py-1 text-caption font-semibold text-ink transition-colors hover:bg-well disabled:opacity-45"
+            >
+              <RotateCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{pendingTxHash ? "Retry server update" : "Try again"}</span>
+            </button>
+          </div>
+        ) : null}
+      </ReviewErrorBox>
+
       <ReviewWarningBox
         title={
           targetFreezeState
@@ -670,19 +760,34 @@ function FullPauseApprovalInner({
           : "Resuming lets you send tokens and approve AI assistant requests normally again."}
       </ReviewWarningBox>
 
-      <label
-        htmlFor="sync-onchain-freeze"
-        className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-hairline bg-well p-3.5 text-xs text-ink @sm/wallet:p-4"
-      >
-        <input
-          id="sync-onchain-freeze"
-          type="checkbox"
-          checked={syncOnChain}
-          onChange={(e) => setSyncOnChain(e.target.checked)}
-          className="mt-0.5 h-4 w-4"
-        />
-        <span>Also enforce this pause directly on the Stellar network (recommended).</span>
-      </label>
+      {isDeployed ? (
+        <label
+          htmlFor="sync-onchain-freeze"
+          className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-hairline bg-well p-3.5 text-xs text-ink @sm/wallet:p-4"
+        >
+          <input
+            id="sync-onchain-freeze"
+            type="checkbox"
+            checked={syncOnChain}
+            disabled={busy || Boolean(pendingTxHash)}
+            onChange={(e) => setSyncOnChain(e.target.checked)}
+            className="mt-0.5 h-4 w-4"
+          />
+          <span>
+            {targetFreezeState
+              ? "Also enforce this pause directly on the Stellar network (recommended)."
+              : "Also unpause directly on the Stellar network (recommended)."}
+          </span>
+        </label>
+      ) : (
+        <p
+          data-testid="pause-undeployed-note"
+          className="rounded-2xl border border-hairline bg-well p-3.5 text-xs text-muted @sm/wallet:p-4"
+        >
+          This wallet is not deployed on-chain yet. Server-level pause protection applies
+          immediately until your first on-chain deployment.
+        </p>
+      )}
     </FullReviewScaffold>
   );
 }
