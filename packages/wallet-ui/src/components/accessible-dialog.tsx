@@ -3,8 +3,6 @@
 import { useRef, type ReactNode, type RefObject } from "react";
 import { useDialogFocus } from "../lib/use-dialog-focus";
 
-export { useDialogFocus } from "../lib/use-dialog-focus";
-
 export interface AccessibleDialogProps {
   children: ReactNode;
   onClose: () => void;

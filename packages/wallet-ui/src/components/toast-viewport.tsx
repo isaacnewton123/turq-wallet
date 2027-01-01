@@ -3,28 +3,15 @@
 import { AlertCircle, CheckCircle2, ExternalLink, Info, X } from "lucide-react";
 import { type FocusEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
-  REPEAT_ANNOUNCE_DELAY_MS,
   createLiveAnnouncer,
   useOptionalLiveAnnouncer,
   type AriaNotifyFn,
-  type AriaNotifyOptions,
-  type AriaNotifyPriority,
-  type LiveRegionNode,
-  type ToastLiveRegionTargets,
+  type LiveRegionTargets,
 } from "../context/live-announcer";
 import { useOptionalPlatformNavigation } from "../context/platform-adapter";
 import { findFirstFocusableElement } from "../lib/dialog-focus";
 import type { ToastMessage } from "../types";
 import { CompactIconButton } from "./compact-target";
-
-export {
-  REPEAT_ANNOUNCE_DELAY_MS,
-  type AriaNotifyFn,
-  type AriaNotifyOptions,
-  type AriaNotifyPriority,
-  type LiveRegionNode,
-  type ToastLiveRegionTargets,
-};
 
 export function formatToastAnnouncement(toast: Pick<ToastMessage, "text" | "action">): string {
   if (!toast.action) {
@@ -52,7 +39,7 @@ export function createToastLiveAnnouncer(
   });
 
   return {
-    sync(toasts: ToastMessage[], targets: ToastLiveRegionTargets) {
+    sync(toasts: ToastMessage[], targets: LiveRegionTargets) {
       for (const toast of toasts) {
         if (seenIds.has(toast.id)) continue;
         seenIds.add(toast.id);

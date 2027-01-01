@@ -10,6 +10,7 @@ import type {
 import {
   DappApprovalReview,
   PlatformAdapterProvider,
+  ReviewErrorBox,
   ScrollableRegion as IndexScrollableRegion,
   SorobanAuthReviewRows,
   SorobanTransactionReviewRows,
@@ -305,6 +306,29 @@ describe("ScrollableRegion adoption in review components", () => {
     );
     expect(html).toMatch(
       /<pre role="region" tabindex="0" aria-label="Unsigned transaction XDR"[^>]*><code translate="no">UNSIGNED_XDR_SAMPLE<\/code><\/pre>/,
+    );
+  });
+
+  it('renders ReviewErrorBox diagnostic output in ScrollableRegion with role="region", tabindex="0", accessible name, and <code translate="no">', () => {
+    const html = renderToStaticMarkup(
+      <ReviewErrorBox
+        title="Transaction check failed"
+        technicalDetail="Soroban simulation failed: HostError: Error(Contract, #7)"
+        testId="sim-error-box"
+      >
+        This transaction could not be checked right now.
+      </ReviewErrorBox>,
+    );
+
+    const labelMatch = html.match(/<span id="([^"]+)"[^>]*>Diagnostic output<\/span>/);
+    expect(labelMatch).not.toBeNull();
+    const diagnosticLabelId = labelMatch?.[1];
+
+    expect(html).toContain('data-testid="sim-error-box-tech-detail-text"');
+    expect(html).toMatch(
+      new RegExp(
+        `<pre[^>]*data-testid="sim-error-box-tech-detail-text"[^>]*role="region" tabindex="0" aria-labelledby="${diagnosticLabelId}"[^>]*class="[^"]*turq-scrollable-region[^"]*"[^>]*><code translate="no">Soroban simulation failed: HostError: Error\\(Contract, #7\\)<\\/code><\\/pre>`,
+      ),
     );
   });
 });

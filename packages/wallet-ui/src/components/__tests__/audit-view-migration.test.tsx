@@ -2,7 +2,7 @@ import React, { act, memo } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PlatformAdapterProvider, type PlatformStellarXdr } from "../../context/platform-adapter";
-import { createDeferred, findElement, findElements } from "../../testing/dom-shim";
+import { createDeferred, findElement, findElements, setInputValue } from "../../testing/dom-shim";
 import { createFakeDomMount, type FakeDomMountEnv } from "../../testing/mount-harness";
 import {
   MOCK_RELAYER_ADDRESS,
@@ -75,6 +75,7 @@ describe("AuditView migration state machine & live destination balance card", ()
 
   it("shows active loading state for ?g= audits and disables zero-balance tokens in Step 1", async () => {
     const auditDeferred = createDeferred<ClassicAuditReport>();
+    const xdrDeferred = createDeferred<PlatformStellarXdr>();
     const adapter = createMockPlatformAdapter({
       navigation: {
         pathname: "/audit",
@@ -82,7 +83,7 @@ describe("AuditView migration state machine & live destination balance card", ()
       },
       services: {
         api: { auditClassicAccount: vi.fn(() => auditDeferred.promise) },
-        loadStellarXdr: vi.fn(async () => makeMockXdr()),
+        loadStellarXdr: vi.fn(() => xdrDeferred.promise),
       },
     });
 
@@ -102,14 +103,15 @@ describe("AuditView migration state machine & live destination balance card", ()
     );
     expect(submitBtn?.textContent).toContain("Checking…");
     expect(submitBtn?.getAttribute("disabled")).not.toBeNull();
-    expect(
-      findElement(
-        env.container,
-        (el) => el.getAttribute("data-testid") === "audit-loading-indicator",
-      ),
-    ).not.toBeNull();
+    const auditLoadingIndicator = findElement(
+      env.container,
+      (el) => el.getAttribute("data-testid") === "audit-loading-indicator",
+    );
+    expect(auditLoadingIndicator).not.toBeNull();
+    expect(auditLoadingIndicator?.getAttribute("role")).toBe("status");
+    expect(auditLoadingIndicator?.getAttribute("aria-live")).toBe("polite");
 
-    // Resolve audit report -> loading indicator clears, zero-balance FROZEN radio is disabled
+    // Resolve audit report -> loading indicator clears, XDR loading status is polite, zero-balance FROZEN radio is disabled
     await act(async () => {
       auditDeferred.resolve(makeAuditReport());
       await Promise.resolve();
@@ -118,6 +120,27 @@ describe("AuditView migration state machine & live destination balance card", ()
 
     expect(submitBtn?.textContent).toContain("Check account");
     expect(submitBtn?.getAttribute("disabled")).toBeNull();
+    expect(
+      findElement(
+        env.container,
+        (el) => el.getAttribute("data-testid") === "audit-loading-indicator",
+      ),
+    ).toBeNull();
+
+    const xdrLoadingStatus = findElement(
+      env.container,
+      (el) =>
+        el.getAttribute("role") === "status" &&
+        el.textContent.includes("Preparing your unsigned transfer…"),
+    );
+    expect(xdrLoadingStatus).not.toBeNull();
+    expect(xdrLoadingStatus?.getAttribute("aria-live")).toBe("polite");
+
+    await act(async () => {
+      xdrDeferred.resolve(makeMockXdr());
+      await Promise.resolve();
+      await Promise.resolve();
+    });
 
     const radios = findElements(
       env.container,
@@ -170,12 +193,17 @@ describe("AuditView migration state machine & live destination balance card", ()
       (el) => el.getAttribute("data-testid") === "migration-xdr-error",
     );
     expect(errorBox?.textContent).toContain("WASM bundle unavailable");
+    expect(errorBox?.getAttribute("role")).toBe("alert");
+    expect(errorBox?.getAttribute("aria-live")).toBe("assertive");
 
     const retryBtn = findElement(
       env.container,
       (el) => el.getAttribute("data-testid") === "migration-retry-xdr-button",
     );
     expect(retryBtn).not.toBeNull();
+
+    retryBtn!.focus();
+    expect(env.doc.activeElement).toBe(retryBtn);
 
     await act(async () => {
       retryBtn!.click();
@@ -187,12 +215,129 @@ describe("AuditView migration state machine & live destination balance card", ()
     expect(
       findElement(env.container, (el) => el.getAttribute("data-testid") === "migration-xdr-error"),
     ).toBeNull();
+    const copyTransferBtn = findElement(
+      env.container,
+      (el) => el.getAttribute("data-testid") === "copy-unsigned-transfer-button",
+    );
+    expect(copyTransferBtn).not.toBeNull();
+    expect(env.doc.activeElement).not.toBeNull();
+    expect(env.doc.activeElement).not.toBe(env.doc.body);
+    expect(env.doc.activeElement?.isConnected).toBe(true);
+    const amountInput = findElement(
+      env.container,
+      (el) => el.tagName === "INPUT" && el.getAttribute("id") === "migrate-amount-units",
+    );
+    expect(amountInput).not.toBeNull();
+    expect(env.doc.activeElement === amountInput || env.doc.activeElement === copyTransferBtn).toBe(
+      true,
+    );
+  });
+
+  it("does not steal focus when leaving xdr-error from a connected control and re-announces repeated retry failures", async () => {
+    const retryDeferred = createDeferred<PlatformStellarXdr>();
+    const loadStellarXdr = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("WASM bundle unavailable"))
+      .mockImplementationOnce(() => retryDeferred.promise);
+
+    const adapter = createMockPlatformAdapter({
+      navigation: {
+        pathname: "/audit",
+        searchParams: new URLSearchParams(`g=${MOCK_RELAYER_ADDRESS}`),
+      },
+      services: {
+        api: { auditClassicAccount: vi.fn(async () => makeAuditReport()) },
+        loadStellarXdr,
+        formatActionableError: (err) => (err instanceof Error ? err.message : String(err)),
+      },
+    });
+
+    await act(async () => {
+      env.root.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={createWalletTestSlices()}>
+            <AuditView />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const errorBox = findElement(
+      env.container,
+      (el) => el.getAttribute("data-testid") === "migration-xdr-error",
+    );
+    expect(errorBox).not.toBeNull();
+    expect(errorBox?.getAttribute("role")).toBe("alert");
+    expect(errorBox?.getAttribute("aria-live")).toBe("assertive");
+
+    // Focus Retry button and click -> transitions through loading-xdr and restores focus to amount input
+    const retryBtn = findElement(
+      env.container,
+      (el) => el.getAttribute("data-testid") === "migration-retry-xdr-button",
+    );
+    expect(retryBtn).not.toBeNull();
+    retryBtn!.focus();
+
+    await act(async () => {
+      retryBtn!.click();
+      await Promise.resolve();
+    });
+
+    const amountInput = findElement(
+      env.container,
+      (el) => el.tagName === "INPUT" && el.getAttribute("id") === "migrate-amount-units",
+    );
+    expect(amountInput).not.toBeNull();
+    expect(env.doc.activeElement === amountInput).toBe(true);
+    expect(
+      findElement(env.container, (el) => el.getAttribute("data-testid") === "migration-xdr-error"),
+    ).toBeNull();
     expect(
       findElement(
         env.container,
-        (el) => el.getAttribute("data-testid") === "copy-unsigned-transfer-button",
+        (el) =>
+          el.getAttribute("role") === "status" &&
+          el.getAttribute("aria-live") === "polite" &&
+          el.textContent.includes("Preparing your unsigned transfer…"),
       ),
     ).not.toBeNull();
+
+    // Second failure with the same message re-populates the assertive StatusMessage
+    await act(async () => {
+      retryDeferred.reject(new Error("WASM bundle unavailable"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const repeatedErrorBox = findElement(
+      env.container,
+      (el) => el.getAttribute("data-testid") === "migration-xdr-error",
+    );
+    expect(repeatedErrorBox).not.toBeNull();
+    expect(repeatedErrorBox?.getAttribute("role")).toBe("alert");
+    expect(repeatedErrorBox?.getAttribute("aria-live")).toBe("assertive");
+    expect(repeatedErrorBox?.textContent).toContain("WASM bundle unavailable");
+
+    // Leaving xdr-error while focus is on another connected control (gAddress input) must not steal focus
+    const gAddressInput = findElement(
+      env.container,
+      (el) => el.tagName === "INPUT" && el.getAttribute("id") === "audit-g-input",
+    );
+    expect(gAddressInput).not.toBeNull();
+    gAddressInput!.focus();
+    expect(env.doc.activeElement === gAddressInput).toBe(true);
+
+    await act(async () => {
+      setInputValue(amountInput!, "");
+      await Promise.resolve();
+    });
+
+    expect(
+      findElement(env.container, (el) => el.getAttribute("data-testid") === "migration-xdr-error"),
+    ).toBeNull();
+    expect(env.doc.activeElement === gAddressInput).toBe(true);
   });
 
   it("refreshes both Turq wallet state and classic audit with spin state, toast, and live MigrationDestinationCard without re-rendering AuditView on unrelated WalletDataContext updates", async () => {
