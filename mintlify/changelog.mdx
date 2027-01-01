@@ -8,6 +8,24 @@ icon: "history"
 Release notes for Turq Wallet web app, browser extension, TurqPulse, and `turq-server` on Stellar Testnet Protocol 30.
 
 <Update
+  label="v0.1.6"
+  description="MV3 Trusted Types & Session Sealing, Pre-Auth Rate Limiting, Guided Key Rotation, WCAG 2.2 Accessibility, and Release Governance"
+  tags={["Release", "Security", "UI", "TurqPulse", "Accessibility", "CI"]}
+  rss={{
+    title: "Turq Wallet v0.1.6",
+    description: "Ships v0.1.6 across the browser extension, web wallet, TurqPulse, and turq-server with MV3 Trusted Types and CSP hardening, v3 sealed session envelopes, pre-auth and pre-RPC per-IP rate limiting, plain-language approval summaries and error catalogs, guided key rotation, recovery phrase timer controls, WCAG 2.2 touch-target and Forced Colors support, and automated release governance checks.",
+    date: "2027-01-01"
+  }}
+>
+  Official `v0.1.6` release packaging Chrome, Brave, Edge, Opera, Firefox, and source archives with SLSA build provenance attestations.
+
+  - **Security & Relayer:** Enforced MV3 `require-trusted-types-for 'script'`, `trusted-types turq-worker`, `form-action 'self'`, and `worker-src 'self'` while preserving `'wasm-unsafe-eval'`; upgraded extension session storage to v3 sealed envelopes with a non-extractable IndexedDB `CryptoKey` and epoch-guarded caching; added pre-auth and pre-RPC per-IP rate limiting in `turq-server`; added `parseSigningSeed` bounds validation and zeroization; and kept all Soroban fee ceilings enforced while separating user-facing error summaries from optional `technical_detail` diagnostics.
+  - **Wallet & TurqPulse UX:** Added plain-language approval summaries with progressive technical disclosure, typed error codes and a plain-language error catalog, default guided key rotation with raw hex tucked under `TechDetails`, `RecoveryPhraseModal` extend/pause/20-second warning controls, shared `ResetWalletModal`, `InspectableAddress`, auto-fit `RecoveryPhraseGrid`, migration state machine with a live Turq balance card, per-resource refresh status, and a modal wallet chooser dialog in TurqPulse.
+  - **Accessibility & Styling:** Adapted shared touch targets via a coarse-pointer CSS token (`24px` desktop, `44px` coarse mobile), switched `WalletTour` to a native modal `AccessibleDialog`, added Forced Colors rules for status dots, pills, and buttons, centralized live-region announcements in `LiveAnnouncerProvider`, standardized modal headings to level 1, and added `ActionRetryBanner` and `FocusRecoveryBoundary`.
+  - **CI & Release Governance:** Enforced `RELEASE_GOVERNANCE_TOKEN`, the `release` deployment environment, `Protect release tags (v*)`, and `Protect main branch` rulesets; added weekly scheduled governance drift checks (`.github/workflows/release-governance-check.yml`); decoupled `wallet-ui` into a standalone CI job; extracted `@turq/eslint-config`; and expanded API, security, UX, and CI path-filter parity test suites.
+</Update>
+
+<Update
   label="2027-01-01"
   description="MV3 Trusted Types & API Diagnostics, Wallet & TurqPulse UX, Accessibility & Forced Colors, and CI Parity"
   tags={["Security", "API", "UI", "TurqPulse", "Accessibility", "CI"]}

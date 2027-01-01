@@ -5,7 +5,7 @@ license: MIT OR Apache-2.0
 compatibility: Works with Claude Code, Claude Desktop, Cursor, Windsurf, Codex CLI, OpenCode, or any HTTP/Stdio MCP client on Stellar Testnet.
 metadata:
   author: Turq Wallet
-  version: "0.1.5"
+  version: "0.1.6"
 ---
 
 # Turq Wallet MCP capability guide

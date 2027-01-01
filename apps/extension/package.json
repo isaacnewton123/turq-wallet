@@ -1,6 +1,6 @@
 {
   "name": "turq-wallet",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "description": "Post-quantum Stellar wallet with local ML-DSA-65 signing, classic account safety checks, and scoped AI assistant approvals.",
   "type": "module",
