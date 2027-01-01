@@ -659,6 +659,15 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
     const connectTrigger = env!.container.findAll(
       (el) => el.getAttribute("data-testid") === "pulse-connect-btn",
     )[0]!;
+    const connectErrorNode = env!.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-connect-error",
+    )[0]!;
+    expect(connectErrorNode).toBeTruthy();
+    expect(connectErrorNode.getAttribute("role")).toBe("alert");
+    expect(connectErrorNode.getAttribute("aria-live")).toBe("assertive");
+    expect(connectErrorNode.getAttribute("aria-atomic")).toBe("true");
+    expect(connectErrorNode.className).toBe("sr-only");
+
     const popover = env!.container.findAll(
       (el) => el.getAttribute("data-testid") === "pulse-connect-dropdown",
     )[0]!;
@@ -698,10 +707,26 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
     expect(document.activeElement).toBe(connectTrigger);
     expect(webConnectBtn.textContent).toContain("Open in browser");
     expect(webConnectBtn.disabled).toBe(false);
+    expect(connectErrorNode.className).not.toBe("sr-only");
+    expect(connectErrorNode.textContent).toContain("Request declined in Turq Wallet.");
     const actionErrorNode = env!.container.findAll(
       (el) => el.getAttribute("data-testid") === "pulse-action-error",
     )[0]!;
-    expect(actionErrorNode.textContent).toContain("Request declined in Turq Wallet.");
+    expect(actionErrorNode.className).toBe("sr-only");
+    expect(actionErrorNode.textContent).toBe("");
+
+    // Dismissing pulse-connect-error returns focus to the header Connect Wallet button.
+    const connectDismissBtn = connectErrorNode.findAll((el) => el.tagName === "BUTTON")[0]!;
+    expect(connectDismissBtn).toBeTruthy();
+    connectDismissBtn.focus();
+    expect(document.activeElement).toBe(connectDismissBtn);
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(connectDismissBtn).onClick();
+    });
+    expect(connectErrorNode.className).toBe("sr-only");
+    expect(connectErrorNode.textContent).toBe("");
+    expect(document.activeElement).toBe(connectTrigger);
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   it("shows separated In vault and In wallet rows, zero-balance Testnet funding link, and collapsed footer technical details", async () => {
@@ -1072,6 +1097,24 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
       (el) => el.getAttribute("data-testid") === "pulse-action-error",
     )[0]!;
     expect(cardActionError.textContent).toContain("Request declined in Turq Wallet.");
+    const headerConnectError = env!.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-connect-error",
+    )[0]!;
+    expect(headerConnectError.className).toBe("sr-only");
+    expect(headerConnectError.textContent).toBe("");
+
+    // Dismissing pulse-action-error while disconnected returns focus to pulse-bottom-connect-btn.
+    const cardDismissBtn = cardActionError.findAll((el) => el.tagName === "BUTTON")[0]!;
+    expect(cardDismissBtn).toBeTruthy();
+    cardDismissBtn.focus();
+    expect(env!.doc.activeElement).toBe(cardDismissBtn);
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(cardDismissBtn).onClick();
+    });
+    expect(cardActionError.className).toBe("sr-only");
+    expect(cardActionError.textContent).toBe("");
+    expect(env!.doc.activeElement).toBe(bottomConnectBtn);
+    expect(env!.doc.activeElement).not.toBe(env!.doc.body);
   });
 
   it("lists Browser Extension first when extensionReady is true and renders tx spinner + in-card status region during submission", async () => {
