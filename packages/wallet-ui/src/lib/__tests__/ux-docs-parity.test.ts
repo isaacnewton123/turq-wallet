@@ -10,18 +10,39 @@ const currentDir = import.meta.dirname;
 const repoRoot = resolve(currentDir, "../../../../..");
 
 const UX_DOC_PATH = "docs/ux-and-design-system.md";
+const DAPP_DOC_PATH = "docs/dapp-integration.md";
+const MINTLIFY_DAPP_DOC_PATH = "mintlify/dapp-integration.mdx";
+const MINTLIFY_QUICKSTART_DOC_PATH = "mintlify/quickstart.mdx";
+const MINTLIFY_ARCHITECTURE_DOC_PATH = "mintlify/architecture.mdx";
 const BASE_CSS_PATH = "packages/wallet-ui/src/styles/base.css";
 const PACKAGE_JSON_PATH = "packages/wallet-ui/package.json";
 const PACKAGE_PREFIX = "@turq/wallet-ui";
 const PACKAGE_DIR_PREFIX = "packages/wallet-ui/";
 
-const DELETED_UI_SYMBOLS = ["ShellReceiveButton"] as const;
+const DELETED_UI_SYMBOLS = ["ShellReceiveButton", "SorobanAuthRiskBanners"] as const;
 const REQUIRED_DOC_SYMBOLS = [
   "FullReviewGateScaffold",
   "TechDetailsList",
   "LiveAnnouncerProvider",
   "@turq/wallet-ui/theme-bootstrap",
+  "InspectableAddress",
+  "RecoveryPhraseGrid",
+  "ResetWalletModal",
 ] as const;
+
+const REQUIRED_NAMED_CONTAINERS = [
+  "@container/wallet",
+  "@container/dialog",
+  "@container/tour",
+  "@container/pulse-header",
+] as const;
+
+const REQUIRED_DAPP_DECODE_TITLES = [
+  "Could not read transaction request",
+  "Could not read approval request",
+] as const;
+
+const STALE_DAPP_DECODE_TITLES = ["Invalid Soroban Transaction"] as const;
 
 const NUMBER_WORDS: Record<string, number> = {
   zero: 0,
@@ -210,6 +231,81 @@ function findRequiredSymbolViolations(
   return violations;
 }
 
+function findNamedContainerViolations(
+  markdown: string,
+  requiredContainers: readonly string[],
+): string[] {
+  const violations: string[] = [];
+  for (const container of requiredContainers) {
+    if (!markdown.includes(container)) {
+      violations.push(`Named container query "${container}" is missing from ${UX_DOC_PATH}`);
+    }
+  }
+  return violations;
+}
+
+function findDialogDismissibleContractViolations(markdown: string): string[] {
+  const violations: string[] = [];
+  const dialogLine = markdown
+    .split(/\r?\n/)
+    .find((line) => line.includes("`AccessibleDialog`") && line.includes("`closedby`"));
+
+  if (!dialogLine) {
+    violations.push(`AccessibleDialog closedby contract is missing from ${UX_DOC_PATH}`);
+    return violations;
+  }
+
+  for (const token of ["dismissible", '"any"', '"none"']) {
+    if (!dialogLine.includes(token)) {
+      violations.push(`AccessibleDialog dialog contract in ${UX_DOC_PATH} is missing "${token}"`);
+    }
+  }
+  return violations;
+}
+
+function findDappDecodeErrorCopyViolations(markdown: string, docPath: string): string[] {
+  const violations: string[] = [];
+  for (const staleTitle of STALE_DAPP_DECODE_TITLES) {
+    if (markdown.includes(staleTitle)) {
+      violations.push(`Stale decode error copy "${staleTitle}" must not appear in ${docPath}`);
+    }
+  }
+  for (const requiredTitle of REQUIRED_DAPP_DECODE_TITLES) {
+    if (!markdown.includes(requiredTitle)) {
+      violations.push(`Live decode error copy "${requiredTitle}" is missing from ${docPath}`);
+    }
+  }
+  return violations;
+}
+
+function findAppsRouteLabelViolations(markdown: string, docPath: string): string[] {
+  const violations: string[] = [];
+  if (markdown.includes("**Explore**")) {
+    violations.push(`Stale navigation label "**Explore**" must not appear in ${docPath}`);
+  }
+  if (!markdown.includes("**Apps**")) {
+    violations.push(`Current navigation label "**Apps**" is missing from ${docPath}`);
+  }
+  return violations;
+}
+
+function findPulseThemeBootstrapViolations(markdown: string, docPath: string): string[] {
+  const violations: string[] = [];
+  const pulseConsumerLine = markdown
+    .split(/\r?\n/)
+    .find((line) => line.includes("`apps/pulse` consumes"));
+  if (!pulseConsumerLine) {
+    violations.push(`Could not find apps/pulse consumer list in ${docPath}`);
+    return violations;
+  }
+  if (!pulseConsumerLine.includes("`@turq/wallet-ui/theme-bootstrap`")) {
+    violations.push(
+      `apps/pulse consumer list in ${docPath} is missing "@turq/wallet-ui/theme-bootstrap"`,
+    );
+  }
+  return violations;
+}
+
 function parseWordOrIntCount(token: string): number | null {
   const normalized = token.trim().toLowerCase();
   if (/^\d+$/.test(normalized)) {
@@ -337,6 +433,16 @@ function findExportParityViolations(
 
 describe("UX docs parity guard", () => {
   const uxDoc = readFileSync(resolve(repoRoot, UX_DOC_PATH), "utf8");
+  const dappDoc = readFileSync(resolve(repoRoot, DAPP_DOC_PATH), "utf8");
+  const mintlifyDappDoc = readFileSync(resolve(repoRoot, MINTLIFY_DAPP_DOC_PATH), "utf8");
+  const mintlifyQuickstartDoc = readFileSync(
+    resolve(repoRoot, MINTLIFY_QUICKSTART_DOC_PATH),
+    "utf8",
+  );
+  const mintlifyArchitectureDoc = readFileSync(
+    resolve(repoRoot, MINTLIFY_ARCHITECTURE_DOC_PATH),
+    "utf8",
+  );
   const baseCss = readFileSync(resolve(repoRoot, BASE_CSS_PATH), "utf8");
   const pkgJson = JSON.parse(
     readFileSync(resolve(repoRoot, PACKAGE_JSON_PATH), "utf8"),
@@ -392,6 +498,40 @@ describe("UX docs parity guard", () => {
   it("declares base.css and package.json as canonical sources", () => {
     expect(uxDoc).toContain("**Canonical source:** `packages/wallet-ui/src/styles/base.css`");
     expect(uxDoc).toContain("**Canonical source:** `packages/wallet-ui/package.json`");
+  });
+
+  it("documents all named container queries and the AccessibleDialog dismissible contract", () => {
+    expect(
+      findNamedContainerViolations(uxDoc, REQUIRED_NAMED_CONTAINERS),
+      `Named container query documentation in ${UX_DOC_PATH} is incomplete`,
+    ).toEqual([]);
+    expect(
+      findDialogDismissibleContractViolations(uxDoc),
+      `AccessibleDialog dismissible contract in ${UX_DOC_PATH} diverged from accessible-dialog.tsx`,
+    ).toEqual([]);
+  });
+
+  it("keeps dApp integration, quickstart, and architecture docs aligned on decode copy, Apps label, and theme-bootstrap", () => {
+    expect(
+      findDappDecodeErrorCopyViolations(dappDoc, DAPP_DOC_PATH),
+      `Decode error copy in ${DAPP_DOC_PATH} diverged from dapp-approval-review.tsx`,
+    ).toEqual([]);
+    expect(
+      findDappDecodeErrorCopyViolations(mintlifyDappDoc, MINTLIFY_DAPP_DOC_PATH),
+      `Decode error copy in ${MINTLIFY_DAPP_DOC_PATH} diverged from dapp-approval-review.tsx`,
+    ).toEqual([]);
+    expect(
+      findAppsRouteLabelViolations(dappDoc, DAPP_DOC_PATH),
+      `Navigation label in ${DAPP_DOC_PATH} diverged from wallet-shell.tsx`,
+    ).toEqual([]);
+    expect(
+      findAppsRouteLabelViolations(mintlifyQuickstartDoc, MINTLIFY_QUICKSTART_DOC_PATH),
+      `Navigation label in ${MINTLIFY_QUICKSTART_DOC_PATH} diverged from wallet-shell.tsx`,
+    ).toEqual([]);
+    expect(
+      findPulseThemeBootstrapViolations(mintlifyArchitectureDoc, MINTLIFY_ARCHITECTURE_DOC_PATH),
+      `apps/pulse consumer list in ${MINTLIFY_ARCHITECTURE_DOC_PATH} diverged from apps/pulse/vite.config.ts`,
+    ).toEqual([]);
   });
 
   it("detects mutated hex tokens, missing exports, deleted symbols, and fluid button tier drift with clear messages", () => {
@@ -464,5 +604,71 @@ describe("UX docs parity guard", () => {
     expect(fluidButtonViolations[0]).toContain("lg-to-xl-dialog");
     expect(fluidButtonViolations[1]).toContain("four");
     expect(fluidButtonViolations[1]).toContain("5");
+
+    const missingBarrelSymbolsDoc = uxDoc
+      .replaceAll("InspectableAddress", "RemovedAddress")
+      .replaceAll("RecoveryPhraseGrid", "RemovedGrid")
+      .replaceAll("ResetWalletModal", "RemovedResetModal");
+    const barrelViolations = findRequiredSymbolViolations(
+      missingBarrelSymbolsDoc,
+      REQUIRED_DOC_SYMBOLS,
+    );
+    expect(barrelViolations).toHaveLength(3);
+    expect(barrelViolations[0]).toContain("InspectableAddress");
+    expect(barrelViolations[1]).toContain("RecoveryPhraseGrid");
+    expect(barrelViolations[2]).toContain("ResetWalletModal");
+
+    const reintroducedRiskBannerDoc = `${uxDoc}\nLegacy \`SorobanAuthRiskBanners\` reference.\n`;
+    const riskBannerViolations = findDeletedSymbolViolations(
+      reintroducedRiskBannerDoc,
+      DELETED_UI_SYMBOLS,
+    );
+    expect(riskBannerViolations).toHaveLength(1);
+    expect(riskBannerViolations[0]).toContain("SorobanAuthRiskBanners");
+
+    const missingContainerDoc = uxDoc
+      .replaceAll("@container/tour", "@container/removed-tour")
+      .replaceAll("@container/pulse-header", "@container/removed-pulse");
+    const containerViolations = findNamedContainerViolations(
+      missingContainerDoc,
+      REQUIRED_NAMED_CONTAINERS,
+    );
+    expect(containerViolations).toHaveLength(2);
+    expect(containerViolations[0]).toContain("@container/tour");
+    expect(containerViolations[1]).toContain("@container/pulse-header");
+
+    const staleDialogDoc = uxDoc
+      .replaceAll("dismissible", "closable")
+      .replaceAll('"none"', '"manual"');
+    const dialogViolations = findDialogDismissibleContractViolations(staleDialogDoc);
+    expect(dialogViolations).toHaveLength(2);
+    expect(dialogViolations[0]).toContain("dismissible");
+    expect(dialogViolations[1]).toContain('"none"');
+
+    const staleDappDoc = dappDoc
+      .replace("Could not read transaction request", "Invalid Soroban Transaction")
+      .replace("Could not read approval request", "Invalid Approval");
+    const dappDecodeViolations = findDappDecodeErrorCopyViolations(staleDappDoc, DAPP_DOC_PATH);
+    expect(dappDecodeViolations).toHaveLength(3);
+    expect(dappDecodeViolations[0]).toContain("Invalid Soroban Transaction");
+    expect(dappDecodeViolations[1]).toContain("Could not read transaction request");
+    expect(dappDecodeViolations[2]).toContain("Could not read approval request");
+
+    const staleQuickstartDoc = mintlifyQuickstartDoc.replace("**Apps**", "**Explore**");
+    const appsLabelViolations = findAppsRouteLabelViolations(
+      staleQuickstartDoc,
+      MINTLIFY_QUICKSTART_DOC_PATH,
+    );
+    expect(appsLabelViolations).toHaveLength(2);
+    expect(appsLabelViolations[0]).toContain("**Explore**");
+    expect(appsLabelViolations[1]).toContain("**Apps**");
+
+    const staleArchDoc = mintlifyArchitectureDoc.replace("`@turq/wallet-ui/theme-bootstrap`, ", "");
+    const pulseThemeViolations = findPulseThemeBootstrapViolations(
+      staleArchDoc,
+      MINTLIFY_ARCHITECTURE_DOC_PATH,
+    );
+    expect(pulseThemeViolations).toHaveLength(1);
+    expect(pulseThemeViolations[0]).toContain("@turq/wallet-ui/theme-bootstrap");
   });
 });
