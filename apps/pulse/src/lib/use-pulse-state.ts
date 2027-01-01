@@ -33,6 +33,7 @@ export interface PulseState {
   balanceError: PulseUiError | null;
   txStep: string | null;
   txCompletionMessage: string | null;
+  connectError: PulseUiError | null;
   actionError: PulseUiError | null;
   amountError: string | null;
   receipts: SessionReceipt[];
@@ -46,7 +47,8 @@ export type PulseAction =
   | { type: "CONNECT_MENU_OPEN_SET"; open: boolean }
   | { type: "CONNECT_START"; mode: WalletConnectionMode }
   | { type: "CONNECT_SUCCESS"; account: TurqAccount; mode: WalletConnectionMode }
-  | { type: "CONNECT_ERROR"; error: PulseUiError }
+  | { type: "CONNECT_ERROR"; error: PulseUiError; source: "header" | "dialog" }
+  | { type: "CONNECT_ERROR_SET"; error: PulseUiError | null }
   | { type: "ACCOUNT_HYDRATED"; account: TurqAccount; mode: WalletConnectionMode }
   | { type: "ACCOUNT_CHANGED"; cAddress: string }
   | { type: "DISCONNECT" }
@@ -81,6 +83,7 @@ export function createInitialPulseState(extensionReady = false): PulseState {
     balanceError: null,
     txStep: null,
     txCompletionMessage: null,
+    connectError: null,
     actionError: null,
     amountError: null,
     receipts: [],
@@ -134,6 +137,7 @@ export function pulseReducer(state: PulseState, action: PulseAction): PulseState
       return {
         ...state,
         connectBusyMode: action.mode,
+        connectError: null,
         actionError: null,
       };
     case "CONNECT_SUCCESS":
@@ -143,6 +147,7 @@ export function pulseReducer(state: PulseState, action: PulseAction): PulseState
         walletMode: action.mode,
         connectBusyMode: null,
         connectMenuOpen: false,
+        connectError: null,
         actionError: null,
         amountError: null,
         balances: null,
@@ -154,7 +159,13 @@ export function pulseReducer(state: PulseState, action: PulseAction): PulseState
         ...state,
         connectBusyMode: null,
         connectMenuOpen: false,
-        actionError: action.error,
+        connectError: action.source === "header" ? action.error : state.connectError,
+        actionError: action.source === "dialog" ? action.error : state.actionError,
+      };
+    case "CONNECT_ERROR_SET":
+      return {
+        ...state,
+        connectError: action.error,
       };
     case "ACCOUNT_HYDRATED":
       return {
@@ -163,6 +174,7 @@ export function pulseReducer(state: PulseState, action: PulseAction): PulseState
         walletMode: action.mode,
         connectBusyMode: null,
         connectMenuOpen: false,
+        connectError: null,
         balances: null,
         balanceError: null,
         balanceStatus: state.healthError && !state.health ? "error" : "loading",
@@ -177,6 +189,7 @@ export function pulseReducer(state: PulseState, action: PulseAction): PulseState
         balances: null,
         balanceError: null,
         balanceStatus: state.healthError && !state.health ? "error" : "loading",
+        connectError: null,
         actionError: null,
         amountError: null,
         txCompletionMessage: null,
@@ -191,6 +204,7 @@ export function pulseReducer(state: PulseState, action: PulseAction): PulseState
         balances: null,
         balanceStatus: "idle",
         balanceError: null,
+        connectError: null,
         actionError: null,
         amountError: null,
         txStep: null,

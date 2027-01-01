@@ -90,6 +90,7 @@ export default function App() {
     balanceError,
     txStep,
     txCompletionMessage,
+    connectError,
     actionError,
     amountError,
     receipts,
@@ -100,6 +101,7 @@ export default function App() {
   const connectDialogTitleId = `${connectMenuBaseId}-dialog-title`;
   const connectDialogDescId = `${connectMenuBaseId}-dialog-desc`;
   const connectTriggerRef = useRef<HTMLButtonElement>(null);
+  const bottomConnectBtnRef = useRef<HTMLButtonElement>(null);
   const connectPopoverRef = useRef<HTMLDivElement>(null);
   const connectDialogPrimaryOptionRef = useRef<HTMLButtonElement>(null);
   const connectInvokerRef = useRef<HTMLElement | null>(null);
@@ -373,7 +375,11 @@ export default function App() {
           connectInvokerRef.current ?? connectTriggerRef.current;
         closeConnectMenu({ restoreFocus: false });
       }
-      dispatch({ type: "CONNECT_ERROR", error: formatConnectError(err) });
+      dispatch({
+        type: "CONNECT_ERROR",
+        error: formatConnectError(err),
+        source: wasDialogOpen ? "dialog" : "header",
+      });
     }
   };
 
@@ -784,6 +790,38 @@ export default function App() {
           ) : null}
         </StatusMessage>
 
+        <StatusMessage
+          politeness="assertive"
+          data-testid="pulse-connect-error"
+          restoreFocusTo={() => connectTriggerRef.current}
+          className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
+        >
+          {connectError ? (
+            <>
+              <div className="flex min-w-0 items-start gap-2.5">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <div className="min-w-0 space-y-1">
+                  <span className="block break-words">{connectError.message}</span>
+                  {connectError.technicalDetails ? (
+                    <details className="text-caption">
+                      <summary className="inline-flex cursor-pointer items-center font-medium underline touch-target-24">
+                        Technical details
+                      </summary>
+                      <p className="mt-1 break-words font-mono">{connectError.technicalDetails}</p>
+                    </details>
+                  ) : null}
+                </div>
+              </div>
+              <CompactTextButton
+                onClick={() => dispatch({ type: "CONNECT_ERROR_SET", error: null })}
+                className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
+              >
+                Dismiss
+              </CompactTextButton>
+            </>
+          ) : null}
+        </StatusMessage>
+
         <section className="surface-sheet space-y-3 p-5 sm:p-6">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-ink">Balances</h2>
@@ -1119,6 +1157,7 @@ export default function App() {
             ) : (
               <button
                 key="pulse-bottom-connect-btn"
+                ref={bottomConnectBtnRef}
                 type="button"
                 data-testid="pulse-bottom-connect-btn"
                 disabled={connectBusy}
@@ -1186,7 +1225,11 @@ export default function App() {
               id={actionErrorId}
               politeness="assertive"
               data-testid="pulse-action-error"
-              restoreFocusTo={amountInputRef}
+              restoreFocusTo={() =>
+                account
+                  ? amountInputRef.current
+                  : (bottomConnectBtnRef.current ?? connectTriggerRef.current)
+              }
               className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
             >
               {actionError ? (
