@@ -2,6 +2,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setupFakeDom } from "@turq/wallet-ui/testing/dom-shim";
+import { LiveAnnouncerContext } from "@turq/wallet-ui/context/live-announcer";
 import { TurqConnectView } from "@/components/views/turq-connect-view";
 
 let mockedSearchParams = new URLSearchParams();
@@ -160,5 +161,50 @@ describe("TurqConnectView persistent StatusMessage", () => {
     expect(blockedCallbackNode.className).toContain("bg-danger-container");
     expect(blockedCallbackNode.textContent).toContain("Unsafe Return Link Blocked");
     expect(parseErrorNode.className).toBe("sr-only");
+  });
+
+  it("announces approval once via announceNotice without duplicate polite speech from ApprovalReviewShell", async () => {
+    const connectPayload = Buffer.from(
+      JSON.stringify({
+        method: "turq:connect",
+        appName: "TurqPulse",
+        origin: "https://pulse.turqwallet.xyz",
+      }),
+    ).toString("base64url");
+    mockedSearchParams = new URLSearchParams({ request: connectPayload });
+
+    const announceLive = vi.fn();
+
+    await act(async () => {
+      root!.render(
+        <LiveAnnouncerContext value={{ announceLive }}>
+          <TurqConnectView defaultMode="connect" />
+        </LiveAnnouncerContext>,
+      );
+    });
+
+    const approveBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "turq-connect-approve-btn",
+    )[0]!;
+    expect(approveBtn).toBeTruthy();
+
+    const reactPropsKey = Object.keys(approveBtn).find((key) => key.startsWith("__reactProps$"));
+    expect(reactPropsKey).toBeTruthy();
+    const onClick = (approveBtn as unknown as Record<string, { onClick: () => void }>)[
+      reactPropsKey!
+    ]!.onClick;
+
+    await act(async () => {
+      onClick();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockAnnounceNotice).toHaveBeenCalledTimes(1);
+    expect(mockAnnounceNotice).toHaveBeenCalledWith("success", "Request approved and signed.");
+    expect(announceLive).not.toHaveBeenCalled();
+    expect(
+      dom.container.findAll((el) => el.getAttribute("data-testid") === "turq-connect-result"),
+    ).toHaveLength(1);
   });
 });

@@ -3919,7 +3919,6 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "rmcp",
- "schemars 1.2.3",
  "serde",
  "serde_json",
  "thiserror 2.0.27",
@@ -3985,7 +3984,6 @@ dependencies = [
  "http",
  "reqwest",
  "rmcp",
- "schemars 1.2.3",
  "serde",
  "serde_json",
  "sha2 0.11.3",

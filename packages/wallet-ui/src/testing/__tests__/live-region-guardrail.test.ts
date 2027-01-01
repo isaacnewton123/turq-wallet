@@ -144,6 +144,7 @@ function getConditionalMountReason(
   jsxNode: ts.JsxElement | ts.JsxSelfClosingElement,
 ): string | null {
   let current: ts.Node = jsxNode;
+  let immediate = true;
 
   while (current.parent) {
     const parent = current.parent;
@@ -154,6 +155,7 @@ function getConditionalMountReason(
     }
 
     if (
+      immediate &&
       ts.isBinaryExpression(parent) &&
       (parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ||
         parent.operatorToken.kind === ts.SyntaxKind.BarBarToken ||
@@ -164,6 +166,7 @@ function getConditionalMountReason(
     }
 
     if (
+      immediate &&
       ts.isConditionalExpression(parent) &&
       (parent.whenTrue === current || parent.whenFalse === current)
     ) {
@@ -171,29 +174,68 @@ function getConditionalMountReason(
     }
 
     if (
-      ts.isReturnStatement(parent) ||
-      ts.isArrowFunction(parent) ||
-      ts.isFunctionExpression(parent)
+      ts.isIfStatement(parent) &&
+      (parent.thenStatement === current || parent.elseStatement === current)
     ) {
-      let fnNode: ts.Node = parent;
-      if (ts.isReturnStatement(parent)) {
+      return "conditionally mounted inside `if`/`else` branch";
+    }
+
+    if (ts.isSwitchStatement(parent) || ts.isCaseClause(parent) || ts.isDefaultClause(parent)) {
+      return "conditionally mounted inside `switch` branch";
+    }
+
+    if (ts.isFunctionLike(parent)) {
+      if (
+        immediate &&
+        parent.parent &&
+        ts.isCallExpression(parent.parent) &&
+        ts.isPropertyAccessExpression(parent.parent.expression) &&
+        (parent.parent.expression.name.text === "map" ||
+          parent.parent.expression.name.text === "flatMap")
+      ) {
+        return `dynamically mounted inside \`.${parent.parent.expression.name.text}()\``;
+      }
+      return null;
+    }
+
+    if (ts.isReturnStatement(parent)) {
+      if (immediate) {
         let blockParent: ts.Node | undefined = parent.parent;
         while (blockParent && !ts.isFunctionLike(blockParent)) {
           blockParent = blockParent.parent;
         }
-        if (!blockParent) return null;
-        fnNode = blockParent;
+        if (
+          blockParent?.parent &&
+          ts.isCallExpression(blockParent.parent) &&
+          ts.isPropertyAccessExpression(blockParent.parent.expression) &&
+          (blockParent.parent.expression.name.text === "map" ||
+            blockParent.parent.expression.name.text === "flatMap")
+        ) {
+          return `dynamically mounted inside \`.${blockParent.parent.expression.name.text}()\``;
+        }
       }
-      if (
-        fnNode.parent &&
-        ts.isCallExpression(fnNode.parent) &&
-        ts.isPropertyAccessExpression(fnNode.parent.expression) &&
-        (fnNode.parent.expression.name.text === "map" ||
-          fnNode.parent.expression.name.text === "flatMap")
-      ) {
-        return `dynamically mounted inside \`.${fnNode.parent.expression.name.text}()\``;
-      }
-      return null;
+      immediate = false;
+      current = parent;
+      continue;
+    }
+
+    if (
+      ts.isJsxElement(parent) ||
+      ts.isJsxExpression(parent) ||
+      ts.isJsxAttribute(parent) ||
+      ts.isJsxAttributes(parent) ||
+      ts.isJsxOpeningElement(parent) ||
+      ts.isJsxSelfClosingElement(parent) ||
+      ts.isBlock(parent) ||
+      ts.isExpressionStatement(parent) ||
+      ts.isVariableDeclaration(parent) ||
+      ts.isVariableDeclarationList(parent) ||
+      ts.isVariableStatement(parent) ||
+      (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken)
+    ) {
+      immediate = false;
+      current = parent;
+      continue;
     }
 
     return null;
@@ -309,6 +351,87 @@ describe("always-mounted live regions guardrail", () => {
       }
     `;
     expect(findLiveRegionViolations(alwaysMounted, "apps/web/src/demo.tsx")).toEqual([]);
+  });
+
+  it("rejects live regions wrapped in JSX elements inside if/else and switch branches", () => {
+    const elseIfAssignedReviewErrorBox = `
+      export function Demo({ loading, err }: { loading: boolean; err: string | null }) {
+        let view;
+        if (loading) {
+          view = <FullReviewScaffold>Loading…</FullReviewScaffold>;
+        } else if (err) {
+          view = (
+            <FullReviewScaffold>
+              <ReviewErrorBox compact>{err}</ReviewErrorBox>
+            </FullReviewScaffold>
+          );
+        }
+        return <>{view}</>;
+      }
+    `;
+    const elseIfViolations = findLiveRegionViolations(
+      elseIfAssignedReviewErrorBox,
+      "apps/extension/components/views/demo.tsx",
+    );
+    expect(elseIfViolations).toHaveLength(1);
+    expect(elseIfViolations[0]?.reason).toContain("if");
+
+    const ifVarDeclReviewErrorBox = `
+      export function Demo({ err }: { err: string | null }) {
+        if (err) {
+          const panel = (
+            <FullReviewScaffold>
+              <ReviewErrorBox>{err}</ReviewErrorBox>
+            </FullReviewScaffold>
+          );
+          return panel;
+        }
+        return null;
+      }
+    `;
+    expect(
+      findLiveRegionViolations(ifVarDeclReviewErrorBox, "apps/extension/components/views/demo.tsx"),
+    ).toHaveLength(1);
+
+    const switchReviewErrorBox = `
+      export function Demo({ state, err }: { state: string; err: string }) {
+        switch (state) {
+          case "error":
+            return (
+              <FullReviewScaffold>
+                <ReviewErrorBox>{err}</ReviewErrorBox>
+              </FullReviewScaffold>
+            );
+          default:
+            return null;
+        }
+      }
+    `;
+    const switchViolations = findLiveRegionViolations(
+      switchReviewErrorBox,
+      "apps/extension/components/views/demo.tsx",
+    );
+    expect(switchViolations).toHaveLength(1);
+    expect(switchViolations[0]?.reason).toContain("switch");
+
+    const optOutLiveFalseInElseIf = `
+      export function Demo({ loading, err }: { loading: boolean; err: string | null }) {
+        let view;
+        if (loading) {
+          view = <FullReviewScaffold>Loading…</FullReviewScaffold>;
+        } else if (err) {
+          view = (
+            <FullReviewScaffold>
+              <ReviewErrorBox compact live={false}>{err}</ReviewErrorBox>
+            </FullReviewScaffold>
+          );
+        }
+        return <>{view}</>;
+      }
+    `;
+    expect(
+      findLiveRegionViolations(optOutLiveFalseInElseIf, "apps/extension/components/views/demo.tsx"),
+    ).toEqual([]);
   });
 
   it("forbids conditionally mounted live regions and stray raw alert/status roles across packages/ and apps/", () => {

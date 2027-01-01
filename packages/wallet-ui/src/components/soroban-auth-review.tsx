@@ -18,7 +18,6 @@ import {
 } from "@turq/wallet-core/stroops-format";
 import { useLiveAnnouncer } from "../context/live-announcer";
 import { InspectableAddress } from "./inspectable-address";
-export { InspectableAddress, type InspectableAddressProps } from "./inspectable-address";
 import { ReviewErrorBox, ReviewRow, ReviewSummaryWell, ReviewWarningBox } from "./review-card";
 import { ScrollableRegion } from "./scrollable-region";
 
@@ -43,6 +42,19 @@ export interface ApprovalBundledActionItem {
 
 const KNOWN_TOKEN_SACS = new Set<string>([NATIVE_XLM_SAC_TESTNET, USDC_SAC_TESTNET]);
 const UNSIGNED_INT_REGEX = /^\d+$/;
+
+let cachedLedgerNumberFormatter: Intl.NumberFormat | null = null;
+
+function getLedgerNumberFormatter(): Intl.NumberFormat {
+  if (!cachedLedgerNumberFormatter) {
+    cachedLedgerNumberFormatter = new Intl.NumberFormat();
+  }
+  return cachedLedgerNumberFormatter;
+}
+
+export function formatLedgerNumber(ledger: number): string {
+  return getLedgerNumberFormatter().format(ledger);
+}
 
 function parseUnsignedStroopsArg(value: string | undefined): string | null {
   if (!value) return null;
@@ -743,7 +755,6 @@ function InvocationArgumentsRow({
   argsTruncated,
   regionLabel,
   testId,
-  containerClassName,
   regionClassName,
   compact = false,
 }: {
@@ -751,7 +762,6 @@ function InvocationArgumentsRow({
   argsTruncated: boolean;
   regionLabel: string;
   testId?: string;
-  containerClassName?: string;
   regionClassName?: string;
   compact?: boolean;
 }) {
@@ -763,9 +773,7 @@ function InvocationArgumentsRow({
 
   return (
     <div
-      className={
-        containerClassName ?? (compact ? "min-w-0 py-1.5" : "min-w-0 py-2.5 @sm/wallet:py-3")
-      }
+      className={compact ? "min-w-0 py-1.5" : "min-w-0 py-2.5 @sm/wallet:py-3"}
       data-testid={testId}
     >
       <dt className="flex items-center justify-between gap-2">
@@ -972,7 +980,7 @@ export function SorobanAuthReviewRows({
 
       <ReviewRow
         label="Expires Ledger"
-        value={inspected.signatureExpirationLedger.toLocaleString("en-US")}
+        value={formatLedgerNumber(inspected.signatureExpirationLedger)}
         mono
         compact={compact}
         testId="soroban-auth-expiration"

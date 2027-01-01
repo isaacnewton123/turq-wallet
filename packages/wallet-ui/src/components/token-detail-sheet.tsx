@@ -103,12 +103,12 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
               {meta.symbol.slice(0, 4)}
             </div>
             <div className="min-w-0">
-              <h2
+              <h1
                 id="token-detail-title"
                 className="truncate text-base font-semibold text-ink @sm/dialog:text-lg"
               >
                 {meta.name}
-              </h2>
+              </h1>
               <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                 <p className="text-xs text-muted">{meta.symbol} on Stellar</p>
                 <TestnetBadge data-testid="token-detail-testnet-badge" />
@@ -173,7 +173,7 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
         </div>
 
         <div className="min-w-0 space-y-2 @sm/dialog:space-y-2.5">
-          <h3 className="text-xs font-semibold text-muted">Recent {meta.symbol} activity</h3>
+          <h2 className="text-xs font-semibold text-muted">Recent {meta.symbol} activity</h2>
           {tokenActivity.length === 0 ? (
             <div className="rounded-2xl bg-well p-3.5 text-center text-xs text-muted @sm/dialog:p-4">
               No {meta.symbol} activity yet.

@@ -6,18 +6,13 @@ import {
   hash,
   nativeToScVal,
   Networks,
-  rpc,
   scValToNative,
   StrKey,
   TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
 import { RPC_SIMULATION_TIMEOUT_MS, fetchWithTimeout } from "./fetch-with-timeout";
-import {
-  DEFAULT_TESTNET_RPC_URL,
-  STELLAR_TESTNET_PASSPHRASE,
-  isValidRecipientAddress,
-} from "./stroops-format";
+import { STELLAR_TESTNET_PASSPHRASE, isValidRecipientAddress } from "./stroops-format";
 
 export interface TwoPassPreviewResult {
   recordingTxXdr: string;
@@ -44,18 +39,6 @@ export function hexToBytes(hexStr: string): Uint8Array {
     out[i] = Number.parseInt(clean.slice(i * 2, i * 2 + 2), 16);
   }
   return out;
-}
-
-function isRpcAllowHttp(rpcUrl: string): boolean {
-  try {
-    return new URL(rpcUrl).protocol === "http:";
-  } catch {
-    return false;
-  }
-}
-
-export function createRpcServer(rpcUrl = DEFAULT_TESTNET_RPC_URL): rpc.Server {
-  return new rpc.Server(rpcUrl, { allowHttp: isRpcAllowHttp(rpcUrl) });
 }
 
 export function getAddressCreds(
@@ -520,11 +503,45 @@ export function buildClassicMigrationXdrAndCli(params: {
   };
 }
 
-export async function resolveExpirationLedger(rpcUrl: string): Promise<number> {
+interface RawJsonRpcLatestLedgerResponse {
+  result?: {
+    sequence?: number;
+  };
+  error?: { code: number; message: string };
+}
+
+export async function resolveExpirationLedger(
+  rpcUrl: string,
+  options?: { timeoutMs?: number; signal?: AbortSignal },
+): Promise<number> {
   try {
-    const latest = await createRpcServer(rpcUrl).getLatestLedger();
-    return latest.sequence + 60;
-  } catch {
+    const resp = await fetchWithTimeout(rpcUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "getLatestLedger",
+      }),
+      timeoutMs: options?.timeoutMs ?? RPC_SIMULATION_TIMEOUT_MS,
+      signal: options?.signal,
+    });
+    if (!resp.ok) {
+      throw new Error(`Soroban RPC getLatestLedger failed (HTTP ${resp.status})`);
+    }
+    const decoded = (await resp.json()) as RawJsonRpcLatestLedgerResponse;
+    if (decoded.error) {
+      throw new Error(`Soroban RPC error (${decoded.error.code}): ${decoded.error.message}`);
+    }
+    const sequence = decoded.result?.sequence;
+    if (typeof sequence !== "number" || !Number.isFinite(sequence)) {
+      throw new Error("Soroban RPC getLatestLedger returned an invalid sequence");
+    }
+    return sequence + 60;
+  } catch (err) {
+    if (options?.signal?.aborted) {
+      throw err;
+    }
     return 60_000;
   }
 }

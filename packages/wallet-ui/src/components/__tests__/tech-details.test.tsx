@@ -5,7 +5,7 @@ import { TechDetails } from "../tech-details";
 describe("TechDetails", () => {
   it("applies overflow-x-auto and overscroll-x-contain on the disclosure body without blocking vertical scroll chaining", () => {
     const html = renderToStaticMarkup(
-      <TechDetails label="Technical payload" testId="tech-details-panel" defaultOpen>
+      <TechDetails label="Technical payload" testId="tech-details-panel">
         <code>CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM</code>
       </TechDetails>,
     );

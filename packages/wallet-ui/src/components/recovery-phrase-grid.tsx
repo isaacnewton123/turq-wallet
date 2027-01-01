@@ -17,7 +17,6 @@ export interface RecoveryPhraseGridProps {
   testId: string;
   copyLabel?: string;
   copiedNotice?: string;
-  copyErrorNotice?: string;
   announceNotice?: (kind: ToastKind, text: string, options?: AnnounceNoticeOptions) => void;
   leadingActions?: ReactNode;
   trailingActions?: ReactNode;
@@ -70,7 +69,6 @@ export function RecoveryPhraseGrid({
   testId,
   copyLabel = DEFAULT_COPY_LABEL,
   copiedNotice = DEFAULT_COPIED_NOTICE,
-  copyErrorNotice = DEFAULT_COPY_ERROR_NOTICE,
   announceNotice,
   leadingActions,
   trailingActions,
@@ -95,10 +93,10 @@ export function RecoveryPhraseGrid({
       errorIconClassName="text-danger"
       errorClassName="text-danger"
       onCopySuccess={() => announceNotice?.("success", copiedNotice, { durationMs: 2400 })}
-      onCopyError={() => announceNotice?.("error", copyErrorNotice)}
+      onCopyError={() => announceNotice?.("error", DEFAULT_COPY_ERROR_NOTICE)}
       liveStatus={{
         copiedMessage: copiedNotice,
-        errorMessage: copyErrorNotice,
+        errorMessage: DEFAULT_COPY_ERROR_NOTICE,
       }}
       className={classes.copyButton}
     />
