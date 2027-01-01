@@ -201,16 +201,19 @@ describe("verifyUxDocsParity", () => {
     "mintlify/quickstart.mdx",
     "mintlify/smart-accounts-and-recovery.mdx",
     "packages/wallet-ui/package.json",
+    "packages/wallet-ui/src/components/__tests__/semantic-html.test.tsx",
     "packages/wallet-ui/src/components/fluid-button.tsx",
+    "packages/wallet-ui/src/components/full-approval-screen.tsx",
     "packages/wallet-ui/src/components/recovery-phrase-modal.tsx",
     "packages/wallet-ui/src/components/segmented-control.tsx",
     "packages/wallet-ui/src/components/wallet-tour.tsx",
     "packages/wallet-ui/src/lib/__tests__/ux-docs-parity.test.ts",
+    "packages/wallet-ui/src/primitives.ts",
     "packages/wallet-ui/src/styles/a11y.css",
     "packages/wallet-ui/src/styles/base.css",
   ];
 
-  it("discovers all 16 guarded paths from the live ux-docs-parity.test.ts, passes on real ci.yml/lefthook.yml, and scopes ux_docs_parity to wallet-ui without rust-build-artifacts", () => {
+  it("discovers all 19 guarded paths from the live ux-docs-parity.test.ts, passes on real ci.yml/lefthook.yml, and scopes ux_docs_parity to wallet-ui without rust-build-artifacts", () => {
     const workflow = parseCiWorkflow(realCiContent);
     assert.deepEqual([...UX_DOCS_PARITY_PATHS], expectedUxDocsParityPaths);
     assert.deepEqual(verifyUxDocsParity(workflow, realLefthookContent), []);
