@@ -44,6 +44,19 @@ export interface ApprovalBundledActionItem {
 const KNOWN_TOKEN_SACS = new Set<string>([NATIVE_XLM_SAC_TESTNET, USDC_SAC_TESTNET]);
 const UNSIGNED_INT_REGEX = /^\d+$/;
 
+let cachedLedgerNumberFormatter: Intl.NumberFormat | null = null;
+
+function getLedgerNumberFormatter(): Intl.NumberFormat {
+  if (!cachedLedgerNumberFormatter) {
+    cachedLedgerNumberFormatter = new Intl.NumberFormat();
+  }
+  return cachedLedgerNumberFormatter;
+}
+
+export function formatLedgerNumber(ledger: number): string {
+  return getLedgerNumberFormatter().format(ledger);
+}
+
 function parseUnsignedStroopsArg(value: string | undefined): string | null {
   if (!value) return null;
   const trimmed = value.trim();
@@ -972,7 +985,7 @@ export function SorobanAuthReviewRows({
 
       <ReviewRow
         label="Expires Ledger"
-        value={inspected.signatureExpirationLedger.toLocaleString("en-US")}
+        value={formatLedgerNumber(inspected.signatureExpirationLedger)}
         mono
         compact={compact}
         testId="soroban-auth-expiration"

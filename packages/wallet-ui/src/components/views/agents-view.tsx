@@ -43,15 +43,24 @@ const AGENTS_TABS: readonly AgentsTab[] = ["requests", "connected", "new"];
 type TokenStatusFilter = "active" | "disconnected";
 type SnippetTab = "http" | "stdio" | "cli";
 
-function formatShortDate(iso: string | null): string | null {
+let cachedShortDateFormatter: Intl.DateTimeFormat | null = null;
+
+function getShortDateFormatter(): Intl.DateTimeFormat {
+  if (!cachedShortDateFormatter) {
+    cachedShortDateFormatter = new Intl.DateTimeFormat(undefined, {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+  }
+  return cachedShortDateFormatter;
+}
+
+export function formatShortDate(iso: string | null): string | null {
   if (!iso) return null;
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+  return getShortDateFormatter().format(date);
 }
 
 export function AgentsView() {
