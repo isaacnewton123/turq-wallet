@@ -1,10 +1,11 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { basename, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   FLUID_BUTTON_RESPONSIVE_SIZE_CLASSES,
   FLUID_BUTTON_SIZE_CLASSES,
 } from "../../components/fluid-button";
+import { SEGMENTED_TABLIST_SCROLL_CLASS } from "../../components/segmented-control";
 
 const currentDir = import.meta.dirname;
 const repoRoot = resolve(currentDir, "../../../../..");
@@ -14,7 +15,14 @@ const DAPP_DOC_PATH = "docs/dapp-integration.md";
 const MINTLIFY_DAPP_DOC_PATH = "mintlify/dapp-integration.mdx";
 const MINTLIFY_QUICKSTART_DOC_PATH = "mintlify/quickstart.mdx";
 const MINTLIFY_ARCHITECTURE_DOC_PATH = "mintlify/architecture.mdx";
+const MINTLIFY_RECOVERY_DOC_PATH = "mintlify/smart-accounts-and-recovery.mdx";
 const BASE_CSS_PATH = "packages/wallet-ui/src/styles/base.css";
+const A11Y_CSS_PATH = "packages/wallet-ui/src/styles/a11y.css";
+const WALLET_TOUR_PATH = "packages/wallet-ui/src/components/wallet-tour.tsx";
+const RECOVERY_PHRASE_MODAL_PATH = "packages/wallet-ui/src/components/recovery-phrase-modal.tsx";
+const PULSE_INDEX_CSS_PATH = "apps/pulse/src/index.css";
+const PULSE_APP_PATH = "apps/pulse/src/App.tsx";
+const VIEWS_DIR_PATH = "packages/wallet-ui/src/components/views";
 const PACKAGE_JSON_PATH = "packages/wallet-ui/package.json";
 const PACKAGE_PREFIX = "@turq/wallet-ui";
 const PACKAGE_DIR_PREFIX = "packages/wallet-ui/";
@@ -431,6 +439,280 @@ function findExportParityViolations(
   return violations;
 }
 
+function findWalletTourModalContractViolations(
+  markdown: string,
+  walletTourSource: string,
+  a11yCss: string,
+): string[] {
+  const violations: string[] = [];
+  const sourceUsesModal = /<AccessibleDialog[\s\S]*?modal=\{true\}/.test(walletTourSource);
+  const cssHasTransparentBackdrop =
+    /dialog\.turq-dialog\.turq-tour-popover::backdrop\s*\{[^}]*background-color:\s*transparent;/s.test(
+      a11yCss,
+    );
+
+  if (!sourceUsesModal) {
+    violations.push(`${WALLET_TOUR_PATH} no longer renders <AccessibleDialog modal={true}>`);
+  }
+  if (!cssHasTransparentBackdrop) {
+    violations.push(
+      `${A11Y_CSS_PATH} is missing transparent ::backdrop rules for dialog.turq-dialog.turq-tour-popover`,
+    );
+  }
+
+  const walletTourLines = markdown
+    .split(/\r?\n/)
+    .filter((line) => line.includes("`WalletTour`") && line.includes(".turq-tour-popover"));
+
+  if (walletTourLines.length < 3) {
+    violations.push(
+      `Expected at least 3 WalletTour/.turq-tour-popover descriptions in ${UX_DOC_PATH}, found ${walletTourLines.length}`,
+    );
+  }
+
+  for (const line of walletTourLines) {
+    if (/\bnon-modal\b/i.test(line)) {
+      violations.push(
+        `Stale non-modal WalletTour description in ${UX_DOC_PATH}: ${line.slice(0, 120)}`,
+      );
+    }
+    if (line.includes('popover="manual"')) {
+      violations.push(
+        `Stale popover="manual" WalletTour description in ${UX_DOC_PATH}: ${line.slice(0, 120)}`,
+      );
+    }
+    if (!line.includes("modal={true}")) {
+      violations.push(
+        `WalletTour description in ${UX_DOC_PATH} is missing modal={true}: ${line.slice(0, 120)}`,
+      );
+    }
+    if (!line.includes("::backdrop")) {
+      violations.push(
+        `WalletTour description in ${UX_DOC_PATH} is missing transparent ::backdrop contract: ${line.slice(0, 120)}`,
+      );
+    }
+  }
+
+  return violations;
+}
+
+function parsePulseSourceEntries(pulseIndexCss: string): string[] {
+  const entries: string[] = [];
+  for (const match of pulseIndexCss.matchAll(/@source\s+"([^"]+)"\s*;/g)) {
+    const rawPath = match[1]?.trim();
+    if (rawPath) {
+      entries.push(basename(rawPath));
+    }
+  }
+  return entries.sort();
+}
+
+function findPulseSourceListViolations(markdown: string, pulseIndexCss: string): string[] {
+  const violations: string[] = [];
+  const expectedEntries = parsePulseSourceEntries(pulseIndexCss);
+  const pulseSourceLine = markdown
+    .split(/\r?\n/)
+    .find(
+      (line) =>
+        line.includes("`apps/pulse/src/index.css`") &&
+        line.includes("explicit `@source` directives"),
+    );
+
+  if (!pulseSourceLine) {
+    violations.push(
+      `Could not find apps/pulse/src/index.css @source directive list in ${UX_DOC_PATH}`,
+    );
+    return violations;
+  }
+
+  const parenMatch = /primitive components\s*\(([^)]+)\)/.exec(pulseSourceLine);
+  if (!parenMatch?.[1]) {
+    violations.push(
+      `Could not parse parenthesized @source component list on apps/pulse/src/index.css line in ${UX_DOC_PATH}`,
+    );
+    return violations;
+  }
+
+  const documentedEntries = Array.from(
+    parenMatch[1].matchAll(/`([^`]+\.tsx)`/g),
+    (match) => match[1] ?? "",
+  )
+    .filter(Boolean)
+    .sort();
+
+  const expectedSet = new Set(expectedEntries);
+  const documentedSet = new Set(documentedEntries);
+
+  for (const entry of expectedEntries) {
+    if (!documentedSet.has(entry)) {
+      violations.push(
+        `Pulse @source entry "${entry}" from ${PULSE_INDEX_CSS_PATH} is missing from ${UX_DOC_PATH}`,
+      );
+    }
+  }
+  for (const entry of documentedEntries) {
+    if (!expectedSet.has(entry)) {
+      violations.push(
+        `Stale Pulse @source entry "${entry}" in ${UX_DOC_PATH} is not present in ${PULSE_INDEX_CSS_PATH}`,
+      );
+    }
+  }
+
+  return violations;
+}
+
+interface DeferredRowUsage {
+  viewCount: number;
+  listCount: number;
+  pulseCount: number;
+}
+
+function countLiveDeferredRowUsage(): DeferredRowUsage {
+  const viewsDir = resolve(repoRoot, VIEWS_DIR_PATH);
+  let viewCount = 0;
+  let listCount = 0;
+
+  for (const fileName of readdirSync(viewsDir)) {
+    if (!fileName.endsWith(".tsx")) continue;
+    const content = readFileSync(resolve(viewsDir, fileName), "utf8");
+    const matches = content.match(/\bturq-deferred-row\b/g) ?? [];
+    if (matches.length > 0) {
+      viewCount += 1;
+      listCount += matches.length;
+    }
+  }
+
+  const pulseApp = readFileSync(resolve(repoRoot, PULSE_APP_PATH), "utf8");
+  const pulseCount = (pulseApp.match(/\bturq-deferred-row\b/g) ?? []).length;
+  if (pulseCount > 0) {
+    viewCount += 1;
+    listCount += pulseCount;
+  }
+
+  return { viewCount, listCount, pulseCount };
+}
+
+function findDeferredRowParityViolations(markdown: string, liveUsage: DeferredRowUsage): string[] {
+  const violations: string[] = [];
+  const deferredRowLine = markdown
+    .split(/\r?\n/)
+    .find((line) => line.includes("`.turq-deferred-row`") && line.includes("content-visibility"));
+
+  if (!deferredRowLine) {
+    violations.push(`Could not find .turq-deferred-row summary line in ${UX_DOC_PATH}`);
+    return violations;
+  }
+
+  const countMatch = /across\s+(\d+|[a-z]+)\s+views?\s+and\s+(\d+|[a-z]+)\s+lists?/i.exec(
+    deferredRowLine,
+  );
+  if (!countMatch?.[1] || !countMatch[2]) {
+    violations.push(
+      `Could not parse view and list counts on .turq-deferred-row line in ${UX_DOC_PATH}`,
+    );
+  } else {
+    const documentedViews = parseWordOrIntCount(countMatch[1]);
+    const documentedLists = parseWordOrIntCount(countMatch[2]);
+    if (documentedViews !== liveUsage.viewCount) {
+      violations.push(
+        `.turq-deferred-row view count mismatch: ${UX_DOC_PATH} documents "${countMatch[1]}" (${documentedViews ?? "unparsed"}), but live code has ${liveUsage.viewCount}`,
+      );
+    }
+    if (documentedLists !== liveUsage.listCount) {
+      violations.push(
+        `.turq-deferred-row list count mismatch: ${UX_DOC_PATH} documents "${countMatch[2]}" (${documentedLists ?? "unparsed"}), but live code has ${liveUsage.listCount}`,
+      );
+    }
+  }
+
+  const citesPulse = deferredRowLine.includes(PULSE_APP_PATH);
+  if (liveUsage.pulseCount === 0 && citesPulse) {
+    violations.push(
+      `Stale ${PULSE_APP_PATH} reference on .turq-deferred-row line in ${UX_DOC_PATH} (live count is 0)`,
+    );
+  } else if (liveUsage.pulseCount > 0 && !citesPulse) {
+    violations.push(
+      `${PULSE_APP_PATH} uses .turq-deferred-row (${liveUsage.pulseCount}x) but is missing from ${UX_DOC_PATH}`,
+    );
+  }
+
+  return violations;
+}
+
+function findPauseTimerCopyViolations(
+  markdown: string,
+  docPath: string,
+  recoveryModalSource: string,
+): string[] {
+  const violations: string[] = [];
+  if (
+    !recoveryModalSource.includes("Pause timer") ||
+    recoveryModalSource.includes("Resume timer")
+  ) {
+    violations.push(
+      `${RECOVERY_PHRASE_MODAL_PATH} does not match expected static "Pause timer" toggle label`,
+    );
+  }
+  if (!markdown.includes("Pause timer")) {
+    violations.push(`Static "Pause timer" toggle label is missing from ${docPath}`);
+  }
+  if (markdown.includes("Resume timer")) {
+    violations.push(`Stale "Resume timer" label must not appear in ${docPath}`);
+  }
+  return violations;
+}
+
+function findSegmentedTablistScrollClassViolations(
+  markdown: string,
+  expectedClassName: string,
+): string[] {
+  const violations: string[] = [];
+  const segmentedLine = markdown
+    .split(/\r?\n/)
+    .find(
+      (line) =>
+        line.includes("`SEGMENTED_TABLIST_SCROLL_CLASS`") &&
+        line.includes("`SEGMENTED_TAB_ITEM_CLASS`"),
+    );
+
+  if (!segmentedLine) {
+    violations.push(
+      `Could not find SEGMENTED_TABLIST_SCROLL_CLASS documentation in ${UX_DOC_PATH}`,
+    );
+    return violations;
+  }
+
+  const tokenMatch = /`SEGMENTED_TABLIST_SCROLL_CLASS`\s*\(`([^`]+)`\)/.exec(segmentedLine);
+  if (!tokenMatch?.[1]) {
+    violations.push(
+      `Could not parse documented class tokens for SEGMENTED_TABLIST_SCROLL_CLASS in ${UX_DOC_PATH}`,
+    );
+    return violations;
+  }
+
+  const expectedTokens = expectedClassName.trim().split(/\s+/).filter(Boolean);
+  const documentedTokens = tokenMatch[1].trim().split(/\s+/).filter(Boolean);
+  const expectedSet = new Set(expectedTokens);
+  const documentedSet = new Set(documentedTokens);
+
+  for (const token of expectedTokens) {
+    if (!documentedSet.has(token)) {
+      violations.push(
+        `SEGMENTED_TABLIST_SCROLL_CLASS token "${token}" is missing from ${UX_DOC_PATH}`,
+      );
+    }
+  }
+  for (const token of documentedTokens) {
+    if (!expectedSet.has(token)) {
+      violations.push(
+        `Unexpected SEGMENTED_TABLIST_SCROLL_CLASS token "${token}" in ${UX_DOC_PATH}`,
+      );
+    }
+  }
+
+  return violations;
+}
+
 describe("UX docs parity guard", () => {
   const uxDoc = readFileSync(resolve(repoRoot, UX_DOC_PATH), "utf8");
   const dappDoc = readFileSync(resolve(repoRoot, DAPP_DOC_PATH), "utf8");
@@ -443,7 +725,13 @@ describe("UX docs parity guard", () => {
     resolve(repoRoot, MINTLIFY_ARCHITECTURE_DOC_PATH),
     "utf8",
   );
+  const mintlifyRecoveryDoc = readFileSync(resolve(repoRoot, MINTLIFY_RECOVERY_DOC_PATH), "utf8");
   const baseCss = readFileSync(resolve(repoRoot, BASE_CSS_PATH), "utf8");
+  const a11yCss = readFileSync(resolve(repoRoot, A11Y_CSS_PATH), "utf8");
+  const walletTourSource = readFileSync(resolve(repoRoot, WALLET_TOUR_PATH), "utf8");
+  const recoveryModalSource = readFileSync(resolve(repoRoot, RECOVERY_PHRASE_MODAL_PATH), "utf8");
+  const pulseIndexCss = readFileSync(resolve(repoRoot, PULSE_INDEX_CSS_PATH), "utf8");
+  const liveDeferredRowUsage = countLiveDeferredRowUsage();
   const pkgJson = JSON.parse(
     readFileSync(resolve(repoRoot, PACKAGE_JSON_PATH), "utf8"),
   ) as PackageJsonExports;
@@ -531,6 +819,37 @@ describe("UX docs parity guard", () => {
     expect(
       findPulseThemeBootstrapViolations(mintlifyArchitectureDoc, MINTLIFY_ARCHITECTURE_DOC_PATH),
       `apps/pulse consumer list in ${MINTLIFY_ARCHITECTURE_DOC_PATH} diverged from apps/pulse/vite.config.ts`,
+    ).toEqual([]);
+  });
+
+  it("keeps WalletTour modal mode, Pulse @source directives, deferred rows, Pause timer copy, and segmented scroll tokens aligned with source", () => {
+    expect(
+      findWalletTourModalContractViolations(uxDoc, walletTourSource, a11yCss),
+      `WalletTour modal contract in ${UX_DOC_PATH} diverged from ${WALLET_TOUR_PATH} / ${A11Y_CSS_PATH}`,
+    ).toEqual([]);
+    expect(
+      findPulseSourceListViolations(uxDoc, pulseIndexCss),
+      `Pulse @source directive list in ${UX_DOC_PATH} diverged from ${PULSE_INDEX_CSS_PATH}`,
+    ).toEqual([]);
+    expect(
+      findDeferredRowParityViolations(uxDoc, liveDeferredRowUsage),
+      `.turq-deferred-row usage in ${UX_DOC_PATH} diverged from live view files`,
+    ).toEqual([]);
+    expect(
+      findPauseTimerCopyViolations(uxDoc, UX_DOC_PATH, recoveryModalSource),
+      `RecoveryPhraseModal Pause timer copy in ${UX_DOC_PATH} diverged from ${RECOVERY_PHRASE_MODAL_PATH}`,
+    ).toEqual([]);
+    expect(
+      findPauseTimerCopyViolations(
+        mintlifyRecoveryDoc,
+        MINTLIFY_RECOVERY_DOC_PATH,
+        recoveryModalSource,
+      ),
+      `RecoveryPhraseModal Pause timer copy in ${MINTLIFY_RECOVERY_DOC_PATH} diverged from ${RECOVERY_PHRASE_MODAL_PATH}`,
+    ).toEqual([]);
+    expect(
+      findSegmentedTablistScrollClassViolations(uxDoc, SEGMENTED_TABLIST_SCROLL_CLASS),
+      `SEGMENTED_TABLIST_SCROLL_CLASS tokens in ${UX_DOC_PATH} diverged from segmented-control.tsx`,
     ).toEqual([]);
   });
 
@@ -670,5 +989,77 @@ describe("UX docs parity guard", () => {
     );
     expect(pulseThemeViolations).toHaveLength(1);
     expect(pulseThemeViolations[0]).toContain("@turq/wallet-ui/theme-bootstrap");
+
+    const staleWalletTourDoc = uxDoc.replace(
+      "modal `AccessibleDialog` (`modal={true}`, `.turq-tour-popover`, `@container/tour`, with transparent `::backdrop` rules in `packages/wallet-ui/src/styles/a11y.css` so the spotlighted target remains unobstructed)",
+      'non-modal `AccessibleDialog` (`popover="manual"`, `.turq-tour-popover`, `@container/tour`)',
+    );
+    const walletTourViolations = findWalletTourModalContractViolations(
+      staleWalletTourDoc,
+      walletTourSource,
+      a11yCss,
+    );
+    expect(walletTourViolations.length).toBeGreaterThanOrEqual(3);
+    expect(walletTourViolations.some((v) => v.includes("non-modal"))).toBe(true);
+    expect(walletTourViolations.some((v) => v.includes('popover="manual"'))).toBe(true);
+    expect(walletTourViolations.some((v) => v.includes("modal={true}"))).toBe(true);
+
+    const stalePulseSourceDoc = uxDoc
+      .replace("`accessible-dialog.tsx`, ", "")
+      .replace("`skip-link.tsx`, ", "`skip-link.tsx`, `status-banner.tsx`, ");
+    const pulseSourceViolations = findPulseSourceListViolations(stalePulseSourceDoc, pulseIndexCss);
+    expect(pulseSourceViolations).toHaveLength(2);
+    expect(pulseSourceViolations[0]).toContain("accessible-dialog.tsx");
+    expect(pulseSourceViolations[1]).toContain("status-banner.tsx");
+
+    const staleDeferredRowDoc = uxDoc
+      .replace("five views and seven lists", "six views and eight lists")
+      .replace(
+        "and `SendSignView` (`packages/wallet-ui/src/components/views/send-sign-view.tsx`).",
+        "`SendSignView` (`packages/wallet-ui/src/components/views/send-sign-view.tsx`), and `apps/pulse/src/App.tsx` (confirmed receipt rows).",
+      );
+    const deferredRowViolations = findDeferredRowParityViolations(
+      staleDeferredRowDoc,
+      liveDeferredRowUsage,
+    );
+    expect(deferredRowViolations).toHaveLength(3);
+    expect(deferredRowViolations[0]).toContain("six");
+    expect(deferredRowViolations[1]).toContain("eight");
+    expect(deferredRowViolations[2]).toContain(PULSE_APP_PATH);
+
+    const staleUxPauseDoc = uxDoc.replace(
+      "static `Pause timer` toggle",
+      "`Pause timer` / `Resume timer` toggle",
+    );
+    const uxPauseViolations = findPauseTimerCopyViolations(
+      staleUxPauseDoc,
+      UX_DOC_PATH,
+      recoveryModalSource,
+    );
+    expect(uxPauseViolations).toHaveLength(1);
+    expect(uxPauseViolations[0]).toContain("Resume timer");
+
+    const staleRecoveryPauseDoc = mintlifyRecoveryDoc.replace(
+      "and a **Pause timer** toggle",
+      "as well as **Pause timer** / **Resume timer** controls",
+    );
+    const recoveryPauseViolations = findPauseTimerCopyViolations(
+      staleRecoveryPauseDoc,
+      MINTLIFY_RECOVERY_DOC_PATH,
+      recoveryModalSource,
+    );
+    expect(recoveryPauseViolations).toHaveLength(1);
+    expect(recoveryPauseViolations[0]).toContain("Resume timer");
+
+    const staleSegmentedScrollDoc = uxDoc.replace(
+      "`SEGMENTED_TABLIST_SCROLL_CLASS` (`max-w-full flex-nowrap overflow-x-auto overscroll-x-contain`)",
+      "`SEGMENTED_TABLIST_SCROLL_CLASS` (`max-w-full flex-nowrap overflow-x-auto`)",
+    );
+    const segmentedScrollViolations = findSegmentedTablistScrollClassViolations(
+      staleSegmentedScrollDoc,
+      SEGMENTED_TABLIST_SCROLL_CLASS,
+    );
+    expect(segmentedScrollViolations).toHaveLength(1);
+    expect(segmentedScrollViolations[0]).toContain("overscroll-x-contain");
   });
 });
