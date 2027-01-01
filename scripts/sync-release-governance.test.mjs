@@ -106,6 +106,8 @@ function createMockGitHubServer(initialState = {}) {
         }
         state.environments[envName] = {
           name: envName,
+          can_admins_bypass:
+            typeof body.can_admins_bypass === "boolean" ? body.can_admins_bypass : true,
           protection_rules: protectionRules,
           deployment_branch_policy: body.deployment_branch_policy ?? null,
         };
@@ -219,6 +221,7 @@ describe("release governance policy and CLI parsing", () => {
     assert.equal(policy.repository, "isaacnewton123/turq-wallet");
     assert.equal(policy.environment.name, "release");
     assert.equal(policy.environment.preventSelfReview, false);
+    assert.equal(policy.environment.canAdminsBypass, false);
     assert.deepEqual(policy.environment.deploymentBranchPolicy.tagPatterns, ["v*"]);
     assert.deepEqual(policy.tagRuleset.include, ["refs/tags/v*"]);
     assert.deepEqual(policy.tagRuleset.rules, ["deletion", "non_fast_forward"]);
@@ -233,8 +236,9 @@ describe("release governance policy and CLI parsing", () => {
     const statusChecksRule = policy.branchRuleset.rules.find(
       (rule) => typeof rule === "object" && rule.type === "required_status_checks",
     );
+    assert.equal(statusChecksRule.parameters.strict_required_status_checks_policy, true);
     assert.deepEqual(statusChecksRule.parameters.required_status_checks, [
-      { context: "CI Status" },
+      { context: "CI Status", integration_id: 15368 },
     ]);
   });
 
@@ -276,6 +280,26 @@ describe("release governance policy and CLI parsing", () => {
     const withExplicitId = structuredClone(policy);
     withExplicitId.environment.reviewers = [{ type: "User", handle: "isaacnewton123", id: 1001 }];
     assert.doesNotThrow(() => validatePolicy(withExplicitId));
+  });
+
+  it("rejects missing or non-boolean environment.canAdminsBypass in policy validation", () => {
+    const base = loadPolicy(POLICY_PATH);
+
+    const missing = structuredClone(base);
+    delete missing.environment.canAdminsBypass;
+    assert.throws(
+      () => validatePolicy(missing),
+      /Policy field "environment\.canAdminsBypass" must be a boolean\./,
+    );
+
+    for (const invalidValue of ["false", null, 0, {}]) {
+      const invalid = structuredClone(base);
+      invalid.environment.canAdminsBypass = invalidValue;
+      assert.throws(
+        () => validatePolicy(invalid),
+        /Policy field "environment\.canAdminsBypass" must be a boolean\./,
+      );
+    }
   });
 
   it("rejects conflicting or missing mode flags", () => {
@@ -471,7 +495,7 @@ describe("sync-release-governance against mock GitHub API", () => {
             {
               type: "required_status_checks",
               parameters: {
-                strict_required_status_checks_policy: true,
+                strict_required_status_checks_policy: false,
                 do_not_enforce_on_create: false,
                 required_status_checks: [{ context: "Some Other Check", integration_id: null }],
               },
@@ -533,6 +557,13 @@ describe("sync-release-governance against mock GitHub API", () => {
       assert.ok(
         driftCheck.findings.some((f) =>
           f.includes(
+            'rule "required_status_checks" parameter "strict_required_status_checks_policy" is false (expected true)',
+          ),
+        ),
+      );
+      assert.ok(
+        driftCheck.findings.some((f) =>
+          f.includes(
             'rule "pull_request" parameter "required_approving_review_count" is 2 (expected 0)',
           ),
         ),
@@ -551,15 +582,16 @@ describe("sync-release-governance against mock GitHub API", () => {
       assert.equal(applied.ok, true);
       assert.deepEqual(applied.findings, []);
 
-      // Simulate extra server-default fields returned by GitHub API (e.g. integration_id: null, allowed_merge_methods)
+      // Simulate extra server-default fields returned by GitHub API (e.g. allowed_merge_methods)
       const branchRuleset = mock.state.rulesets.find((rs) => rs.id === 88);
       assert.ok(branchRuleset);
       const prRule = branchRuleset.rules.find((r) => r.type === "pull_request");
       prRule.parameters.allowed_merge_methods = ["merge", "squash", "rebase"];
       const checksRule = branchRuleset.rules.find((r) => r.type === "required_status_checks");
-      checksRule.parameters.required_status_checks = [
-        { context: "CI Status", integration_id: null },
-      ];
+      assert.equal(checksRule.parameters.strict_required_status_checks_policy, true);
+      assert.deepEqual(checksRule.parameters.required_status_checks, [
+        { context: "CI Status", integration_id: 15368 },
+      ]);
 
       const postCheck = await checkReleaseGovernance({
         client,
@@ -568,6 +600,90 @@ describe("sync-release-governance against mock GitHub API", () => {
       });
       assert.equal(postCheck.ok, true);
       assert.deepEqual(postCheck.findings, []);
+    } finally {
+      await mock.close();
+    }
+  });
+
+  it("detects drift when strict_required_status_checks_policy is false or CI Status integration_id is null or mismatched", async () => {
+    const policy = loadPolicy(POLICY_PATH);
+    const mock = createMockGitHubServer();
+    const apiBaseUrl = await mock.listen();
+
+    try {
+      const client = createGitHubClient({ apiBaseUrl, token: "test-token" });
+
+      const applied = await applyReleaseGovernance({
+        client,
+        repo: policy.repository,
+        policy,
+      });
+      assert.equal(applied.ok, true);
+
+      const branchRuleset = mock.state.rulesets.find(
+        (rs) => rs.target === "branch" && rs.name === "Protect main branch",
+      );
+      assert.ok(branchRuleset);
+      const checksRule = branchRuleset.rules.find((r) => r.type === "required_status_checks");
+      assert.ok(checksRule);
+
+      // 1. Drift when strict_required_status_checks_policy is false
+      checksRule.parameters.strict_required_status_checks_policy = false;
+      const nonStrictCheck = await checkReleaseGovernance({
+        client,
+        repo: policy.repository,
+        policy,
+      });
+      assert.equal(nonStrictCheck.ok, false);
+      assert.ok(
+        nonStrictCheck.findings.some((f) =>
+          f.includes(
+            'rule "required_status_checks" parameter "strict_required_status_checks_policy" is false (expected true)',
+          ),
+        ),
+      );
+
+      // 2. Drift when CI Status has integration_id: null (unpinned)
+      checksRule.parameters.strict_required_status_checks_policy = true;
+      checksRule.parameters.required_status_checks = [
+        { context: "CI Status", integration_id: null },
+      ];
+      const nullIntegrationCheck = await checkReleaseGovernance({
+        client,
+        repo: policy.repository,
+        policy,
+      });
+      assert.equal(nullIntegrationCheck.ok, false);
+      assert.ok(
+        nullIntegrationCheck.findings.some((f) =>
+          f.includes('rule "required_status_checks" is missing required status check "CI Status"'),
+        ),
+      );
+
+      // 3. Drift when CI Status has a mismatched integration_id
+      checksRule.parameters.required_status_checks = [
+        { context: "CI Status", integration_id: 99999 },
+      ];
+      const wrongIntegrationCheck = await checkReleaseGovernance({
+        client,
+        repo: policy.repository,
+        policy,
+      });
+      assert.equal(wrongIntegrationCheck.ok, false);
+      assert.ok(
+        wrongIntegrationCheck.findings.some((f) =>
+          f.includes('rule "required_status_checks" is missing required status check "CI Status"'),
+        ),
+      );
+
+      // 4. Re-applying remediates the drifted status check settings
+      const remediated = await applyReleaseGovernance({
+        client,
+        repo: policy.repository,
+        policy,
+      });
+      assert.equal(remediated.ok, true);
+      assert.deepEqual(remediated.findings, []);
     } finally {
       await mock.close();
     }
@@ -640,6 +756,92 @@ describe("sync-release-governance against mock GitHub API", () => {
         mock.state.requests.some((req) => req.pathname.startsWith("/users/")),
         false,
       );
+    } finally {
+      await mock.close();
+    }
+  });
+
+  it("detects can_admins_bypass drift (true or omitted) and reconciles idempotently to false", async () => {
+    const policy = loadPolicy(POLICY_PATH);
+    const mock = createMockGitHubServer();
+    const apiBaseUrl = await mock.listen();
+
+    try {
+      const client = createGitHubClient({ apiBaseUrl, token: "test-token" });
+
+      // Seed a fully compliant baseline via apply, then drift only can_admins_bypass
+      const baseline = await applyReleaseGovernance({
+        client,
+        repo: policy.repository,
+        policy,
+      });
+      assert.equal(baseline.ok, true);
+      assert.equal(mock.state.environments.release.can_admins_bypass, false);
+      assert.ok(baseline.actions.some((action) => action.includes("can_admins_bypass=false")));
+
+      // 1. Explicit drift: can_admins_bypass set to true
+      mock.state.environments.release.can_admins_bypass = true;
+      const explicitDrift = await checkReleaseGovernance({
+        client,
+        repo: policy.repository,
+        policy,
+      });
+      assert.equal(explicitDrift.ok, false);
+      assert.deepEqual(explicitDrift.findings, [
+        'Environment "release" can_admins_bypass is true (expected false).',
+      ]);
+
+      // 2. Omitted field: GitHub defaults can_admins_bypass to true when absent
+      delete mock.state.environments.release.can_admins_bypass;
+      const omittedDrift = await checkReleaseGovernance({
+        client,
+        repo: policy.repository,
+        policy,
+      });
+      assert.equal(omittedDrift.ok, false);
+      assert.deepEqual(omittedDrift.findings, [
+        'Environment "release" can_admins_bypass is true (expected false).',
+      ]);
+
+      // 3. Mock PUT without can_admins_bypass defaults to true
+      await client.request("PUT", `/repos/${policy.repository}/environments/release`, {
+        body: {
+          wait_timer: 0,
+          prevent_self_review: false,
+          reviewers: [{ type: "User", id: 1001 }],
+          deployment_branch_policy: {
+            protected_branches: false,
+            custom_branch_policies: true,
+          },
+        },
+      });
+      assert.equal(mock.state.environments.release.can_admins_bypass, true);
+
+      // 4. Reconcile back to false and verify idempotency
+      const reconciled = await applyReleaseGovernance({
+        client,
+        repo: policy.repository,
+        policy,
+      });
+      assert.equal(reconciled.ok, true);
+      assert.deepEqual(reconciled.findings, []);
+      assert.equal(mock.state.environments.release.can_admins_bypass, false);
+
+      const envPutRequests = mock.state.requests.filter(
+        (req) =>
+          req.method === "PUT" &&
+          req.pathname === `/repos/${policy.repository}/environments/release`,
+      );
+      assert.equal(envPutRequests.at(-1).body.can_admins_bypass, false);
+
+      const reapplied = await applyReleaseGovernance({
+        client,
+        repo: policy.repository,
+        policy,
+      });
+      assert.equal(reapplied.ok, true);
+      assert.deepEqual(reapplied.findings, []);
+      assert.equal(mock.state.environments.release.can_admins_bypass, false);
     } finally {
       await mock.close();
     }

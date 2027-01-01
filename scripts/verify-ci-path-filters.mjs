@@ -27,8 +27,10 @@
  *    `packages/wallet-ui/src/lib/__tests__/ux-docs-parity.test.ts`) triggers
  *    `wallet-ui` in `.github/workflows/ci.yml` and `ux-docs-parity` in
  *    `lefthook.yml`, and the `ci-path-filters` hook in `lefthook.yml` covers
- *    core workflow/parity files, contributor guides (`AGENTS.md`,
- *    `CONTRIBUTING.md`), UX docs parity reference docs
+ *    core workflow/parity files, release governance files
+ *    (`.github/release-governance.json`,
+ *    `.github/workflows/release-governance-check.yml`), contributor guides
+ *    (`AGENTS.md`, `CONTRIBUTING.md`), UX docs parity reference docs
  *    (`docs/security-and-testing.md`, `.github/PULL_REQUEST_TEMPLATE.md`),
  *    workspace manifests, local composite actions (`.github/actions/**`), app
  *    scripts/tests (`apps/* /scripts/**`, `apps/* /tests/**`), and package
@@ -45,6 +47,10 @@
  *    and every watched Markdown doc in `API_DOCS_PARITY_PATHS`, and ensures
  *    `docs/security-and-testing.md` and `.github/PULL_REQUEST_TEMPLATE.md`
  *    document `ux-docs-parity`.
+ * 9. Ensures `AGENTS.md`, `CONTRIBUTING.md`, and `docs/security-and-testing.md`
+ *    match `.github/release-governance.json` (`branchRuleset.rules` Merge Queue
+ *    parity) and reference `.github/workflows/release-governance-check.yml`
+ *    when that workflow file exists.
  *
  * Usage:
  *   node scripts/verify-ci-path-filters.mjs [--ci-file <path>] [--release-file <path>] [--lefthook-file <path>]
@@ -78,6 +84,8 @@ const SECURITY_DOCS_PARITY_SCRIPT_REL = "scripts/verify-security-docs-parity.mjs
 const UX_DOCS_PARITY_TEST_REL = "packages/wallet-ui/src/lib/__tests__/ux-docs-parity.test.ts";
 const CI_WORKFLOW_REL = ".github/workflows/ci.yml";
 const RELEASE_WORKFLOW_REL = ".github/workflows/release.yml";
+const RELEASE_GOVERNANCE_CONFIG_REL = ".github/release-governance.json";
+const RELEASE_GOVERNANCE_CHECK_WORKFLOW_REL = ".github/workflows/release-governance-check.yml";
 const REUSABLE_RUST_BUILD_WORKFLOW_REL = ".github/workflows/reusable-rust-build.yml";
 const RUST_ARTIFACTS_MANIFEST_REL = ".github/actions/rust-artifacts-manifest.txt";
 const REQUIRED_RUST_ARTIFACTS_CACHE_KEY_HASH_PATHS = [
@@ -89,6 +97,11 @@ const CONTRIBUTOR_DOC_PATHS = Object.freeze(["AGENTS.md", "CONTRIBUTING.md"]);
 export const UX_DOCS_PARITY_REFERENCE_DOC_PATHS = Object.freeze([
   "docs/security-and-testing.md",
   ".github/PULL_REQUEST_TEMPLATE.md",
+]);
+export const RELEASE_GOVERNANCE_DOC_PATHS = Object.freeze([
+  "AGENTS.md",
+  "CONTRIBUTING.md",
+  "docs/security-and-testing.md",
 ]);
 
 function toPosix(filePath) {
@@ -1509,6 +1522,8 @@ export function verifyLefthookCiPathFilters(
   const requiredCiPathFilterPaths = [
     CI_WORKFLOW_REL,
     RELEASE_WORKFLOW_REL,
+    RELEASE_GOVERNANCE_CONFIG_REL,
+    RELEASE_GOVERNANCE_CHECK_WORKFLOW_REL,
     REUSABLE_RUST_BUILD_WORKFLOW_REL,
     LEFTHOOK_REL,
     PARITY_SCRIPT_REL,
@@ -1718,6 +1733,113 @@ export function verifyContributorDocsParity({
       errors.push(
         `[contributor-docs] '${refDocRelPath}' does not document \`ux-docs-parity\`. Add \`ux-docs-parity\` to '${refDocRelPath}'.`,
       );
+    }
+  }
+
+  return errors;
+}
+
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function extractBranchRulesetClauses(markdown, branchRulesetName = "Protect main branch") {
+  const prose = stripFencedCodeBlocks(markdown);
+  const escapedName = escapeRegExp(branchRulesetName);
+  const clausePattern = new RegExp(
+    `\\b${escapedName}\\b|\\bProtect main branch\\b|\\bbranchRuleset\\b|\`?main\`?\\s+branch\\s+(?:GitHub\\s+)?ruleset\\b`,
+    "i",
+  );
+  const clauses = [];
+  for (const line of prose.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    for (const sentence of trimmed.split(/(?<!e\.g|i\.e)(?<=[.!?])\s+/)) {
+      const candidate = sentence.trim();
+      if (candidate && clausePattern.test(candidate)) {
+        clauses.push(candidate);
+      }
+    }
+  }
+  return clauses;
+}
+
+const MERGE_QUEUE_MENTION_RE = /\bmerge[\s_-]+queue\b/i;
+
+export function verifyReleaseGovernanceDocsParity({
+  repoRoot = REPO_ROOT,
+  governanceConfigRel = RELEASE_GOVERNANCE_CONFIG_REL,
+  governanceCheckWorkflowRel = RELEASE_GOVERNANCE_CHECK_WORKFLOW_REL,
+  docPaths = RELEASE_GOVERNANCE_DOC_PATHS,
+} = {}) {
+  const errors = [];
+  const configAbsPath = path.join(repoRoot, governanceConfigRel);
+  if (!fs.existsSync(configAbsPath)) {
+    errors.push(
+      `[release-governance-docs] Required release governance config '${governanceConfigRel}' does not exist.`,
+    );
+    return errors;
+  }
+
+  let governanceConfig;
+  try {
+    governanceConfig = JSON.parse(fs.readFileSync(configAbsPath, "utf8"));
+  } catch (err) {
+    errors.push(
+      `[release-governance-docs] Failed to parse '${governanceConfigRel}': ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return errors;
+  }
+
+  const branchRuleset = governanceConfig?.branchRuleset;
+  if (!branchRuleset || !Array.isArray(branchRuleset.rules)) {
+    errors.push(
+      `[release-governance-docs] '${governanceConfigRel}' is missing a 'branchRuleset.rules' array.`,
+    );
+    return errors;
+  }
+
+  const branchRulesetName =
+    typeof branchRuleset.name === "string" && branchRuleset.name.trim()
+      ? branchRuleset.name.trim()
+      : "Protect main branch";
+  const hasMergeQueueRule = branchRuleset.rules.some(
+    (rule) =>
+      rule === "merge_queue" ||
+      (rule !== null && typeof rule === "object" && rule.type === "merge_queue"),
+  );
+  const hasGovernanceCheckWorkflow = fs.existsSync(path.join(repoRoot, governanceCheckWorkflowRel));
+
+  for (const docRelPath of docPaths) {
+    const docAbsPath = path.join(repoRoot, docRelPath);
+    if (!fs.existsSync(docAbsPath)) {
+      errors.push(
+        `[release-governance-docs] Required release governance doc '${docRelPath}' does not exist.`,
+      );
+      continue;
+    }
+
+    const content = fs.readFileSync(docAbsPath, "utf8");
+    const clauses = extractBranchRulesetClauses(content, branchRulesetName);
+    const mergeQueueClauses = clauses.filter((clause) => MERGE_QUEUE_MENTION_RE.test(clause));
+
+    if (!hasMergeQueueRule && mergeQueueClauses.length > 0) {
+      errors.push(
+        `[release-governance-docs] '${docRelPath}' claims Merge Queue in a '${branchRulesetName}' / \`branchRuleset\` clause, but 'merge_queue' is not configured in '${governanceConfigRel}' (branchRuleset.rules). Remove the stale Merge Queue claim from '${docRelPath}'.`,
+      );
+    } else if (hasMergeQueueRule && mergeQueueClauses.length === 0) {
+      errors.push(
+        `[release-governance-docs] '${docRelPath}' does not document Merge Queue in its '${branchRulesetName}' / \`branchRuleset\` clause, but 'merge_queue' is configured in '${governanceConfigRel}' (branchRuleset.rules). Document Merge Queue in '${docRelPath}'.`,
+      );
+    }
+
+    if (hasGovernanceCheckWorkflow) {
+      const tokens = extractBacktickTokens(content);
+      if (!tokens.has(governanceCheckWorkflowRel)) {
+        errors.push(
+          `[release-governance-docs] '${docRelPath}' does not reference \`${governanceCheckWorkflowRel}\`. Document \`${governanceCheckWorkflowRel}\` in '${docRelPath}'.`,
+        );
+      }
     }
   }
 
@@ -2021,6 +2143,15 @@ function verify() {
     }),
   );
 
+  // 12. Verify release governance docs (`AGENTS.md`, `CONTRIBUTING.md`,
+  //     `docs/security-and-testing.md`) match `.github/release-governance.json`
+  //     and reference `.github/workflows/release-governance-check.yml`.
+  errors.push(
+    ...verifyReleaseGovernanceDocsParity({
+      repoRoot: REPO_ROOT,
+    }),
+  );
+
   if (errors.length > 0) {
     console.error("CI path filter parity check FAILED:");
     for (const err of errors) {
@@ -2030,7 +2161,7 @@ function verify() {
   }
 
   console.log(
-    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${guardrailTargets.length} cross-app guardrail target checks, ${wasmBindingWorkspaces.length} Rust WASM binding checks, ${API_DOCS_PARITY_PATHS.length} api-docs-parity paths, ${SECURITY_DOCS_PARITY_PATHS.length} security-docs-parity paths, ${UX_DOCS_PARITY_PATHS.length} ux-docs-parity paths, contributor docs parity for ${packageCount} packages/*, ${conditionalJobCount} conditional CI jobs, ${watchedApiDocsMarkdownCount} watched api-docs-parity Markdown docs across ${CONTRIBUTOR_DOC_PATHS.join(" & ")}, and ux-docs-parity references across ${UX_DOCS_PARITY_REFERENCE_DOC_PATHS.join(" & ")}, and ci-path-filters and workflow-lint hooks verified in .github/workflows/ci.yml and lefthook.yml, ${workflow.changes.declaredOutputs.length} change outputs, rust-cache shared-key '${ciRustCacheKey}' verified).`,
+    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${guardrailTargets.length} cross-app guardrail target checks, ${wasmBindingWorkspaces.length} Rust WASM binding checks, ${API_DOCS_PARITY_PATHS.length} api-docs-parity paths, ${SECURITY_DOCS_PARITY_PATHS.length} security-docs-parity paths, ${UX_DOCS_PARITY_PATHS.length} ux-docs-parity paths, contributor docs parity for ${packageCount} packages/*, ${conditionalJobCount} conditional CI jobs, ${watchedApiDocsMarkdownCount} watched api-docs-parity Markdown docs across ${CONTRIBUTOR_DOC_PATHS.join(" & ")}, ux-docs-parity references across ${UX_DOCS_PARITY_REFERENCE_DOC_PATHS.join(" & ")}, release governance docs parity across ${RELEASE_GOVERNANCE_DOC_PATHS.join(" & ")}, and ci-path-filters and workflow-lint hooks verified in .github/workflows/ci.yml and lefthook.yml, ${workflow.changes.declaredOutputs.length} change outputs, rust-cache shared-key '${ciRustCacheKey}' verified).`,
   );
 }
 
