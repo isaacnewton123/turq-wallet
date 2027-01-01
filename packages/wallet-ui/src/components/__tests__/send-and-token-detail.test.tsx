@@ -561,4 +561,136 @@ describe("TokenDetailSheet progressive disclosure and activity parity", () => {
     expect(formatRelativeActivityTime("2026-06-13T12:00:00Z", now)).toMatch(/2/);
     expect(formatRelativeActivityTime("not-a-date", now)).toBe("");
   });
+
+  it("keeps contract copy feedback inside the dialog without calling announceNotice and applies touch-target-24 to Receipt, Explorer, and contract Copy controls", async () => {
+    vi.useFakeTimers();
+    const dom = createFakeDomMount({ createRoot, act });
+    const writeText = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("Clipboard denied"));
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const announceNotice = vi.fn();
+
+    const token: BalanceEntry = {
+      asset: "XLM",
+      sac_address: stroops.NATIVE_XLM_SAC_TESTNET,
+      amount_stroops: "50000000",
+      display: "5.0000000",
+    };
+    const activity: WalletActivityItem[] = [
+      {
+        id: "act-out",
+        kind: "transfer",
+        summary: "Sent 10 XLM to Alice",
+        status: "APPROVED_SETTLED",
+        direction: "out",
+        source: "on_chain",
+        asset_sac: stroops.NATIVE_XLM_SAC_TESTNET,
+        amount_stroops: "100000000",
+        symbol: "XLM",
+        contract_id: null,
+        method: null,
+        counterparty: null,
+        tx_hash: "a".repeat(64),
+        ledger: 100,
+        approval_id: null,
+        on_chain: true,
+        created_at: "2026-01-01T12:00:00Z",
+      },
+    ];
+
+    try {
+      await act(async () => {
+        dom.root.render(
+          <PlatformAdapterProvider adapter={createMockPlatformAdapter()}>
+            <WalletTestProvider
+              value={createWalletTestSlices({
+                accountInfo: makeAccountInfo({ c_address: WALLET_C, balances: DEFAULT_BALANCES }),
+                activity,
+                announceNotice,
+              })}
+            >
+              <TokenDetailSheet token={token} onClose={vi.fn()} />
+            </WalletTestProvider>
+          </PlatformAdapterProvider>,
+        );
+        await Promise.resolve();
+      });
+
+      const dialog = findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "token-detail-sheet",
+      );
+      expect(dialog).not.toBeNull();
+
+      const receiptLink = findElement(
+        dialog!,
+        (el) => el.tagName === "A" && el.textContent.includes("Receipt"),
+      );
+      const explorerLink = findElement(
+        dialog!,
+        (el) => el.tagName === "A" && el.textContent.includes("Explorer"),
+      );
+      const copyButton = findElement(
+        dialog!,
+        (el) => el.getAttribute("data-testid") === "token-detail-copy-contract",
+      );
+      const liveStatus = findElement(dialog!, (el) => el.getAttribute("role") === "status");
+
+      expect(receiptLink).not.toBeNull();
+      expect(receiptLink!.className).toContain("touch-target-24");
+      expect(receiptLink!.textContent.trim()).toBe("Receipt for Sent 10 XLM to Alice");
+
+      expect(explorerLink).not.toBeNull();
+      expect(explorerLink!.className).toContain("touch-target-24");
+      expect(explorerLink!.textContent.trim()).toBe("Explorer");
+
+      expect(copyButton).not.toBeNull();
+      expect(copyButton!.className).toContain("touch-target-24");
+
+      expect(liveStatus).not.toBeNull();
+      expect(liveStatus!.getAttribute("aria-live")).toBe("polite");
+      expect(liveStatus!.getAttribute("aria-atomic")).toBe("true");
+      expect(liveStatus!.textContent).toBe("");
+
+      // First click succeeds -> in-modal label and live region update, zero global toasts
+      await act(async () => {
+        copyButton!.click();
+        await Promise.resolve();
+      });
+      expect(writeText).toHaveBeenCalledWith(stroops.NATIVE_XLM_SAC_TESTNET);
+      expect(copyButton!.getAttribute("data-copy-status")).toBe("copied");
+      expect(copyButton!.textContent).toContain("Copied");
+      expect(liveStatus!.textContent).toBe("Token contract address copied.");
+      expect(announceNotice).not.toHaveBeenCalled();
+
+      // Repeat click toggles trailing no-break space for screen-reader re-announcement
+      await act(async () => {
+        copyButton!.click();
+        await Promise.resolve();
+      });
+      expect(copyButton!.getAttribute("data-copy-status")).toBe("copied");
+      expect(liveStatus!.textContent).toBe("Token contract address copied.\u00A0");
+      expect(announceNotice).not.toHaveBeenCalled();
+
+      // Clipboard denial -> in-modal error label and live region update, zero global toasts
+      await act(async () => {
+        copyButton!.click();
+        await Promise.resolve();
+      });
+      expect(copyButton!.getAttribute("data-copy-status")).toBe("error");
+      expect(copyButton!.textContent).toContain("Copy failed");
+      expect(liveStatus!.textContent.trim()).toBe(
+        "Could not copy token contract address. Select and copy it manually.",
+      );
+      expect(announceNotice).not.toHaveBeenCalled();
+    } finally {
+      await dom.cleanup();
+      vi.clearAllTimers();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
 });
