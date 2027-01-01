@@ -1156,7 +1156,7 @@ describe("useFocusTransition", () => {
       if (!(row instanceof FakeElement)) return null;
       return findElement(
         row,
-        (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Disconnect",
+        (el) => el.tagName === "BUTTON" && el.textContent.trim().startsWith("Disconnect"),
       );
     };
     const getSitesHeading = () => {

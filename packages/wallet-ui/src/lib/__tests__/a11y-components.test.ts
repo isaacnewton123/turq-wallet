@@ -183,14 +183,16 @@ describe("wallet-ui accessibility semantics", () => {
     expect(html).not.toContain('data-testid="receive-qr-svg"');
   });
 
-  it("uses sequential h1/h2 headings, 3-state appearance selector, and native details/summary disclosure for the full public key in SettingsView", () => {
+  it("uses sequential h1/h2/h3 headings, 3-state appearance selector, and native details/summary disclosure for the full public key in SettingsView", () => {
     const html = renderWithWallet(React.createElement(SettingsView));
 
     const headingLevels = [...html.matchAll(/<(h[1-6])\b/g)].map((m) => m[1]);
     expect(headingLevels[0]).toBe("h1");
-    expect(headingLevels.slice(1).every((tag) => tag === "h2")).toBe(true);
+    expect(headingLevels.slice(1).every((tag) => tag === "h2" || tag === "h3")).toBe(true);
     expect(html).toMatch(/<h2[^>]*>Emergency pause<\/h2>/);
-    expect(html).not.toContain("<h3");
+    expect(html).toMatch(
+      /<h3[^>]*id="settings-rotate-signer-heading"[^>]*>Rotate signing key<\/h3>/,
+    );
 
     expect(html).toContain("System (Currently light)");
     expect(html).toContain('data-testid="theme-option-system"');

@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -13,17 +14,21 @@ import {
   PortfolioView,
   ReviewRow,
   ReviewSummaryWell,
+  SettingsView,
   TechDetailsList,
   TechDetailsRow,
   TokenDetailSheet,
   type ApprovalRecord,
   type BalanceEntry,
+  type ScopedTokenSummary,
   type WalletActivityItem,
 } from "../../index";
 import {
   FakeElement,
+  FakeEvent,
   FakeText,
   findElement,
+  findElements,
   setupFakeDom,
   type FakeNode,
 } from "../../testing/dom-shim";
@@ -1124,6 +1129,8 @@ describe("Semantic <time> and <dl>/<dt>/<dd> markup", () => {
     expect(settingsListInner).toContain('label="Smart Account (C…)"');
     expect(settingsListInner).toContain('label="TurqFactory"');
     expect(settingsListInner).toContain('label="ML-DSA-65 PK SHA-256"');
+    expect(settingsListInner).toMatch(/<InspectableAddress[\s\S]*?value=\{identity\.c_address\}/);
+    expect(settingsListInner).toMatch(/<InspectableAddress[\s\S]*?value=\{factoryContractId\}/);
   });
 
   it("renders SendSignView, PortfolioView, ExploreView, and SettingsView interactive lists as <ul>/<li> with m-0 list-none p-0 and translate='no' on site origins", () => {
@@ -1172,5 +1179,350 @@ describe("Semantic <time> and <dl>/<dt>/<dd> markup", () => {
       "SettingsView connected websites",
     );
     expect(sitesListBody).toMatch(/<p\b[^>]*translate="no"[^>]*>\s*\{site\.origin\}\s*<\/p>/);
+  });
+
+  it("disambiguates connected site Disconnect buttons in SettingsView while preserving WCAG 2.5.3 Label in Name", async () => {
+    const fakeDom = setupFakeDom();
+    let root: Root | null = null;
+    try {
+      const sites = [
+        {
+          origin: "https://pulse.turqwallet.xyz",
+          appName: "TurqPulse",
+          connectedAt: "2026-01-01T00:00:00Z",
+          cAddress: TEST_C_ADDRESS,
+        },
+        {
+          origin: "https://dex.example.com",
+          appName: "",
+          connectedAt: "2026-01-02T00:00:00Z",
+          cAddress: TEST_C_ADDRESS,
+        },
+      ];
+      const adapter = createMockPlatformAdapter({
+        extension: {
+          connectedSites: {
+            list: vi.fn(async () => sites),
+            disconnect: vi.fn(async () => []),
+            disconnectAll: vi.fn(async () => undefined),
+          },
+        },
+      });
+      const wallet = {
+        ...mockWallet,
+        identity: {
+          c_address: TEST_C_ADDRESS,
+          public_key_hex: "ab".repeat(32),
+          public_key_sha256_hex: "cd".repeat(32),
+        },
+        autoLockMinutes: 15,
+        wasmVersion: "1.0.0",
+        factoryContractId: "CBFACTORYCONTRACTADDRESS000000000000000000000000000000AA",
+        relayerGAddress: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      } as unknown as WalletTestSlices;
+
+      root = createRoot(fakeDom.container as unknown as Element);
+      await act(async () => {
+        root!.render(
+          createElement(
+            PlatformAdapterProvider,
+            { adapter },
+            createElement(WalletTestProvider, { value: wallet }, createElement(SettingsView)),
+          ),
+        );
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const disconnectButtons = findElements(
+        fakeDom.container,
+        (el) => el.tagName === "BUTTON" && inspectElement(el).visibleLabel === "Disconnect",
+      );
+      expect(disconnectButtons).toHaveLength(2);
+
+      const inspected = disconnectButtons.map((btn) => inspectElement(btn));
+      expect(inspected[0]).toEqual({
+        ariaLabel: null,
+        visibleLabel: "Disconnect",
+        accessibleName: "Disconnect TurqPulse",
+      });
+      expect(inspected[1]).toEqual({
+        ariaLabel: null,
+        visibleLabel: "Disconnect",
+        accessibleName: "Disconnect https://dex.example.com",
+      });
+      for (const item of inspected) {
+        expect(item.accessibleName.startsWith(item.visibleLabel)).toBe(true);
+      }
+      expect(new Set(inspected.map((i) => i.accessibleName)).size).toBe(2);
+    } finally {
+      if (root) {
+        await act(async () => {
+          root!.unmount();
+        });
+      }
+      fakeDom.cleanup();
+    }
+  });
+
+  it("disambiguates assistant Manage buttons in AgentsView while preserving WCAG 2.5.3 Label in Name", async () => {
+    const fakeDom = setupFakeDom();
+    let root: Root | null = null;
+    try {
+      const tokens: ScopedTokenSummary[] = [
+        {
+          token_id: "tok-1",
+          c_address: TEST_C_ADDRESS,
+          label: "Claude Desktop",
+          scopes: ["read:balances"],
+          per_tx_limit_stroops: "50000000",
+          daily_limit_stroops: "200000000",
+          daily_spent_or_pending_stroops: "0",
+          allowed_recipients: [],
+          allowed_contracts: [],
+          created_at: "2026-01-01T00:00:00Z",
+          expires_at: "2099-01-01T00:00:00Z",
+          revoked_at: null,
+          status: "active",
+        },
+        {
+          token_id: "tok-2",
+          c_address: TEST_C_ADDRESS,
+          label: "Cursor Agent",
+          scopes: ["read:balances", "propose:transfer"],
+          per_tx_limit_stroops: "50000000",
+          daily_limit_stroops: "200000000",
+          daily_spent_or_pending_stroops: "0",
+          allowed_recipients: [],
+          allowed_contracts: [],
+          created_at: "2026-01-02T00:00:00Z",
+          expires_at: "2099-01-02T00:00:00Z",
+          revoked_at: null,
+          status: "active",
+        },
+      ];
+      const adapter = createMockPlatformAdapter({
+        services: {
+          api: {
+            listTokens: vi.fn(async () => tokens),
+          },
+        },
+      });
+      const wallet = {
+        ...mockWallet,
+        approvals: [],
+        pendingApprovals: [],
+        historyApprovals: [],
+        refreshApprovals: vi.fn(async () => undefined),
+      } as unknown as WalletTestSlices;
+
+      root = createRoot(fakeDom.container as unknown as Element);
+      await act(async () => {
+        root!.render(
+          createElement(
+            PlatformAdapterProvider,
+            { adapter },
+            createElement(WalletTestProvider, { value: wallet }, createElement(AgentsView)),
+          ),
+        );
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const manageButtons = findElements(
+        fakeDom.container,
+        (el) =>
+          el.tagName === "BUTTON" &&
+          (el.getAttribute("data-testid") ?? "").startsWith("manage-token-"),
+      );
+      expect(manageButtons).toHaveLength(2);
+
+      const inspected = manageButtons.map((btn) => inspectElement(btn));
+      expect(inspected[0]).toEqual({
+        ariaLabel: null,
+        visibleLabel: "Manage",
+        accessibleName: "Manage Claude Desktop",
+      });
+      expect(inspected[1]).toEqual({
+        ariaLabel: null,
+        visibleLabel: "Manage",
+        accessibleName: "Manage Cursor Agent",
+      });
+      for (const item of inspected) {
+        expect(item.accessibleName.startsWith(item.visibleLabel)).toBe(true);
+      }
+      expect(new Set(inspected.map((i) => i.accessibleName)).size).toBe(2);
+    } finally {
+      if (root) {
+        await act(async () => {
+          root!.unmount();
+        });
+      }
+      fakeDom.cleanup();
+    }
+  });
+
+  it("renders semantic <h3> headings and expandable InspectableAddress disclosures in SettingsView advanced details", async () => {
+    const fakeDom = setupFakeDom();
+    let root: Root | null = null;
+    try {
+      const factoryAddress = "CBFACTORYCONTRACTADDRESS000000000000000000000000000000AA";
+      const defaultEndpointConfig = {
+        apiUrl: "https://api.turqwallet.xyz",
+        rpcUrl: "https://soroban-testnet.stellar.org",
+        webAppUrl: "https://app.turqwallet.xyz",
+      };
+      const adapter = createMockPlatformAdapter({
+        extension: {
+          endpoints: {
+            defaults: {
+              prodApiUrl: "https://api.turqwallet.xyz",
+              localApiUrl: "http://127.0.0.1:4000",
+              testnetRpcUrl: "https://soroban-testnet.stellar.org",
+            },
+            load: async () => defaultEndpointConfig,
+            save: async () => defaultEndpointConfig,
+            getCached: () => defaultEndpointConfig,
+            subscribeChanged: () => () => {},
+          },
+        },
+      });
+      const wallet = {
+        ...mockWallet,
+        identity: {
+          c_address: TEST_C_ADDRESS,
+          public_key_hex: "ab".repeat(32),
+          public_key_sha256_hex: "cd".repeat(32),
+        },
+        autoLockMinutes: 15,
+        wasmVersion: "1.0.0",
+        factoryContractId: factoryAddress,
+        relayerGAddress: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      } as unknown as WalletTestSlices;
+
+      root = createRoot(fakeDom.container as unknown as Element);
+      await act(async () => {
+        root!.render(
+          createElement(
+            PlatformAdapterProvider,
+            { adapter },
+            createElement(WalletTestProvider, { value: wallet }, createElement(SettingsView)),
+          ),
+        );
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const endpointsHeading = findElement(
+        fakeDom.container,
+        (el) => el.id === "settings-network-endpoints-heading",
+      );
+      expect(endpointsHeading).not.toBeNull();
+      expect(endpointsHeading?.tagName).toBe("H3");
+
+      const rotateHeading = findElement(
+        fakeDom.container,
+        (el) => el.id === "settings-rotate-signer-heading",
+      );
+      expect(rotateHeading).not.toBeNull();
+      expect(rotateHeading?.tagName).toBe("H3");
+
+      const smartAccountTrigger = findElement(
+        fakeDom.container,
+        (el) =>
+          el.tagName === "BUTTON" &&
+          el.getAttribute("aria-expanded") !== null &&
+          el.textContent.includes(stroops.truncateStrKey(TEST_C_ADDRESS, 6, 5)),
+      );
+      const factoryTrigger = findElement(
+        fakeDom.container,
+        (el) =>
+          el.tagName === "BUTTON" &&
+          el.getAttribute("aria-expanded") !== null &&
+          el.textContent.includes(stroops.truncateStrKey(factoryAddress, 6, 5)),
+      );
+      expect(smartAccountTrigger).not.toBeNull();
+      expect(factoryTrigger).not.toBeNull();
+      expect(smartAccountTrigger?.getAttribute("aria-expanded")).toBe("false");
+      expect(factoryTrigger?.getAttribute("aria-expanded")).toBe("false");
+      expect(smartAccountTrigger?.getAttribute("title")).toBeNull();
+      expect(factoryTrigger?.getAttribute("title")).toBeNull();
+
+      // Expand Smart Account InspectableAddress
+      await act(async () => {
+        smartAccountTrigger!.dispatchEvent(new FakeEvent("click"));
+      });
+      expect(smartAccountTrigger?.getAttribute("aria-expanded")).toBe("true");
+      const smartPanelId = smartAccountTrigger?.getAttribute("aria-controls");
+      expect(smartPanelId).toBeTruthy();
+      const smartPanel = findElement(fakeDom.container, (el) => el.id === smartPanelId);
+      expect(smartPanel?.textContent).toContain(TEST_C_ADDRESS);
+      const smartCopyBtn = findElement(smartPanel!, (el) => el.tagName === "BUTTON");
+      expect(inspectElement(smartCopyBtn!)).toEqual({
+        ariaLabel: null,
+        visibleLabel: "Copy",
+        accessibleName: "Copy smart account address",
+      });
+
+      // Expand TurqFactory InspectableAddress
+      await act(async () => {
+        factoryTrigger!.dispatchEvent(new FakeEvent("click"));
+      });
+      expect(factoryTrigger?.getAttribute("aria-expanded")).toBe("true");
+      const factoryPanelId = factoryTrigger?.getAttribute("aria-controls");
+      expect(factoryPanelId).toBeTruthy();
+      const factoryPanel = findElement(fakeDom.container, (el) => el.id === factoryPanelId);
+      expect(factoryPanel?.textContent).toContain(factoryAddress);
+      const factoryCopyBtn = findElement(factoryPanel!, (el) => el.tagName === "BUTTON");
+      expect(inspectElement(factoryCopyBtn!)).toEqual({
+        ariaLabel: null,
+        visibleLabel: "Copy",
+        accessibleName: "Copy turqfactory contract address",
+      });
+
+      // Collapse Smart Account InspectableAddress
+      await act(async () => {
+        smartAccountTrigger!.dispatchEvent(new FakeEvent("click"));
+      });
+      expect(smartAccountTrigger?.getAttribute("aria-expanded")).toBe("false");
+      expect(findElement(fakeDom.container, (el) => el.id === smartPanelId)).toBeNull();
+    } finally {
+      if (root) {
+        await act(async () => {
+          root!.unmount();
+        });
+      }
+      fakeDom.cleanup();
+    }
+  });
+
+  it("uses zero hover-only HTML title attributes on DOM elements across packages/wallet-ui/src", () => {
+    const srcRoot = resolve(import.meta.dirname, "../..");
+    const violations: string[] = [];
+
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name === "__tests__" || entry.name === "testing") continue;
+        const fullPath = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(fullPath);
+        } else if (/\.(?:ts|tsx)$/.test(entry.name) && !/\.test\.(?:ts|tsx)$/.test(entry.name)) {
+          const content = readFileSync(fullPath, "utf8");
+          const matches = content.matchAll(/<([a-z][a-z0-9-]*)\b[^>]*\btitle\s*=/g);
+          for (const match of matches) {
+            violations.push(`${fullPath}: <${match[1]} ... title=...>`);
+          }
+        }
+      }
+    };
+
+    walk(srcRoot);
+    expect(violations).toEqual([]);
   });
 });

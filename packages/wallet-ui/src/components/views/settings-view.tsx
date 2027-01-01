@@ -19,9 +19,9 @@ import { restoreFocus } from "../../lib/dialog-focus";
 import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import { useFocusTransition } from "../../lib/use-focus-transition";
 import type { ConnectedSiteRecord } from "../../types";
-import { AddressPill } from "../address-pill";
 import { fluidButtonClassName } from "../fluid-button";
 import { FormField, focusFirstInvalidField, useFormErrors } from "../form-field";
+import { InspectableAddress } from "../inspectable-address";
 import { KeyRotationModal } from "../key-rotation-modal";
 import { PasswordInput } from "../password-input";
 import { RecoveryPhraseModal } from "../recovery-phrase-modal";
@@ -606,7 +606,7 @@ export function SettingsView() {
                     onClick={(e) => void handleDisconnectSite(site.origin, e.currentTarget)}
                     className="shrink-0 rounded-full bg-card px-3 py-1 text-caption font-semibold text-ink hover:bg-container-high"
                   >
-                    Disconnect
+                    Disconnect<span className="sr-only">{` ${site.appName || site.origin}`}</span>
                   </button>
                 </li>
               ))}
@@ -786,9 +786,9 @@ export function SettingsView() {
             <div className="space-y-3 rounded-2xl bg-card p-3.5">
               <div className="flex items-center gap-2">
                 <Server className="h-4 w-4 text-primary" aria-hidden="true" />
-                <p id="settings-network-endpoints-heading" className="font-semibold text-ink">
+                <h3 id="settings-network-endpoints-heading" className="font-semibold text-ink">
                   Network endpoints
-                </p>
+                </h3>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
@@ -924,12 +924,24 @@ export function SettingsView() {
             <TechDetailsList layout="inline">
               <TechDetailsRow
                 label="Smart Account (C…)"
-                value={<AddressPill address={identity.c_address} />}
+                value={
+                  <InspectableAddress
+                    value={identity.c_address}
+                    label="Smart Account address"
+                    align="end"
+                  />
+                }
               />
               {factoryContractId && (
                 <TechDetailsRow
                   label="TurqFactory"
-                  value={<AddressPill address={factoryContractId} labelPrefix="TurqFactory" />}
+                  value={
+                    <InspectableAddress
+                      value={factoryContractId}
+                      label="TurqFactory contract address"
+                      align="end"
+                    />
+                  }
                 />
               )}
               <TechDetailsRow
@@ -960,9 +972,9 @@ export function SettingsView() {
           </div>
 
           <div className="space-y-3 rounded-2xl bg-card p-3.5 @sm/wallet:p-4">
-            <p id="settings-rotate-signer-heading" className="font-semibold text-ink">
+            <h3 id="settings-rotate-signer-heading" className="font-semibold text-ink">
               Rotate signing key
-            </p>
+            </h3>
             <p className="text-xs leading-relaxed text-muted">
               Create a new 24-word recovery phrase and automatically switch this browser to the new
               key after you confirm. Advanced raw public key rotation is also available inside.
