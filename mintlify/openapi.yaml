@@ -514,6 +514,9 @@ components:
         recommended_action_plain:
           type: string
           description: Plain-language summary of the recommended next step for wallet clients.
+    DappCategory:
+      type: string
+      enum: [defi, payments, oracles, rwa, agentic]
     DappArgSpec:
       type: object
       required: [name, type]
@@ -556,12 +559,11 @@ components:
               name:
                 type: string
               category:
-                type: string
+                $ref: "#/components/schemas/DappCategory"
               tagline:
                 type: string
               technical_details:
                 type: string
-                nullable: true
                 description: Optional protocol and contract details for developers and MCP agents.
               network:
                 type: string
@@ -576,7 +578,6 @@ components:
                 type: string
               app_url:
                 type: string
-                nullable: true
                 example: https://pulse.turqwallet.xyz
               methods:
                 type: array
@@ -1077,6 +1078,10 @@ paths:
                 $ref: "#/components/schemas/DeployAccountResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
         "429":
@@ -1106,6 +1111,8 @@ paths:
                 $ref: "#/components/schemas/FundAccountResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "422":
@@ -1284,7 +1291,7 @@ paths:
       operationId: startPairing
       tags: [Agent Pairing]
       summary: Start Browser Pairing Session
-      description: Starts a short-lived browser pairing request (`pair_...`, `TRQ-XXXX`, `poll_secret`) without requiring manual bearer token creation.
+      description: Starts a short-lived browser pairing request (`pair_...`, `TRQ-XXXX`, `poll_secret`) without requiring manual bearer token creation. Rate-limited to `30/h` per IP and `300/h` global (returns `429` with `Retry-After`).
       requestBody:
         required: true
         content:

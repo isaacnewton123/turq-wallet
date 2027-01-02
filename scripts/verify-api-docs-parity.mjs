@@ -13,7 +13,8 @@
  * 3. Live `AppError` code coverage across 400/401/403/404/409/422 responses.
  * 4. `PollPairingResponse` omission semantics (no `nullable: true`, no `raw_token` null wording).
  * 5. `ApprovalItemResponse` required non-null `ml_dsa_pk_hex` and `network_passphrase`.
- * 6. `DappArgSpec` & `DappMethodSpec` schemas and `DappsResponse` reference.
+ * 6. `DappCategory` enum, `DappArgSpec`, `DappMethodSpec`, and `DappEntry` schemas and
+ *    `DappsResponse` nullability/reference parity (`crates/turq-types/src/dapps.rs`).
  * 7. `StartPairingRequest` `client_type` maxLength and `requested_ttl_seconds` bounds.
  * 8. `ClassicAuditReport`, `AssetAuditEntry`, `BlockingReasonDetail`, and `AssetFlags` required keys.
  * 9. `GET /api/v1/approvals/{target}` `limit` default value.
@@ -45,9 +46,12 @@
  *     `mintlify/api-reference.mdx`, and `docs/architecture.md`.
  * 18. `ErrorBody` fields and `skip_serializing_if = "Option::is_none"` omission semantics
  *     (`crates/turq-server/src/error.rs`) parity with `mintlify/openapi.yaml`.
- * 19. `turq-agent-demo` CLI `--flag` match arms (`crates/turq-agent-demo/src/lib.rs`) parity
+ * 19. `deployAccount` (`403`/`409`) and `fundAccount` (`403`) OpenAPI error responses.
+ * 20. `TURQ_PREPARE_*` and `TURQ_PAIRING_*` hourly rate limits across `.env.example`,
+ *     `mintlify/openapi.yaml`, `mintlify/api-reference.mdx`, and `docs/architecture.md`.
+ * 21. `turq-agent-demo` CLI `--flag` match arms (`crates/turq-agent-demo/src/lib.rs`) parity
  *     across `README.md`, `AGENTS.md`, `docs/mcp-protocol.md`, and `mintlify/agent-mcp-setup.mdx`.
- * 20. `EndpointRateLimiter::check_mcp` (`crates/turq-server/src/rate_limit.rs`) and
+ * 22. `EndpointRateLimiter::check_mcp` (`crates/turq-server/src/rate_limit.rs`) and
  *     `rmcp::transport::streamable_http_server::StreamableHttpService` (`crates/turq-server/src/mcp.rs`)
  *     symbol parity across `docs/architecture.md`, `docs/mcp-protocol.md`, and
  *     `docs/security-and-testing.md`.
@@ -634,6 +638,32 @@ function verifyApprovalItemParity(routesRs, openapiYaml, errors) {
 }
 
 function verifyDappSchemasParity(dappsRs, openapiYaml, errors) {
+  const rustCategories = extractRustEnumVariants(dappsRs, "DappCategory");
+  if (!rustCategories || rustCategories.length === 0) {
+    errors.push("[dapps.rs] Could not locate enum DappCategory.");
+  } else {
+    const categorySchema = extractYamlBlock(openapiYaml, 4, "DappCategory");
+    if (!categorySchema) {
+      errors.push("[openapi.yaml] Missing components.schemas.DappCategory.");
+    } else {
+      const yamlCategories = extractYamlEnumValues(categorySchema);
+      const yamlCategorySet = new Set(yamlCategories);
+      const rustCategorySet = new Set(rustCategories);
+      for (const variant of rustCategories) {
+        if (!yamlCategorySet.has(variant)) {
+          errors.push(`[openapi.yaml] DappCategory enum is missing Rust variant "${variant}".`);
+        }
+      }
+      for (const variant of yamlCategories) {
+        if (!rustCategorySet.has(variant)) {
+          errors.push(
+            `[openapi.yaml] DappCategory enum contains unexpected variant "${variant}" not in dapps.rs.`,
+          );
+        }
+      }
+    }
+  }
+
   for (const structName of ["DappArgSpec", "DappMethodSpec"]) {
     const structBody = extractRustStructBody(dappsRs, structName);
     if (!structBody) {
@@ -661,10 +691,62 @@ function verifyDappSchemasParity(dappsRs, openapiYaml, errors) {
   const dappsRespBlock = extractYamlBlock(openapiYaml, 4, "DappsResponse");
   if (!dappsRespBlock) {
     errors.push("[openapi.yaml] Missing components.schemas.DappsResponse.");
-  } else if (!dappsRespBlock.includes('#/components/schemas/DappMethodSpec"')) {
+    return;
+  }
+  if (!dappsRespBlock.includes('#/components/schemas/DappMethodSpec"')) {
     errors.push(
       '[openapi.yaml] DappsResponse methods items must reference "#/components/schemas/DappMethodSpec".',
     );
+  }
+
+  const dappEntryBody = extractRustStructBody(dappsRs, "DappEntry");
+  if (!dappEntryBody) {
+    errors.push("[dapps.rs] Could not locate struct DappEntry.");
+    return;
+  }
+  const dappEntryItemsBlock = extractYamlBlock(dappsRespBlock, 10, "items");
+  if (!dappEntryItemsBlock) {
+    errors.push("[openapi.yaml] DappsResponse.dapps is missing items schema block.");
+    return;
+  }
+  const dappEntryFields = parseRustStructFields(dappEntryBody);
+  const dappEntryRequired = extractRequiredFields(dappEntryItemsBlock);
+  for (const field of dappEntryFields) {
+    const propBlock = extractYamlBlock(dappEntryItemsBlock, 14, field.jsonName);
+    if (!propBlock) {
+      errors.push(`[openapi.yaml] DappsResponse.dapps[] is missing property "${field.jsonName}".`);
+      continue;
+    }
+    if (!field.isOption && !dappEntryRequired.has(field.jsonName)) {
+      errors.push(`[openapi.yaml] DappsResponse.dapps[] must require field "${field.jsonName}".`);
+    }
+    if (field.isOption && dappEntryRequired.has(field.jsonName)) {
+      errors.push(
+        `[openapi.yaml] DappsResponse.dapps[] must not require optional field "${field.jsonName}".`,
+      );
+    }
+    if (
+      field.rustType === "DappCategory" &&
+      !propBlock.includes('$ref: "#/components/schemas/DappCategory"')
+    ) {
+      errors.push(
+        `[openapi.yaml] DappsResponse.dapps[].${field.jsonName} must reference "#/components/schemas/DappCategory".`,
+      );
+    }
+    if (field.skipSerializingIfNone && /^\s+nullable:\s*true\s*$/m.test(propBlock)) {
+      errors.push(
+        `[openapi.yaml] DappsResponse.dapps[].${field.jsonName} must not set nullable: true (uses skip_serializing_if = "Option::is_none").`,
+      );
+    }
+    if (
+      field.isOption &&
+      !field.skipSerializingIfNone &&
+      !/^\s+nullable:\s*true\s*$/m.test(propBlock)
+    ) {
+      errors.push(
+        `[openapi.yaml] DappsResponse.dapps[].${field.jsonName} must set nullable: true (serializes None as JSON null).`,
+      );
+    }
   }
 }
 
@@ -1848,6 +1930,150 @@ function verifyErrorBodyParity(errorRs, openapiYaml, errors) {
   }
 }
 
+function verifyAccountErrorResponsesParity(openapiYaml, errors) {
+  const expectedResponses = [
+    {
+      path: "/api/v1/accounts/deploy",
+      method: "post",
+      operationId: "deployAccount",
+      statuses: [
+        { code: "403", ref: "#/components/responses/Forbidden" },
+        { code: "409", ref: "#/components/responses/Conflict" },
+      ],
+    },
+    {
+      path: "/api/v1/accounts/{c_address}/fund",
+      method: "post",
+      operationId: "fundAccount",
+      statuses: [{ code: "403", ref: "#/components/responses/Forbidden" }],
+    },
+  ];
+
+  for (const op of expectedResponses) {
+    const pathBlock = extractYamlBlock(openapiYaml, 2, op.path);
+    const methodBlock = pathBlock ? extractYamlBlock(pathBlock, 4, op.method) : null;
+    const responsesBlock = methodBlock ? extractYamlBlock(methodBlock, 6, "responses") : null;
+    if (!responsesBlock) {
+      errors.push(
+        `[openapi.yaml] Missing responses block on ${op.operationId} (${op.method.toUpperCase()} ${op.path}).`,
+      );
+      continue;
+    }
+    for (const status of op.statuses) {
+      const statusBlock = extractYamlBlock(responsesBlock, 8, `"${status.code}"`);
+      if (!statusBlock || !statusBlock.includes(`$ref: "${status.ref}"`)) {
+        errors.push(
+          `[openapi.yaml] ${op.operationId} (${op.method.toUpperCase()} ${op.path}) must declare "${status.code}": $ref: "${status.ref}".`,
+        );
+      }
+    }
+  }
+}
+
+function verifyPrepareAndPairingLimitsParity(
+  configRs,
+  openapiYaml,
+  apiRefMdx,
+  architectureMd,
+  envMap,
+  errors,
+) {
+  const configDefaults = extractServerConfigDefaults(
+    configRs,
+    {
+      envNamePattern: "TURQ_(?:PREPARE|PAIRING)_[A-Z0-9_]+",
+      expectedFields: [
+        "prepare_ip_hourly_limit",
+        "prepare_global_hourly_limit",
+        "pairing_ip_hourly_limit",
+        "pairing_global_hourly_limit",
+      ],
+      bindingLabel: "TURQ_PREPARE_* / TURQ_PAIRING_*",
+    },
+    errors,
+  );
+  if (!configDefaults) return;
+
+  verifyEnvExampleDefaults(configDefaults.envBindings, envMap, errors);
+
+  const prepareIpHourly = configDefaults.byField.get("prepare_ip_hourly_limit").defaultValue;
+  const prepareGlobalHourly = configDefaults.byField.get(
+    "prepare_global_hourly_limit",
+  ).defaultValue;
+  const pairingIpHourly = configDefaults.byField.get("pairing_ip_hourly_limit").defaultValue;
+  const pairingGlobalHourly = configDefaults.byField.get(
+    "pairing_global_hourly_limit",
+  ).defaultValue;
+
+  verifyOpenApiRateLimitOperations(
+    openapiYaml,
+    {
+      operations: [{ path: "/api/v1/tx/prepare", method: "post", operationId: "prepareTx" }],
+      missingPathLabel: "prepare",
+      rateLimitLabel: "prepare",
+      ipHourly: prepareIpHourly,
+      globalHourly: prepareGlobalHourly,
+    },
+    errors,
+  );
+
+  verifyOpenApiRateLimitOperations(
+    openapiYaml,
+    {
+      operations: [{ path: "/api/v1/pairing/start", method: "post", operationId: "startPairing" }],
+      missingPathLabel: "pairing",
+      rateLimitLabel: "pairing",
+      ipHourly: pairingIpHourly,
+      globalHourly: pairingGlobalHourly,
+    },
+    errors,
+  );
+
+  const endpointRows = [
+    {
+      route: "POST /api/v1/tx/prepare",
+      ipHourly: prepareIpHourly,
+      globalHourly: prepareGlobalHourly,
+      forbidStateless: true,
+    },
+    {
+      route: "POST /api/v1/pairing/start",
+      ipHourly: pairingIpHourly,
+      globalHourly: pairingGlobalHourly,
+      forbidStateless: false,
+    },
+  ];
+
+  for (const { relPath, content } of [
+    { relPath: DEFAULT_API_REF_REL, content: apiRefMdx },
+    { relPath: ARCHITECTURE_DOC_REL, content: architectureMd },
+  ]) {
+    const lines = content.split(/\r?\n/);
+    for (const ep of endpointRows) {
+      const row = lines.find((line) => line.trimStart().startsWith(`| \`${ep.route}\``));
+      if (!row) {
+        errors.push(`[${relPath}] Missing ${ep.route} summary row.`);
+        continue;
+      }
+      if (ep.forbidStateless && /Public\s*\(stateless\)/i.test(row)) {
+        errors.push(
+          `[${relPath}] ${ep.route} row must not label endpoint as "Public (stateless)".`,
+        );
+      }
+      if (!hasRatePerHourToken(row, ep.ipHourly)) {
+        errors.push(
+          `[${relPath}] ${ep.route} row must document per-IP hourly rate limit "${ep.ipHourly}/h".`,
+        );
+      }
+      if (!hasRatePerHourToken(row, ep.globalHourly)) {
+        errors.push(
+          `[${relPath}] ${ep.route} row must document global hourly rate limit "${ep.globalHourly}/h".`,
+        );
+      }
+    }
+  }
+}
+
 function extractBraceBlock(source, openBraceIndex) {
   if (openBraceIndex < 0 || source[openBraceIndex] !== "{") return null;
   let depth = 0;
@@ -2054,6 +2280,15 @@ export function verifyApiDocsParity(repoRoot = REPO_ROOT, options = {}) {
     verifyAdminAuthLimitsParity(configRs, openapiYaml, apiRefMdx, envMap, errors, repoRoot);
   verifyScopedTokenSummaryParity(dbRs, openapiYaml, apiRefMdx, architectureMd, errors);
   verifyErrorBodyParity(errorRs, openapiYaml, errors);
+  verifyAccountErrorResponsesParity(openapiYaml, errors);
+  verifyPrepareAndPairingLimitsParity(
+    configRs,
+    openapiYaml,
+    apiRefMdx,
+    architectureMd,
+    envMap,
+    errors,
+  );
   const agentDemoCliFlags = verifyAgentDemoCliFlagsParity(agentDemoLibRs, errors, repoRoot);
   const mcpSymbolsVerified = verifyMcpSymbolParity(
     rateLimitRs,

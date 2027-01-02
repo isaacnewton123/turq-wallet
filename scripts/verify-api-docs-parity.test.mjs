@@ -519,6 +519,196 @@ describe("verify-api-docs-parity", () => {
     );
   });
 
+  it("fails on DappCategory enum and DappsResponse category ref drift in mintlify/openapi.yaml", (t) => {
+    const fixtureRoot = createFixtureRepo(t);
+    mutateFile(fixtureRoot, "mintlify/openapi.yaml", (src) => {
+      const catBlock = extractYamlBlock(src, 4, "DappCategory");
+      assert.ok(catBlock, "Expected DappCategory block in openapi.yaml");
+      const mutatedCat = catBlock.replace(
+        "enum: [defi, payments, oracles, rwa, agentic]",
+        "enum: [defi, payments, oracles, rwa, gaming]",
+      );
+      assert.notEqual(mutatedCat, catBlock, "Expected DappCategory enum mutation");
+
+      const dappsRespBlock = extractYamlBlock(src, 4, "DappsResponse");
+      assert.ok(dappsRespBlock, "Expected DappsResponse block in openapi.yaml");
+      const mutatedResp = dappsRespBlock.replace(
+        '              category:\n                $ref: "#/components/schemas/DappCategory"',
+        "              category:\n                type: string",
+      );
+      assert.notEqual(mutatedResp, dappsRespBlock, "Expected DappsResponse.category mutation");
+
+      return src.replace(catBlock, mutatedCat).replace(dappsRespBlock, mutatedResp);
+    });
+
+    const { errors } = verifyApiDocsParity(fixtureRoot);
+    assert.ok(
+      errors.some(
+        (err) => err.includes("DappCategory") && err.includes('missing Rust variant "agentic"'),
+      ),
+    );
+    assert.ok(
+      errors.some(
+        (err) => err.includes("DappCategory") && err.includes('unexpected variant "gaming"'),
+      ),
+    );
+    assert.ok(
+      errors.some(
+        (err) =>
+          err.includes("DappsResponse.dapps[].category") &&
+          err.includes("#/components/schemas/DappCategory"),
+      ),
+    );
+  });
+
+  it("fails on DappEntry skip_serializing_if nullability drift in mintlify/openapi.yaml", (t) => {
+    const fixtureRoot = createFixtureRepo(t);
+    mutateFile(fixtureRoot, "mintlify/openapi.yaml", (src) => {
+      const dappsRespBlock = extractYamlBlock(src, 4, "DappsResponse");
+      assert.ok(dappsRespBlock, "Expected DappsResponse block in openapi.yaml");
+      const mutatedResp = dappsRespBlock
+        .replace(
+          "              technical_details:\n                type: string",
+          "              technical_details:\n                type: string\n                nullable: true",
+        )
+        .replace(
+          "              app_url:\n                type: string",
+          "              app_url:\n                type: string\n                nullable: true",
+        )
+        .replace(
+          "              contract_id:\n                type: string\n                nullable: true",
+          "              contract_id:\n                type: string",
+        );
+      assert.notEqual(mutatedResp, dappsRespBlock, "Expected DappsResponse nullability mutation");
+      return src.replace(dappsRespBlock, mutatedResp);
+    });
+
+    const { errors } = verifyApiDocsParity(fixtureRoot);
+    assert.ok(
+      errors.some(
+        (err) =>
+          err.includes("DappsResponse.dapps[].technical_details") &&
+          err.includes("must not set nullable: true"),
+      ),
+    );
+    assert.ok(
+      errors.some(
+        (err) =>
+          err.includes("DappsResponse.dapps[].app_url") &&
+          err.includes("must not set nullable: true"),
+      ),
+    );
+    assert.ok(
+      errors.some(
+        (err) =>
+          err.includes("DappsResponse.dapps[].contract_id") &&
+          err.includes("must set nullable: true"),
+      ),
+    );
+  });
+
+  it("fails on missing 403/409 responses for deployAccount and 403 for fundAccount", (t) => {
+    const fixtureRoot = createFixtureRepo(t);
+    mutateFile(fixtureRoot, "mintlify/openapi.yaml", (src) => {
+      const deployBlock = extractYamlBlock(src, 2, "/api/v1/accounts/deploy");
+      assert.ok(deployBlock, "Expected /api/v1/accounts/deploy block in openapi.yaml");
+      const mutatedDeploy = deployBlock
+        .replace('        "403":\n          $ref: "#/components/responses/Forbidden"\n', "")
+        .replace('        "409":\n          $ref: "#/components/responses/Conflict"\n', "");
+      assert.notEqual(mutatedDeploy, deployBlock, "Expected deployAccount 403/409 removal");
+
+      const fundBlock = extractYamlBlock(src, 2, "/api/v1/accounts/{c_address}/fund");
+      assert.ok(fundBlock, "Expected /api/v1/accounts/{c_address}/fund block in openapi.yaml");
+      const mutatedFund = fundBlock.replace(
+        '        "403":\n          $ref: "#/components/responses/Forbidden"\n',
+        "",
+      );
+      assert.notEqual(mutatedFund, fundBlock, "Expected fundAccount 403 removal");
+
+      return src.replace(deployBlock, mutatedDeploy).replace(fundBlock, mutatedFund);
+    });
+
+    const { errors } = verifyApiDocsParity(fixtureRoot);
+    assert.ok(
+      errors.some(
+        (err) => err.includes("deployAccount") && err.includes("#/components/responses/Forbidden"),
+      ),
+    );
+    assert.ok(
+      errors.some(
+        (err) => err.includes("deployAccount") && err.includes("#/components/responses/Conflict"),
+      ),
+    );
+    assert.ok(
+      errors.some(
+        (err) => err.includes("fundAccount") && err.includes("#/components/responses/Forbidden"),
+      ),
+    );
+  });
+
+  it("fails on missing tx/prepare and pairing/start rate-limit docs across OpenAPI and markdown", (t) => {
+    const fixtureRoot = createFixtureRepo(t);
+    mutateFile(fixtureRoot, "mintlify/openapi.yaml", (src) => {
+      const pairingBlock = extractYamlBlock(src, 2, "/api/v1/pairing/start");
+      assert.ok(pairingBlock, "Expected /api/v1/pairing/start block in openapi.yaml");
+      const mutatedPairing = pairingBlock.replace(
+        " Rate-limited to `30/h` per IP and `300/h` global (returns `429` with `Retry-After`).",
+        "",
+      );
+      assert.notEqual(mutatedPairing, pairingBlock, "Expected startPairing rate-limit removal");
+      return src.replace(pairingBlock, mutatedPairing);
+    });
+    mutateFile(fixtureRoot, "docs/architecture.md", (src) =>
+      src
+        .replace(
+          "| `POST /api/v1/tx/prepare`                     | Public (rate-limited: `60/h` per IP, `300/h` global)",
+          "| `POST /api/v1/tx/prepare`                     | Public (stateless)",
+        )
+        .replace(
+          "| `POST /api/v1/pairing/start`                  | Public (rate-limited: `30/h` per IP, `300/h` global)",
+          "| `POST /api/v1/pairing/start`                  | Public (rate-limited)",
+        ),
+    );
+    mutateFile(fixtureRoot, "mintlify/api-reference.mdx", (src) =>
+      src.replace(
+        "| `POST /api/v1/pairing/start` | Public (rate-limited: `30/h` per IP, `300/h` global) |",
+        "| `POST /api/v1/pairing/start` | Public (rate-limited) |",
+      ),
+    );
+
+    const { errors } = verifyApiDocsParity(fixtureRoot);
+    assert.ok(
+      errors.some(
+        (err) =>
+          err.includes("startPairing (POST /api/v1/pairing/start)") && err.includes('"30/h"'),
+      ),
+    );
+    assert.ok(
+      errors.some(
+        (err) =>
+          err.includes("[docs/architecture.md]") &&
+          err.includes("POST /api/v1/tx/prepare") &&
+          err.includes("Public (stateless)"),
+      ),
+    );
+    assert.ok(
+      errors.some(
+        (err) =>
+          err.includes("[docs/architecture.md]") &&
+          err.includes("POST /api/v1/pairing/start") &&
+          err.includes('"30/h"'),
+      ),
+    );
+    assert.ok(
+      errors.some(
+        (err) =>
+          err.includes("[mintlify/api-reference.mdx]") &&
+          err.includes("POST /api/v1/pairing/start") &&
+          err.includes('"30/h"'),
+      ),
+    );
+  });
+
   it("fails when a live turq-agent-demo CLI flag is missing from docs", (t) => {
     const fixtureMissingDocFlag = createFixtureRepo(t);
     mutateFile(fixtureMissingDocFlag, "README.md", (src) => src.replaceAll("--no-wait", "--skip"));

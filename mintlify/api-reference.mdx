@@ -47,7 +47,7 @@ Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{t
 | `POST /api/v1/tx/sponsor` | Validated XDR + ML-DSA auth (or admin proof for footprint ops; pre-auth `check_admin_auth`: `300/h` per IP, `3000/h` global + sponsorship cap) | Validates `InvokeHostFunction` (`InvokeContract`), `ExtendFootprintTtl`, or `RestoreFootprint` XDR (accepts `signed_tx_xdr` or `signed_xdr` alias; footprint-only operations require the 4 ML-DSA-65 admin proof headers and reject frozen wallets with `403 WALLET_FROZEN`), runs Enforcing simulation, sponsors fee, submits to RPC, and returns `stellar_lab_url` pointing to StellarExpert Testnet |
 | `GET /api/v1/audit/{g_address}` | Public (rate-limited: `300/h` per IP, `3000/h` global) | Runs classic `G...` Ed25519 exposure, multisig, and issuer compliance flag audit |
 | `GET /api/v1/dapps` | Public | Lists curated Stellar ecosystem dApps and live Testnet `TurqPulse` contract metadata (including `app_url`) |
-| `POST /api/v1/pairing/start` | Public (rate-limited) | Initiates a short-lived browser pairing session (`pair_...`, `TRQ-XXXX`, `poll_secret`) |
+| `POST /api/v1/pairing/start` | Public (rate-limited: `30/h` per IP, `300/h` global) | Initiates a short-lived browser pairing session (`pair_...`, `TRQ-XXXX`, `poll_secret`) |
 | `GET /api/v1/pairing/{pairing_id}` | Public | Fetches pairing prompt metadata (`poll_secret` never returned) |
 | `POST /api/v1/pairing/{pairing_id}/approve` | Admin proof (pre-auth `check_admin_auth`: `300/h` per IP, `3000/h` global) | Approves pairing with chosen spending limits and scopes |
 | `POST /api/v1/pairing/{pairing_id}/reject` | Admin proof (pre-auth `check_admin_auth`: `300/h` per IP, `3000/h` global) | Declines a pairing request |
