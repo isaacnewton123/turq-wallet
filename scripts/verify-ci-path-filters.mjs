@@ -47,8 +47,13 @@
  *    every watched Markdown doc in `API_DOCS_PARITY_PATHS`, and both release
  *    governance paths (`.github/release-governance.json` and
  *    `.github/workflows/release-governance-check.yml`) in their
- *    `ci-path-filters` hook clause, and ensures `docs/security-and-testing.md`
- *    and `.github/PULL_REQUEST_TEMPLATE.md` document `ux-docs-parity`.
+ *    `ci-path-filters` hook clause, ensures `AGENTS.md` documents every
+ *    non-Mintlify watched Markdown doc in its Path-Scoped CI Job Matrix
+ *    `api_docs_parity` rows and excludes every watched root Markdown doc in
+ *    its catch-all row, and ensures `docs/security-and-testing.md` documents
+ *    every non-Mintlify watched Markdown doc in its `api_docs_parity` path list
+ *    and that `docs/security-and-testing.md` and
+ *    `.github/PULL_REQUEST_TEMPLATE.md` document `ux-docs-parity`.
  * 9. Ensures `AGENTS.md`, `CONTRIBUTING.md`, and `docs/security-and-testing.md`
  *    match `.github/release-governance.json` (`branchRuleset.rules` Merge Queue
  *    parity and `environment.canAdminsBypass: false` admin bypass protection)
@@ -1613,6 +1618,14 @@ export function getWatchedApiDocsParityMarkdownPaths(apiDocsParityPaths = API_DO
   return [...new Set(apiDocsParityPaths.filter((relPath) => /\.(md|mdx)$/i.test(relPath)))].sort();
 }
 
+export function getWatchedApiDocsParityNonMintlifyMarkdownPaths(
+  apiDocsParityPaths = API_DOCS_PARITY_PATHS,
+) {
+  return getWatchedApiDocsParityMarkdownPaths(apiDocsParityPaths).filter(
+    (relPath) => !relPath.startsWith("mintlify/"),
+  );
+}
+
 const NEXT_HOOK_CLAUSE_BOUNDARY_RE =
   /`(?:node scripts\/verify-security-docs-parity\.mjs|security-docs-parity|ux-docs-parity|ci-path-filters|workflow-lint|scripts-test|scripts-lint|frontend-fmt|rust-fmt)`/;
 
@@ -1678,6 +1691,64 @@ export function extractApiDocsParityClause(markdown) {
   return null;
 }
 
+export function extractAgentsCiMatrixApiDocsParityCells(markdown) {
+  const prose = stripFencedCodeBlocks(markdown);
+  const cells = [];
+
+  for (const line of prose.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("|")) continue;
+    const rawCells = trimmed
+      .replace(/^\|/, "")
+      .replace(/\|$/, "")
+      .split(/(?<!\\)\|/)
+      .map((cell) => cell.trim());
+    if (rawCells.length < 2) continue;
+    const firstCell = rawCells[0];
+    if (extractBacktickTokens(firstCell).has("api_docs_parity")) {
+      cells.push(firstCell);
+    }
+  }
+
+  return cells;
+}
+
+export function extractAgentsCiMatrixRootExclusionsClause(markdown) {
+  const prose = stripFencedCodeBlocks(markdown);
+
+  for (const line of prose.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("|")) continue;
+    const rawCells = trimmed
+      .replace(/^\|/, "")
+      .replace(/\|$/, "")
+      .split(/(?<!\\)\|/)
+      .map((cell) => cell.trim());
+    if (rawCells.length < 2) continue;
+    const firstCell = rawCells[0];
+    const match = firstCell.match(/\broot\s+Markdown\s+except\b/i);
+    if (match && match.index !== undefined) {
+      return firstCell.slice(match.index);
+    }
+  }
+
+  return null;
+}
+
+export function extractSecurityTestingApiDocsParityClause(markdown) {
+  const prose = stripFencedCodeBlocks(markdown);
+  const match = prose.match(/`api_docs_parity`\s*\(/);
+  if (!match || match.index === undefined) {
+    return null;
+  }
+  const openParenIndex = prose.indexOf("(", match.index);
+  const segment = extractBalancedParenthesizedSegment(prose, openParenIndex);
+  if (!segment) {
+    return null;
+  }
+  return prose.slice(match.index, openParenIndex + segment.length);
+}
+
 export function extractCiPathFiltersClause(markdown) {
   const prose = stripFencedCodeBlocks(markdown);
 
@@ -1731,6 +1802,11 @@ export function verifyContributorDocsParity({
     .sort();
   const conditionalJobs = getConditionalCiJobs(workflow);
   const watchedApiDocsMarkdownPaths = getWatchedApiDocsParityMarkdownPaths(apiDocsParityPaths);
+  const nonMintlifyWatchedApiDocsMarkdownPaths =
+    getWatchedApiDocsParityNonMintlifyMarkdownPaths(apiDocsParityPaths);
+  const watchedRootMarkdownPaths = nonMintlifyWatchedApiDocsMarkdownPaths.filter(
+    (relPath) => !relPath.includes("/"),
+  );
 
   for (const docRelPath of docPaths) {
     const docAbsPath = path.join(repoRoot, docRelPath);
@@ -1774,6 +1850,47 @@ export function verifyContributorDocsParity({
       }
     }
 
+    if (docRelPath === "AGENTS.md" && nonMintlifyWatchedApiDocsMarkdownPaths.length > 0) {
+      const matrixApiDocsCells = extractAgentsCiMatrixApiDocsParityCells(content);
+      if (matrixApiDocsCells.length === 0) {
+        errors.push(
+          `[contributor-docs] '${docRelPath}' is missing Path-Scoped CI Job Matrix rows for \`api_docs_parity\`. Document the \`api_docs_parity\` path-filter matrix rows in '${docRelPath}'.`,
+        );
+      } else {
+        const matrixApiDocsTokens = new Set();
+        for (const cell of matrixApiDocsCells) {
+          for (const token of extractBacktickTokens(cell)) {
+            matrixApiDocsTokens.add(token);
+          }
+        }
+        for (const apiDocRelPath of nonMintlifyWatchedApiDocsMarkdownPaths) {
+          if (!matrixApiDocsTokens.has(apiDocRelPath)) {
+            errors.push(
+              `[contributor-docs] '${docRelPath}' does not document api-docs-parity watched doc \`${apiDocRelPath}\` in its Path-Scoped CI Job Matrix \`api_docs_parity\` rows. Add \`${apiDocRelPath}\` to an \`api_docs_parity\` matrix row in '${docRelPath}'.`,
+            );
+          }
+        }
+      }
+
+      if (watchedRootMarkdownPaths.length > 0) {
+        const rootExclusionsClause = extractAgentsCiMatrixRootExclusionsClause(content);
+        if (!rootExclusionsClause) {
+          errors.push(
+            `[contributor-docs] '${docRelPath}' is missing the catch-all \`root Markdown except\` exclusion clause in its Path-Scoped CI Job Matrix. Document watched root Markdown exclusions in '${docRelPath}'.`,
+          );
+        } else {
+          const rootExclusionTokens = extractBacktickTokens(rootExclusionsClause);
+          for (const rootDocRelPath of watchedRootMarkdownPaths) {
+            if (!rootExclusionTokens.has(rootDocRelPath)) {
+              errors.push(
+                `[contributor-docs] '${docRelPath}' does not exclude watched root Markdown doc \`${rootDocRelPath}\` in its Path-Scoped CI Job Matrix catch-all row (\`root Markdown except ...\`). Add \`${rootDocRelPath}\` to the catch-all exclusion list in '${docRelPath}'.`,
+              );
+            }
+          }
+        }
+      }
+    }
+
     const ciPathFiltersClause = extractCiPathFiltersClause(content);
     if (!ciPathFiltersClause) {
       errors.push(
@@ -1807,6 +1924,27 @@ export function verifyContributorDocsParity({
       errors.push(
         `[contributor-docs] '${refDocRelPath}' does not document \`ux-docs-parity\`. Add \`ux-docs-parity\` to '${refDocRelPath}'.`,
       );
+    }
+
+    if (
+      refDocRelPath === "docs/security-and-testing.md" &&
+      nonMintlifyWatchedApiDocsMarkdownPaths.length > 0
+    ) {
+      const securityTestingApiDocsClause = extractSecurityTestingApiDocsParityClause(content);
+      if (!securityTestingApiDocsClause) {
+        errors.push(
+          `[contributor-docs] '${refDocRelPath}' is missing an \`api_docs_parity\` path list clause. Document the \`api_docs_parity\` watched paths in '${refDocRelPath}'.`,
+        );
+      } else {
+        const clauseTokens = extractBacktickTokens(securityTestingApiDocsClause);
+        for (const apiDocRelPath of nonMintlifyWatchedApiDocsMarkdownPaths) {
+          if (!clauseTokens.has(apiDocRelPath)) {
+            errors.push(
+              `[contributor-docs] '${refDocRelPath}' does not document api-docs-parity watched doc \`${apiDocRelPath}\` in its \`api_docs_parity\` path list. Add \`${apiDocRelPath}\` to the \`api_docs_parity\` clause in '${refDocRelPath}'.`,
+            );
+          }
+        }
+      }
     }
   }
 

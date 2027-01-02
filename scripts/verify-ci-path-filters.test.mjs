@@ -10,6 +10,8 @@ import {
   discoverUxDocsParityPaths,
   discoverWasmPackOutputWorkspaces,
   EDGE_PUBLISH_SECRET_NAMES,
+  extractAgentsCiMatrixApiDocsParityCells,
+  extractAgentsCiMatrixRootExclusionsClause,
   extractApiDocsParityClause,
   extractBacktickTokens,
   extractBranchRulesetClauses,
@@ -17,8 +19,10 @@ import {
   extractJobEnvironmentName,
   extractReferencedAppWorkspaces,
   extractReusableWorkflowCall,
+  extractSecurityTestingApiDocsParityClause,
   getConditionalCiJobs,
   getWatchedApiDocsParityMarkdownPaths,
+  getWatchedApiDocsParityNonMintlifyMarkdownPaths,
   parseCiWorkflow,
   parseLefthookCommand,
   RELEASE_GOVERNANCE_DOC_PATHS,
@@ -808,20 +812,35 @@ describe("verifyContributorDocsParity", () => {
     "crates/turq-server/src/*.rs",
   ];
 
+  const sampleAgentsCiMatrix = [
+    "| Changed Paths (`changes` output) | CI Jobs Triggered | Matching Local Verification Steps |",
+    "| :-- | :-- | :-- |",
+    "| `docs/architecture.md`, `README.md`, `.env.example` (`api_docs_parity`) | `api-docs-parity` | `pnpm verify:api-docs` |",
+    "| `docs/security-and-testing.md` (`api_docs_parity`, `security_docs_parity`) | `api-docs-parity`, `security-docs-parity` | `pnpm verify:api-docs` |",
+    "| Other non-code/non-Mintlify files (e.g., `docs/` except `docs/architecture.md`, root Markdown except `README.md`, `.github/PULL_REQUEST_TEMPLATE.md`) | `frontend-format`, `changes`, and `ci-status` only (heavy jobs skipped) | `pnpm format:check` |",
+  ].join("\n");
+
   const completeContributorDoc = [
     "Packages: `packages/eslint-config` and `packages/wallet-core`.",
     "Conditional CI jobs: `rust-lint-and-test`, `security-docs-parity`.",
     "Hooks: `ci-path-filters` (`node scripts/verify-ci-path-filters.mjs` on `.github/workflows/release-governance-check.yml`, `.github/release-governance.json`), `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`), `security-docs-parity` (`node scripts/verify-security-docs-parity.mjs` on `docs/security-and-testing.md`).",
   ].join("\n");
 
+  const completeAgentsDoc = [completeContributorDoc, sampleAgentsCiMatrix].join("\n");
+
   const completeUxRefDoc =
     "UX Docs Parity (`ux-docs-parity`): `pnpm --filter @turq/wallet-ui exec vitest run src/lib/__tests__/ux-docs-parity.test.ts`.";
 
+  const completeSecurityTestingDoc = [
+    "- **API Docs & OpenAPI Parity (`pnpm verify:api-docs`):** runs on `api_docs_parity` (`.env.example`, `README.md`, `docs/architecture.md`, `docs/security-and-testing.md`).",
+    completeUxRefDoc,
+  ].join("\n");
+
   function makeCompleteFiles(overrides = {}) {
     return {
-      "AGENTS.md": completeContributorDoc,
+      "AGENTS.md": completeAgentsDoc,
       "CONTRIBUTING.md": completeContributorDoc,
-      "docs/security-and-testing.md": completeUxRefDoc,
+      "docs/security-and-testing.md": completeSecurityTestingDoc,
       ".github/PULL_REQUEST_TEMPLATE.md": completeUxRefDoc,
       ...overrides,
     };
@@ -877,6 +896,7 @@ echo "\`ignored-token\`"
       "Packages: `packages/wallet-core`.",
       "Jobs: `rust-lint-and-test`, `security-docs-parity`.",
       "Hooks: `ci-path-filters` (`node scripts/verify-ci-path-filters.mjs` on `.github/workflows/release-governance-check.yml`, `.github/release-governance.json`), `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`).",
+      sampleAgentsCiMatrix,
     ].join("\n");
 
     withTempRepo(makeCompleteFiles({ "AGENTS.md": missingPkgDoc }), (tmpDir) => {
@@ -922,8 +942,9 @@ echo "\`ignored-token\`"
       "README.md",
     ]) {
       const docWithoutPath = completeContributorDoc.replace(`\`${omittedDoc}\``, "");
+      const agentsWithoutPathInHook = [docWithoutPath, sampleAgentsCiMatrix].join("\n");
 
-      withTempRepo(makeCompleteFiles({ "AGENTS.md": docWithoutPath }), (tmpDir) => {
+      withTempRepo(makeCompleteFiles({ "AGENTS.md": agentsWithoutPathInHook }), (tmpDir) => {
         const errors = verifyContributorDocsParity({
           workflow,
           workspaces: sampleWorkspaces,
@@ -980,6 +1001,7 @@ echo "\`ignored-token\`"
       "Packages: `packages/eslint-config` and `packages/wallet-core`.",
       "Conditional CI jobs: `rust-lint-and-test`, `security-docs-parity`.",
       "Hook runs `node scripts/verify-ci-path-filters.mjs` (`ci-path-filters`) for staged `.github/workflows/release-governance-check.yml` and `.github/release-governance.json`, `node scripts/verify-api-docs-parity.mjs` (`api-docs-parity`) for staged `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`, `node scripts/verify-security-docs-parity.mjs` (`security-docs-parity`) for staged `mintlify/post-quantum-security.mdx`.",
+      sampleAgentsCiMatrix,
     ].join("\n");
 
     const agentsPresentInApiClause = agentsMissingInApiClause.replace(
@@ -1044,6 +1066,7 @@ echo "\`ignored-token\`"
       "Conditional CI jobs: `rust-lint-and-test`, `security-docs-parity`.",
       "Hooks: `ci-path-filters` (`node scripts/verify-ci-path-filters.mjs` on `.github/workflows/release-governance-check.yml`, `.github/release-governance.json`).",
       "Docs mentioned elsewhere: `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`.",
+      sampleAgentsCiMatrix,
     ].join("\n");
 
     withTempRepo(makeCompleteFiles({ "AGENTS.md": docWithoutApiClause }), (tmpDir) => {
@@ -1092,6 +1115,7 @@ echo "\`ignored-token\`"
       "Packages: `packages/eslint-config` and `packages/wallet-core`.",
       "Conditional CI jobs: `rust-lint-and-test`, `security-docs-parity`.",
       "Hook runs `node scripts/verify-ci-path-filters.mjs` (`ci-path-filters`) for staged `lefthook.yml`, `node scripts/verify-api-docs-parity.mjs` (`api-docs-parity`) for staged `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`, and `scripts-test` for `.github/release-governance.json` plus `.github/workflows/release-governance-check.yml`.",
+      sampleAgentsCiMatrix,
     ].join("\n");
 
     const contributingOutsideClause = [
@@ -1159,7 +1183,7 @@ echo "\`ignored-token\`"
   it("reports a clear parity failure when ux-docs-parity is omitted from docs/security-and-testing.md or .github/PULL_REQUEST_TEMPLATE.md", () => {
     const workflow = parseCiWorkflow(makeConditionalJobsCiYaml());
     const docWithoutUxParity =
-      "Verification: `pnpm verify:api-docs` and `pnpm verify:security-docs`.";
+      "Verification: `pnpm verify:api-docs` on `api_docs_parity` (`.env.example`, `README.md`, `docs/architecture.md`, `docs/security-and-testing.md`) and `pnpm verify:security-docs`.";
 
     for (const refDoc of UX_DOCS_PARITY_REFERENCE_DOC_PATHS) {
       withTempRepo(makeCompleteFiles({ [refDoc]: docWithoutUxParity }), (tmpDir) => {
@@ -1210,6 +1234,167 @@ echo "\`ignored-token\`"
       assert.match(errors[0], /CONTRIBUTING\.md/);
       assert.match(errors[0], /does not exist/);
     });
+  });
+
+  it("extracts AGENTS.md CI matrix api_docs_parity cells, catch-all root exclusions, and docs/security-and-testing.md api_docs_parity clause while ignoring fenced code blocks", () => {
+    const fencedOnly = [
+      "```markdown",
+      "| `AGENTS.md` (`api_docs_parity`) | `api-docs-parity` | `pnpm verify:api-docs` |",
+      "| Other files (root Markdown except `AGENTS.md`) | skipped | check |",
+      "`api_docs_parity` (`AGENTS.md`, `README.md`)",
+      "```",
+    ].join("\n");
+    assert.deepEqual(extractAgentsCiMatrixApiDocsParityCells(fencedOnly), []);
+    assert.equal(extractAgentsCiMatrixRootExclusionsClause(fencedOnly), null);
+    assert.equal(extractSecurityTestingApiDocsParityClause(fencedOnly), null);
+
+    const cells = extractAgentsCiMatrixApiDocsParityCells(sampleAgentsCiMatrix);
+    assert.equal(cells.length, 2);
+    assert.ok(cells[0].includes("docs/architecture.md"));
+    assert.ok(cells[1].includes("docs/security-and-testing.md"));
+
+    const rootClause = extractAgentsCiMatrixRootExclusionsClause(sampleAgentsCiMatrix);
+    assert.ok(rootClause);
+    assert.ok(rootClause.includes("README.md"));
+    assert.ok(!rootClause.includes("docs/architecture.md"));
+
+    const secClause = extractSecurityTestingApiDocsParityClause(completeSecurityTestingDoc);
+    assert.ok(secClause);
+    assert.ok(secClause.includes("README.md"));
+    assert.ok(secClause.includes("docs/security-and-testing.md"));
+  });
+
+  it("excludes mintlify/ paths from getWatchedApiDocsParityNonMintlifyMarkdownPaths", () => {
+    const paths = [
+      ...sampleApiDocsParityPaths,
+      "AGENTS.md",
+      "mintlify/api-reference.mdx",
+      "mintlify/skill.md",
+    ];
+    assert.deepEqual(getWatchedApiDocsParityNonMintlifyMarkdownPaths(paths), [
+      "AGENTS.md",
+      "README.md",
+      "docs/architecture.md",
+      "docs/security-and-testing.md",
+    ]);
+  });
+
+  it("reports clear parity failures when AGENTS.md is omitted from the AGENTS.md CI matrix row, catch-all root exclusion row, or docs/security-and-testing.md api_docs_parity list", () => {
+    const workflow = parseCiWorkflow(makeConditionalJobsCiYaml());
+    const pathsWithAgents = [
+      ...sampleApiDocsParityPaths,
+      "AGENTS.md",
+      "mintlify/post-quantum-security.mdx",
+      "mintlify/skill.md",
+    ];
+
+    const contributorDocWithAgents = completeContributorDoc.replace(
+      "`README.md`",
+      "`README.md`, `AGENTS.md`, `mintlify/post-quantum-security.mdx`, `mintlify/skill.md`",
+    );
+    const matrixWithAgents = sampleAgentsCiMatrix
+      .replace(
+        "`docs/architecture.md`, `README.md`",
+        "`AGENTS.md`, `docs/architecture.md`, `README.md`",
+      )
+      .replace(
+        "root Markdown except `README.md`",
+        "root Markdown except `README.md` and `AGENTS.md`",
+      );
+    const securityTestingWithAgents = completeSecurityTestingDoc.replace(
+      "`README.md`",
+      "`AGENTS.md`, `README.md`",
+    );
+
+    // Baseline with AGENTS.md everywhere (and Mintlify docs only in the Lefthook hook clause) passes.
+    withTempRepo(
+      makeCompleteFiles({
+        "AGENTS.md": [contributorDocWithAgents, matrixWithAgents].join("\n"),
+        "CONTRIBUTING.md": contributorDocWithAgents,
+        "docs/security-and-testing.md": securityTestingWithAgents,
+      }),
+      (tmpDir) => {
+        const errors = verifyContributorDocsParity({
+          workflow,
+          workspaces: sampleWorkspaces,
+          repoRoot: tmpDir,
+          apiDocsParityPaths: pathsWithAgents,
+        });
+        assert.deepEqual(errors, []);
+      },
+    );
+
+    // 1. Missing AGENTS.md in the AGENTS.md CI matrix api_docs_parity row.
+    const matrixMissingAgentsRow = matrixWithAgents.replace("`AGENTS.md`, ", "");
+    withTempRepo(
+      makeCompleteFiles({
+        "AGENTS.md": [contributorDocWithAgents, matrixMissingAgentsRow].join("\n"),
+        "CONTRIBUTING.md": contributorDocWithAgents,
+        "docs/security-and-testing.md": securityTestingWithAgents,
+      }),
+      (tmpDir) => {
+        const errors = verifyContributorDocsParity({
+          workflow,
+          workspaces: sampleWorkspaces,
+          repoRoot: tmpDir,
+          apiDocsParityPaths: pathsWithAgents,
+        });
+        assert.equal(errors.length, 1);
+        assert.match(errors[0], /AGENTS\.md/);
+        assert.match(errors[0], /Path-Scoped CI Job Matrix `api_docs_parity` rows/);
+        assert.match(errors[0], /`AGENTS\.md`/);
+      },
+    );
+
+    // 2. Missing AGENTS.md in the AGENTS.md catch-all root Markdown exclusion row.
+    const matrixMissingRootExclusion = matrixWithAgents.replace(
+      "root Markdown except `README.md` and `AGENTS.md`",
+      "root Markdown except `README.md`",
+    );
+    withTempRepo(
+      makeCompleteFiles({
+        "AGENTS.md": [contributorDocWithAgents, matrixMissingRootExclusion].join("\n"),
+        "CONTRIBUTING.md": contributorDocWithAgents,
+        "docs/security-and-testing.md": securityTestingWithAgents,
+      }),
+      (tmpDir) => {
+        const errors = verifyContributorDocsParity({
+          workflow,
+          workspaces: sampleWorkspaces,
+          repoRoot: tmpDir,
+          apiDocsParityPaths: pathsWithAgents,
+        });
+        assert.equal(errors.length, 1);
+        assert.match(errors[0], /AGENTS\.md/);
+        assert.match(errors[0], /catch-all row/);
+        assert.match(errors[0], /`AGENTS\.md`/);
+      },
+    );
+
+    // 3. Missing AGENTS.md in docs/security-and-testing.md api_docs_parity list (even if mentioned elsewhere).
+    const securityTestingMissingAgentsInList = [
+      completeSecurityTestingDoc,
+      "Other table referencing `README.md` / `AGENTS.md`.",
+    ].join("\n");
+    withTempRepo(
+      makeCompleteFiles({
+        "AGENTS.md": [contributorDocWithAgents, matrixWithAgents].join("\n"),
+        "CONTRIBUTING.md": contributorDocWithAgents,
+        "docs/security-and-testing.md": securityTestingMissingAgentsInList,
+      }),
+      (tmpDir) => {
+        const errors = verifyContributorDocsParity({
+          workflow,
+          workspaces: sampleWorkspaces,
+          repoRoot: tmpDir,
+          apiDocsParityPaths: pathsWithAgents,
+        });
+        assert.equal(errors.length, 1);
+        assert.match(errors[0], /docs\/security-and-testing\.md/);
+        assert.match(errors[0], /`api_docs_parity` path list/);
+        assert.match(errors[0], /`AGENTS\.md`/);
+      },
+    );
   });
 
   it("passes against the live repository AGENTS.md, CONTRIBUTING.md, docs/security-and-testing.md, .github/PULL_REQUEST_TEMPLATE.md, and ci.yml", () => {
