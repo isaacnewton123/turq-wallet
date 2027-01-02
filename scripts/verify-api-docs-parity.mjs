@@ -49,6 +49,12 @@
  * 19. `deployAccount` (`403`/`409`) and `fundAccount` (`403`) OpenAPI error responses.
  * 20. `TURQ_PREPARE_*` and `TURQ_PAIRING_*` hourly rate limits across `.env.example`,
  *     `mintlify/openapi.yaml`, `mintlify/api-reference.mdx`, and `docs/architecture.md`.
+ * 21. `turq-agent-demo` CLI `--flag` match arms (`crates/turq-agent-demo/src/lib.rs`) parity
+ *     across `README.md`, `AGENTS.md`, `docs/mcp-protocol.md`, and `mintlify/agent-mcp-setup.mdx`.
+ * 22. `EndpointRateLimiter::check_mcp` (`crates/turq-server/src/rate_limit.rs`) and
+ *     `rmcp::transport::streamable_http_server::StreamableHttpService` (`crates/turq-server/src/mcp.rs`)
+ *     symbol parity across `docs/architecture.md`, `docs/mcp-protocol.md`, and
+ *     `docs/security-and-testing.md`.
  *
  * Usage:
  *   node scripts/verify-api-docs-parity.mjs [--repo-root <path>] [--openapi <path>] [--api-reference <path>]
@@ -62,7 +68,9 @@ const REPO_ROOT = path.resolve(__dirname, "..");
 
 const DEFAULT_OPENAPI_REL = "mintlify/openapi.yaml";
 const DEFAULT_API_REF_REL = "mintlify/api-reference.mdx";
+const MINTLIFY_ARCHITECTURE_DOC_REL = "mintlify/architecture.mdx";
 const POST_QUANTUM_SECURITY_DOC_REL = "mintlify/post-quantum-security.mdx";
+const AGENTS_DOC_REL = "AGENTS.md";
 const ARCHITECTURE_DOC_REL = "docs/architecture.md";
 const SECURITY_TESTING_DOC_REL = "docs/security-and-testing.md";
 const README_DOC_REL = "README.md";
@@ -70,6 +78,19 @@ const ENV_EXAMPLE_REL = ".env.example";
 const EXTENSION_PACKAGE_JSON_REL = "apps/extension/package.json";
 const SKILL_MD_REL = "mintlify/skill.md";
 const PARITY_SCRIPT_REL = "scripts/verify-api-docs-parity.mjs";
+const AGENT_DEMO_LIB_REL = "crates/turq-agent-demo/src/lib.rs";
+const AGENT_DEMO_CARGO_REL = "crates/turq-agent-demo/Cargo.toml";
+const AGENT_CLI_DOC_PATHS = [
+  README_DOC_REL,
+  AGENTS_DOC_REL,
+  "docs/mcp-protocol.md",
+  "mintlify/agent-mcp-setup.mdx",
+];
+const RATE_LIMITER_DOC_PATHS = [
+  ARCHITECTURE_DOC_REL,
+  "docs/mcp-protocol.md",
+  SECURITY_TESTING_DOC_REL,
+];
 const MCP_SEP41_DOC_PATHS = [
   "docs/mcp-protocol.md",
   "mintlify/mcp-tools-reference.mdx",
@@ -111,7 +132,9 @@ export const API_DOCS_PARITY_PATHS = Object.freeze([
   ENV_EXAMPLE_REL,
   DEFAULT_OPENAPI_REL,
   DEFAULT_API_REF_REL,
+  MINTLIFY_ARCHITECTURE_DOC_REL,
   POST_QUANTUM_SECURITY_DOC_REL,
+  AGENTS_DOC_REL,
   ARCHITECTURE_DOC_REL,
   SECURITY_TESTING_DOC_REL,
   README_DOC_REL,
@@ -119,6 +142,8 @@ export const API_DOCS_PARITY_PATHS = Object.freeze([
   EXTENSION_PACKAGE_JSON_REL,
   SKILL_MD_REL,
   PARITY_SCRIPT_REL,
+  AGENT_DEMO_LIB_REL,
+  AGENT_DEMO_CARGO_REL,
   "crates/turq-crypto/src/signing.rs",
   "crates/turq-server/src/*.rs",
   "crates/turq-types/src/dapps.rs",
@@ -2049,6 +2074,167 @@ function verifyPrepareAndPairingLimitsParity(
   }
 }
 
+function extractBraceBlock(source, openBraceIndex) {
+  if (openBraceIndex < 0 || source[openBraceIndex] !== "{") return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = openBraceIndex; i < source.length; i += 1) {
+    const ch = source[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === "{") {
+      depth += 1;
+    } else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return source.slice(openBraceIndex + 1, i);
+      }
+    }
+  }
+  return null;
+}
+
+export function extractAgentDemoCliFlags(agentDemoLibRs) {
+  const fnMatch = agentDemoLibRs.match(/\bfn\s+from_args_and_env\b[\s\S]*?\{/);
+  if (!fnMatch || fnMatch.index === undefined) return null;
+  const fnBody = extractBraceBlock(agentDemoLibRs, fnMatch.index + fnMatch[0].length - 1);
+  if (!fnBody) return null;
+
+  const matchHeader = fnBody.match(/\bmatch\s+flag\.as_str\(\)\s*\{/);
+  if (!matchHeader || matchHeader.index === undefined) return null;
+  const matchBody = extractBraceBlock(fnBody, matchHeader.index + matchHeader[0].length - 1);
+  if (!matchBody) return null;
+
+  const flags = [];
+  const seen = new Set();
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let topLevel = "";
+  for (let i = 0; i < matchBody.length; i += 1) {
+    const ch = matchBody[i];
+    if (inString) {
+      if (depth === 0) topLevel += ch;
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      if (depth === 0) topLevel += ch;
+    } else if (ch === "{") {
+      depth += 1;
+    } else if (ch === "}") {
+      depth = Math.max(0, depth - 1);
+    } else if (depth === 0) {
+      topLevel += ch;
+    }
+  }
+
+  for (const arm of topLevel.matchAll(/((?:"--[a-z0-9-]+"(?:\s*\|\s*"--[a-z0-9-]+")*))\s*=>/g)) {
+    for (const lit of arm[1].matchAll(/"(--[a-z0-9-]+)"/g)) {
+      if (!seen.has(lit[1])) {
+        seen.add(lit[1]);
+        flags.push(lit[1]);
+      }
+    }
+  }
+
+  return flags.length > 0 ? flags : null;
+}
+
+function verifyAgentDemoCliFlagsParity(agentDemoLibRs, errors, repoRoot = REPO_ROOT) {
+  const cliFlags = extractAgentDemoCliFlags(agentDemoLibRs);
+  if (!cliFlags) {
+    errors.push(
+      `[${AGENT_DEMO_LIB_REL}] Could not extract CLI --flag match arms from DemoConfig::from_args_and_env.`,
+    );
+    return [];
+  }
+
+  for (const relPath of AGENT_CLI_DOC_PATHS) {
+    const content = readRepoFile(repoRoot, relPath);
+    for (const flag of cliFlags) {
+      if (!content.includes(flag)) {
+        errors.push(
+          `[${relPath}] Missing live turq-agent-demo CLI flag "${flag}" (defined in ${AGENT_DEMO_LIB_REL}).`,
+        );
+      }
+    }
+  }
+
+  return cliFlags;
+}
+
+function verifyMcpSymbolParity(rateLimitRs, mcpRs, architectureMd, errors, repoRoot = REPO_ROOT) {
+  const verifiedSymbols = [];
+  const hasEndpointRateLimiter = /\bpub\s+struct\s+EndpointRateLimiter\b/.test(rateLimitRs);
+  const hasCheckMcp = /\bpub\s+fn\s+check_mcp\s*\(/.test(rateLimitRs);
+
+  if (!hasEndpointRateLimiter || !hasCheckMcp) {
+    errors.push(
+      "[rate_limit.rs] Expected pub struct EndpointRateLimiter and pub fn check_mcp in crates/turq-server/src/rate_limit.rs.",
+    );
+  } else {
+    verifiedSymbols.push("EndpointRateLimiter::check_mcp");
+    for (const relPath of RATE_LIMITER_DOC_PATHS) {
+      const content =
+        relPath === ARCHITECTURE_DOC_REL ? architectureMd : readRepoFile(repoRoot, relPath);
+      if (/(?<![A-Za-z0-9_])RateLimiter::check_mcp\b/.test(content)) {
+        errors.push(
+          `[${relPath}] Contains stale symbol "RateLimiter::check_mcp"; use "EndpointRateLimiter::check_mcp".`,
+        );
+      }
+      if (!content.includes("EndpointRateLimiter::check_mcp")) {
+        errors.push(
+          `[${relPath}] Missing live rate limiter symbol "EndpointRateLimiter::check_mcp".`,
+        );
+      }
+    }
+  }
+
+  const importsStreamableHttpServiceDirect =
+    /transport::streamable_http_server::[\s\S]*?\bStreamableHttpService\b/.test(mcpRs) &&
+    !/streamable_http_server::tower::StreamableHttpService\b/.test(mcpRs);
+  if (!importsStreamableHttpServiceDirect) {
+    errors.push(
+      "[mcp.rs] Expected rmcp::transport::streamable_http_server::StreamableHttpService import in crates/turq-server/src/mcp.rs.",
+    );
+  } else {
+    verifiedSymbols.push("rmcp::transport::streamable_http_server::StreamableHttpService");
+    if (architectureMd.includes("streamable_http_server::tower::StreamableHttpService")) {
+      errors.push(
+        `[${ARCHITECTURE_DOC_REL}] Contains stale path "streamable_http_server::tower::StreamableHttpService"; use "rmcp::transport::streamable_http_server::StreamableHttpService".`,
+      );
+    }
+    if (
+      !architectureMd.includes("rmcp::transport::streamable_http_server::StreamableHttpService")
+    ) {
+      errors.push(
+        `[${ARCHITECTURE_DOC_REL}] Missing live MCP service path "rmcp::transport::streamable_http_server::StreamableHttpService".`,
+      );
+    }
+  }
+
+  return verifiedSymbols;
+}
+
 export function verifyApiDocsParity(repoRoot = REPO_ROOT, options = {}) {
   const openapiFile = options.openapiFile ?? path.join(repoRoot, DEFAULT_OPENAPI_REL);
   const apiRefFile = options.apiRefFile ?? path.join(repoRoot, DEFAULT_API_REF_REL);
@@ -2058,10 +2244,14 @@ export function verifyApiDocsParity(repoRoot = REPO_ROOT, options = {}) {
   const signingRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-crypto/src/signing.rs"));
   const configRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-server/src/config.rs"));
   const mcpRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-server/src/mcp.rs"));
+  const rateLimitRs = readRepoFile(repoRoot, "crates/turq-server/src/rate_limit.rs").split(
+    /^#\[cfg\(test\)\]\s*\nmod tests\b/m,
+  )[0];
   const routesRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-server/src/routes.rs"));
   const dbRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-server/src/db.rs"));
   const errorRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-server/src/error.rs"));
   const xdrGuardRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-server/src/xdr_guard.rs"));
+  const agentDemoLibRs = stripTestModule(readRepoFile(repoRoot, AGENT_DEMO_LIB_REL));
   const dappsRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-types/src/dapps.rs"));
   const auditRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-types/src/audit.rs"));
   const sep41Rs = stripTestModule(readRepoFile(repoRoot, "crates/turq-types/src/sep41.rs"));
@@ -2099,6 +2289,14 @@ export function verifyApiDocsParity(repoRoot = REPO_ROOT, options = {}) {
     envMap,
     errors,
   );
+  const agentDemoCliFlags = verifyAgentDemoCliFlagsParity(agentDemoLibRs, errors, repoRoot);
+  const mcpSymbolsVerified = verifyMcpSymbolParity(
+    rateLimitRs,
+    mcpRs,
+    architectureMd,
+    errors,
+    repoRoot,
+  );
 
   return {
     errors,
@@ -2113,6 +2311,8 @@ export function verifyApiDocsParity(repoRoot = REPO_ROOT, options = {}) {
       adminAuthEnvVarsChecked,
       adminAuthOperationsChecked,
       skillVersion,
+      agentDemoCliFlags,
+      mcpSymbolsVerified,
     },
   };
 }
@@ -2130,7 +2330,7 @@ function verify() {
   }
 
   console.log(
-    `API docs / OpenAPI parity check passed (${summary.errorCodesChecked} live AppError codes, signing constants, response/request schemas, ${summary.sep41Methods.length} SEP-41 amount methods [${summary.sep41Methods.join(", ")}], ${summary.sep41RecipientMethods.length} SEP-41 recipient methods [${summary.sep41RecipientMethods.join(", ")}], ${summary.mcpEnvVarsChecked} TURQ_MCP_* env defaults, ${summary.mcpBodyLimitKiB} KiB /mcp body limit, ${summary.publicRpcEnvVarsChecked} public RPC/health env defaults across ${summary.publicRpcOperationsChecked} public OpenAPI operations, ${summary.adminAuthEnvVarsChecked} admin auth env defaults across ${summary.adminAuthOperationsChecked} admin/sponsor OpenAPI operations, and skill version ${summary.skillVersion} verified).`,
+    `API docs / OpenAPI parity check passed (${summary.errorCodesChecked} live AppError codes, signing constants, response/request schemas, ${summary.sep41Methods.length} SEP-41 amount methods [${summary.sep41Methods.join(", ")}], ${summary.sep41RecipientMethods.length} SEP-41 recipient methods [${summary.sep41RecipientMethods.join(", ")}], ${summary.mcpEnvVarsChecked} TURQ_MCP_* env defaults, ${summary.mcpBodyLimitKiB} KiB /mcp body limit, ${summary.publicRpcEnvVarsChecked} public RPC/health env defaults across ${summary.publicRpcOperationsChecked} public OpenAPI operations, ${summary.adminAuthEnvVarsChecked} admin auth env defaults across ${summary.adminAuthOperationsChecked} admin/sponsor OpenAPI operations, ${summary.agentDemoCliFlags.length} turq-agent-demo CLI flags [${summary.agentDemoCliFlags.join(", ")}], ${summary.mcpSymbolsVerified.length} MCP symbols [${summary.mcpSymbolsVerified.join(", ")}], and skill version ${summary.skillVersion} verified).`,
   );
 }
 

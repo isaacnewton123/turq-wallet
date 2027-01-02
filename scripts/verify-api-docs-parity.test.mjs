@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 
 import {
   API_DOCS_PARITY_PATHS,
+  extractAgentDemoCliFlags,
   extractRequiredFields,
   extractSep41Methods,
   extractYamlBlock,
@@ -145,6 +146,38 @@ describe("verify-api-docs-parity helpers", () => {
     assert.equal(parsed.get("WITH_EQUALS"), "a=b");
     assert.equal(parsed.has("INVALID_LINE_WITHOUT_EQUALS"), false);
   });
+
+  it("extractAgentDemoCliFlags extracts CLI match arms with nested braces and ignores fallback", () => {
+    const rust = [
+      "impl DemoConfig {",
+      "    pub fn from_args_and_env() {",
+      "        while let Some(flag) = iter.next() {",
+      "            match flag.as_str() {",
+      '                "--mcp-url" => {',
+      '                    cfg.mcp_url = next_flag_value("--mcp-url", &mut iter)?;',
+      "                }",
+      '                "--amount-stroops" => {',
+      "                    if amt <= 0 {",
+      '                        return Err("--not-a-flag".into());',
+      "                    }",
+      "                }",
+      '                "--no-wait" => {',
+      "                    cfg.wait_for_approval = false;",
+      "                }",
+      "                _ => return Err(flag),",
+      "            }",
+      "        }",
+      "    }",
+      "}",
+    ].join("\n");
+
+    assert.deepEqual(extractAgentDemoCliFlags(rust), [
+      "--mcp-url",
+      "--amount-stroops",
+      "--no-wait",
+    ]);
+    assert.equal(extractAgentDemoCliFlags("fn other() {}"), null);
+  });
 });
 
 describe("verify-api-docs-parity", () => {
@@ -158,6 +191,18 @@ describe("verify-api-docs-parity", () => {
     assert.equal(summary.mcpBodyLimitKiB, 256);
     assert.equal(summary.publicRpcEnvVarsChecked, 3);
     assert.equal(summary.publicRpcOperationsChecked, 6);
+    assert.deepEqual(summary.agentDemoCliFlags, [
+      "--mcp-url",
+      "--recipient",
+      "--audit-address",
+      "--amount-stroops",
+      "--poll-timeout-secs",
+      "--no-wait",
+    ]);
+    assert.deepEqual(summary.mcpSymbolsVerified, [
+      "EndpointRateLimiter::check_mcp",
+      "rmcp::transport::streamable_http_server::StreamableHttpService",
+    ]);
     assert.equal(summary.adminAuthEnvVarsChecked, 2);
     assert.equal(summary.adminAuthOperationsChecked, 12);
     assert.match(summary.skillVersion, /^\d+\.\d+\.\d+/);
@@ -660,6 +705,125 @@ describe("verify-api-docs-parity", () => {
           err.includes("[mintlify/api-reference.mdx]") &&
           err.includes("POST /api/v1/pairing/start") &&
           err.includes('"30/h"'),
+      ),
+    );
+  });
+
+  it("fails when a live turq-agent-demo CLI flag is missing from docs", (t) => {
+    const fixtureMissingDocFlag = createFixtureRepo(t);
+    mutateFile(fixtureMissingDocFlag, "README.md", (src) => src.replaceAll("--no-wait", "--skip"));
+    mutateFile(fixtureMissingDocFlag, "AGENTS.md", (src) =>
+      src.replaceAll("--poll-timeout-secs", "--timeout"),
+    );
+    mutateFile(fixtureMissingDocFlag, "docs/mcp-protocol.md", (src) =>
+      src.replaceAll("--audit-address", "--audit"),
+    );
+    mutateFile(fixtureMissingDocFlag, "mintlify/agent-mcp-setup.mdx", (src) =>
+      src.replaceAll("--amount-stroops", "--amount"),
+    );
+
+    const missingResult = verifyApiDocsParity(fixtureMissingDocFlag);
+    assert.ok(
+      missingResult.errors.some(
+        (err) =>
+          err.includes("[README.md]") &&
+          err.includes('Missing live turq-agent-demo CLI flag "--no-wait"'),
+      ),
+    );
+    assert.ok(
+      missingResult.errors.some(
+        (err) =>
+          err.includes("[AGENTS.md]") &&
+          err.includes('Missing live turq-agent-demo CLI flag "--poll-timeout-secs"'),
+      ),
+    );
+    assert.ok(
+      missingResult.errors.some(
+        (err) =>
+          err.includes("[docs/mcp-protocol.md]") &&
+          err.includes('Missing live turq-agent-demo CLI flag "--audit-address"'),
+      ),
+    );
+    assert.ok(
+      missingResult.errors.some(
+        (err) =>
+          err.includes("[mintlify/agent-mcp-setup.mdx]") &&
+          err.includes('Missing live turq-agent-demo CLI flag "--amount-stroops"'),
+      ),
+    );
+
+    const fixtureNewRustFlag = createFixtureRepo(t);
+    mutateFile(fixtureNewRustFlag, "crates/turq-agent-demo/src/lib.rs", (src) =>
+      src.replace(
+        '"--no-wait" => {\n                    cfg.wait_for_approval = false;\n                }',
+        '"--no-wait" => {\n                    cfg.wait_for_approval = false;\n                }\n                "--json" => {\n                    cfg.wait_for_approval = false;\n                }',
+      ),
+    );
+
+    const newFlagResult = verifyApiDocsParity(fixtureNewRustFlag);
+    for (const relPath of [
+      "README.md",
+      "AGENTS.md",
+      "docs/mcp-protocol.md",
+      "mintlify/agent-mcp-setup.mdx",
+    ]) {
+      assert.ok(
+        newFlagResult.errors.some(
+          (err) =>
+            err.includes(`[${relPath}]`) &&
+            err.includes('Missing live turq-agent-demo CLI flag "--json"'),
+        ),
+        `Expected missing --json flag error for ${relPath}`,
+      );
+    }
+  });
+
+  it("fails on stale RateLimiter::check_mcp references in MCP and security docs", (t) => {
+    const fixtureRoot = createFixtureRepo(t);
+    for (const relPath of [
+      "docs/architecture.md",
+      "docs/mcp-protocol.md",
+      "docs/security-and-testing.md",
+    ]) {
+      mutateFile(fixtureRoot, relPath, (src) =>
+        src.replace("EndpointRateLimiter::check_mcp", "RateLimiter::check_mcp"),
+      );
+    }
+
+    const { errors } = verifyApiDocsParity(fixtureRoot);
+    for (const relPath of [
+      "docs/architecture.md",
+      "docs/mcp-protocol.md",
+      "docs/security-and-testing.md",
+    ]) {
+      assert.ok(
+        errors.some(
+          (err) =>
+            err.includes(`[${relPath}]`) &&
+            err.includes('Contains stale symbol "RateLimiter::check_mcp"'),
+        ),
+        `Expected stale RateLimiter::check_mcp error for ${relPath}`,
+      );
+    }
+  });
+
+  it("fails on stale ::tower::StreamableHttpService reference in docs/architecture.md", (t) => {
+    const fixtureRoot = createFixtureRepo(t);
+    mutateFile(fixtureRoot, "docs/architecture.md", (src) =>
+      src.replace(
+        "rmcp::transport::streamable_http_server::StreamableHttpService",
+        "rmcp::transport::streamable_http_server::tower::StreamableHttpService",
+      ),
+    );
+
+    const { errors } = verifyApiDocsParity(fixtureRoot);
+    assert.ok(
+      errors.some(
+        (err) =>
+          err.includes("[docs/architecture.md]") &&
+          err.includes(
+            'Contains stale path "streamable_http_server::tower::StreamableHttpService"',
+          ),
       ),
     );
   });

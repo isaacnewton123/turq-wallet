@@ -197,7 +197,7 @@ jobs:
                 apps/pulse/*)
                   pulse=true
                   ;;
-                docs/mcp-protocol.md|docs/architecture.md|README.md|.env.example)
+                AGENTS.md|docs/mcp-protocol.md|docs/architecture.md|README.md|.env.example)
                   api_docs_parity=true
                   ;;
                 docs/security-and-testing.md)

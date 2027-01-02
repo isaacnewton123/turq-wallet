@@ -90,7 +90,7 @@ async function setViewportAndPointerMode(
   expect(pointerState.targetSize).toBe(viewport.pointer === "coarse" ? "44px" : "24px");
 }
 
-async function waitForDetailsTransitionsToSettle(browser: {
+async function waitForTransitionsToSettle(browser: {
   evaluate: <T>(fn: () => Promise<T> | T) => Promise<T>;
 }): Promise<void> {
   await browser.evaluate(async () => {
@@ -434,6 +434,7 @@ describe(
       await screen.getByTestId("token-detail-sheet").waitFor();
       await screen.getByTestId("token-detail-tech-details").getByText("Technical details").tap();
       await screen.getByTestId("token-detail-copy-contract").waitFor();
+      await waitForTransitionsToSettle(browser);
 
       for (const viewport of VIEWPORTS) {
         await setViewportAndPointerMode(browser, viewport);
@@ -480,6 +481,7 @@ describe(
       await screen.getByRole("button", "Check account").waitFor();
       await screen.getByText("Sample Testnet accounts").tap();
       await screen.getByRole("button", /USDC Issuer/i).waitFor();
+      await waitForTransitionsToSettle(browser);
 
       for (const viewport of VIEWPORTS) {
         await setViewportAndPointerMode(browser, viewport);
@@ -519,7 +521,7 @@ describe(
 
       await screen.getByText("Advanced cryptography & key settings").tap();
       await screen.getByText("View full 1,952-byte public key hex").waitFor();
-      await waitForDetailsTransitionsToSettle(browser);
+      await waitForTransitionsToSettle(browser);
 
       for (const viewport of VIEWPORTS) {
         await setViewportAndPointerMode(browser, viewport);
@@ -582,6 +584,7 @@ describe(
       await setViewportAndPointerMode(browser, VIEWPORTS[0]);
       await screen.getByTestId("open-key-rotation-btn").tap();
       await screen.getByText("Advanced: rotate to a raw public key").waitFor();
+      await waitForTransitionsToSettle(browser);
       for (const viewport of VIEWPORTS) {
         await setViewportAndPointerMode(browser, viewport);
         const summarySize = await browser.evaluate(() => {
@@ -600,7 +603,7 @@ describe(
 
       await setViewportAndPointerMode(browser, VIEWPORTS[0]);
       await screen.getByText("Advanced: rotate to a raw public key").tap();
-      await waitForDetailsTransitionsToSettle(browser);
+      await waitForTransitionsToSettle(browser);
       for (const viewport of VIEWPORTS) {
         await setViewportAndPointerMode(browser, viewport);
         const ackLabelSize = await browser.evaluate(() => {

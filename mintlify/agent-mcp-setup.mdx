@@ -92,6 +92,23 @@ sequenceDiagram
     }
     ```
   </Tab>
+  <Tab title="Headless CLI">
+    Verify a Streamable HTTP MCP endpoint from the terminal with a pre-issued `TURQ_AGENT_TOKEN` using `crates/turq-agent-demo`. The client calls `list_all_tools`, `turq_get_wallet_overview`, `turq_get_policy_status`, `turq_list_dapps`, optional `turq_audit_classic_account`, `turq_propose_transfer`, optional `turq_get_approval_status` polling, and `turq_list_recent_activity`:
+
+    ```bash Run headless MCP verification
+    TURQ_AGENT_TOKEN="turq_tok_REPLACE_WITH_SCOPED_TOKEN" cargo run -p turq-agent-demo -- \
+      --mcp-url http://127.0.0.1:4000/mcp \
+      --recipient GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF \
+      --amount-stroops 10000000
+    ```
+
+    - `--mcp-url <url>`: Streamable HTTP endpoint (overrides `TURQ_MCP_URL`, default `http://127.0.0.1:4000/mcp`).
+    - `--recipient <address>`: Transfer destination `G...` or `C...` (overrides `TURQ_DEMO_RECIPIENT`, default `GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF`).
+    - `--audit-address <g_address>`: Optional classic `G...` address for `turq_audit_classic_account` (overrides `TURQ_DEMO_AUDIT_ADDRESS`; omitted falls back to `--recipient` when it starts with `G`).
+    - `--amount-stroops <i128>`: Strictly positive transfer amount in stroops (default `10000000`, i.e., `1 XLM`).
+    - `--poll-timeout-secs <u64>`: Positive polling timeout in seconds for `turq_get_approval_status` (default `120`, polled every `2s`).
+    - `--no-wait`: Skip polling `turq_get_approval_status` after queueing the proposal and proceed directly to `turq_list_recent_activity`.
+  </Tab>
 </Tabs>
 
 ---
