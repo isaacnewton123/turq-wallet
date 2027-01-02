@@ -57,7 +57,7 @@ const stellarProvider = turqDetail?.provider ?? null;
 | :--- | :--- | :--- |
 | `getAddress()` | `{ address, publicKeyHex, network }` | Prompts `confirm.html` when unconnected and returns the `C...` Smart Account address. |
 | `getNetwork()` | `{ network, networkPassphrase }` | Maps Testnet passphrase to SEP-43 `"TESTNET"` (`"PUBLIC"` for Mainnet). |
-| `signTransaction(xdr, opts?)` | `{ signedTxXdr, signerAddress, minResourceFeeStroops }` | Connects first if disconnected, validates `opts.address` and `opts.networkPassphrase`, and signs with ML-DSA-65. |
+| `signTransaction(xdr, opts?)` | `{ signedTxXdr, signerAddress, minResourceFeeStroops }` | Connects first if disconnected, validates `opts.address`, forwards `opts.networkPassphrase` for approval risk warnings, and signs with ML-DSA-65. |
 | `signAuthEntry(authEntry, opts?)` | `{ signedAuthEntry, signerAddress, payloadHex, signatureHex }` | `signedAuthEntry` is **base64** of the raw 3,309-byte ML-DSA-65 signature (ready for `@stellar/stellar-sdk` `authorizeEntry`). |
 | `signMessage(message, opts?)` | `{ signedMessage, signerAddress, signatureHex, digestHex, timestamp, publicKeyHex, context, domain, message }` | `signedMessage` is **base64** of the raw 3,309-byte signature alongside full `turq:message:v1` verification metadata. |
 
@@ -67,7 +67,7 @@ const stellarProvider = turqDetail?.provider ?? null;
 | :--- | :--- | :--- |
 | `-1` | `-32002`, `-32603`, internal errors | Pending approval limit reached or internal wallet failure. |
 | `-2` | RPC / network errors | Upstream Horizon, Soroban RPC, or network failure. |
-| `-3` | `-32601`, `-32602`, input/address/passphrase mismatch | Invalid request parameters or requested signer/network mismatch. |
+| `-3` | `-32601`, `-32602`, input/address mismatch, or `signAuthEntry` / `signMessage` passphrase mismatch | Invalid request parameters, requested signer mismatch, or unsupported `opts.networkPassphrase` on `signAuthEntry` / `signMessage`. |
 | `-4` | `4001`, `4100` | User declined, popup closed/expired, or site disconnected during signing. |
 
 ### Legacy `window.turq` provider (backwards compatibility)
@@ -272,7 +272,7 @@ Before signing, Turq Wallet validates the envelope and surfaces any risk warning
 
 ## 4. Web wallet popup and deep-link fallback
 
-When `window.turq` is not installed, open `https://app.turqwallet.xyz/connect` or `https://app.turqwallet.xyz/sign` in a popup window using JSON-RPC 2.0 `window.postMessage` with origin validation. The popup emits `{ type: "turq:ready" }` when loaded so the caller can send its request immediately:
+When neither a SEP-60 (`xyz.turqwallet`) provider nor `window.turq` is available, open `https://app.turqwallet.xyz/connect` or `https://app.turqwallet.xyz/sign` in a popup window using JSON-RPC 2.0 `window.postMessage` with origin validation. The popup emits `{ type: "turq:ready" }` when loaded so the caller can send its request immediately:
 
 ```ts
 export function openTurqWebWallet<T>(
