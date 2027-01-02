@@ -10,7 +10,8 @@ import {
   validateCallbackUrl,
   validateIncomingPostMessageRequest,
   type TurqConnectRequestPayload,
-} from "@turq/wallet-core";
+} from "../turq-connect";
+import { isLoopbackHostname, isLoopbackHttpUrl, isValidHttpEndpointUrl } from "../url-origin";
 
 describe("Turq Connect protocol & security validation", () => {
   it("encodes and decodes base64url request payloads cleanly", () => {
@@ -396,5 +397,28 @@ describe("Turq Connect protocol & security validation", () => {
       }),
     ).toBe("Sample DEX");
     expect(resolveOffchainSignMessageDomain({})).toBe("turqwallet.xyz");
+  });
+
+  it("validates HTTP endpoint URLs and loopback hostnames via shared url-origin helpers", () => {
+    expect(isValidHttpEndpointUrl("https://api.turqwallet.xyz")).toBe(true);
+    expect(isValidHttpEndpointUrl("  http://127.0.0.1:4000/  ")).toBe(true);
+    expect(isValidHttpEndpointUrl("ftp://api.turqwallet.xyz")).toBe(false);
+    expect(isValidHttpEndpointUrl("javascript:alert(1)")).toBe(false);
+    expect(isValidHttpEndpointUrl("null")).toBe(false);
+    expect(isValidHttpEndpointUrl("")).toBe(false);
+
+    expect(isLoopbackHostname("localhost")).toBe(true);
+    expect(isLoopbackHostname("LOCALHOST")).toBe(true);
+    expect(isLoopbackHostname("sub.localhost")).toBe(true);
+    expect(isLoopbackHostname("127.0.0.1")).toBe(true);
+    expect(isLoopbackHostname("::1")).toBe(true);
+    expect(isLoopbackHostname("[::1]")).toBe(true);
+    expect(isLoopbackHostname("api.turqwallet.xyz")).toBe(false);
+
+    expect(isLoopbackHttpUrl("http://localhost:4000/api")).toBe(true);
+    expect(isLoopbackHttpUrl("http://wallet.localhost:4000")).toBe(true);
+    expect(isLoopbackHttpUrl("http://[::1]:4000")).toBe(true);
+    expect(isLoopbackHttpUrl("https://api.turqwallet.xyz")).toBe(false);
+    expect(isLoopbackHttpUrl("not-a-url")).toBe(false);
   });
 });

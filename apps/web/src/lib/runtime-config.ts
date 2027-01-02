@@ -1,4 +1,5 @@
 import { DEFAULT_TESTNET_RPC_URL } from "@turq/wallet-core/stroops-format";
+import { isLoopbackHostname, parseHttpUrl } from "@turq/wallet-core/url-origin";
 
 export interface TurqRuntimeEndpoints {
   apiUrl?: string;
@@ -25,30 +26,13 @@ export function getStellarRpcUrl(): string {
   return process.env.NEXT_PUBLIC_STELLAR_RPC_URL ?? DEFAULT_TESTNET_RPC_URL;
 }
 
-function parseHttpOrigin(rawUrl: string): URL | null {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return null;
-    }
-    if (parsed.origin === "null") {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
+function extractHostname(rawHost: string): string {
+  if (rawHost.startsWith("[")) {
+    const closeIdx = rawHost.indexOf("]");
+    return closeIdx === -1 ? rawHost : rawHost.slice(0, closeIdx + 1);
   }
-}
-
-function isLoopbackHost(hostname: string): boolean {
-  const normalized = hostname.toLowerCase();
-  return (
-    normalized === "localhost" ||
-    normalized.endsWith(".localhost") ||
-    normalized === "127.0.0.1" ||
-    normalized === "[::1]" ||
-    normalized === "::1"
-  );
+  const colonIdx = rawHost.indexOf(":");
+  return colonIdx === -1 ? rawHost : rawHost.slice(0, colonIdx);
 }
 
 /**
@@ -62,10 +46,15 @@ export function resolveRequestOrigin(
   const rawHost =
     requestHeaders.get("x-forwarded-host")?.split(",")[0]?.trim() ||
     requestHeaders.get("host")?.split(",")[0]?.trim();
-  if (rawHost) {
+  if (rawHost && /^[a-zA-Z0-9.:\[\]-]+$/.test(rawHost)) {
     const rawProto = requestHeaders.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
-    const proto = rawProto === "http" || rawProto === "https" ? rawProto : "https";
-    const parsed = parseHttpOrigin(`${proto}://${rawHost}`);
+    const proto =
+      rawProto === "http" || rawProto === "https"
+        ? rawProto
+        : isLoopbackHostname(extractHostname(rawHost))
+          ? "http"
+          : "https";
+    const parsed = parseHttpUrl(`${proto}://${rawHost}`);
     if (parsed) {
       return parsed.origin;
     }
@@ -74,7 +63,7 @@ export function resolveRequestOrigin(
     return undefined;
   }
   const fallbackString = fallbackOrigin instanceof URL ? fallbackOrigin.toString() : fallbackOrigin;
-  return parseHttpOrigin(fallbackString)?.origin;
+  return parseHttpUrl(fallbackString)?.origin;
 }
 
 /**
@@ -86,16 +75,16 @@ export function resolveRequestOrigin(
  */
 export function getPreconnectOrigins(currentOrigin?: string | null): string[] {
   const normalizedCurrentOrigin = currentOrigin
-    ? (parseHttpOrigin(currentOrigin)?.origin ?? null)
+    ? (parseHttpUrl(currentOrigin)?.origin ?? null)
     : null;
   const origins = new Set<string>();
 
   for (const rawUrl of [getTurqApiBaseUrl(), getStellarRpcUrl()]) {
-    const parsed = parseHttpOrigin(rawUrl);
+    const parsed = parseHttpUrl(rawUrl);
     if (!parsed) {
       continue;
     }
-    if (isLoopbackHost(parsed.hostname)) {
+    if (isLoopbackHostname(parsed.hostname)) {
       continue;
     }
     if (normalizedCurrentOrigin && parsed.origin === normalizedCurrentOrigin) {

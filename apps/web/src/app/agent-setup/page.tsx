@@ -7,7 +7,7 @@ import { AgentSetupCard } from "@turq/wallet-ui/agent-setup-card";
 import { compactTextLinkClassName } from "@turq/wallet-ui/compact-target";
 import { useWalletActions } from "@turq/wallet-ui/context/wallet-context";
 import { ReviewCard } from "@turq/wallet-ui/review-card";
-import { buildOneLineAgentPrompt } from "@/lib/agent-setup-prompt";
+import { buildOneLineAgentPrompt } from "@turq/wallet-core/agent-setup-prompt";
 
 const emptySubscribe = () => () => {};
 

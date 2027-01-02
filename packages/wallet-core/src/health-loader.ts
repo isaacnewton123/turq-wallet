@@ -6,51 +6,112 @@ export type HealthRequestPriority = "high" | "low" | "auto";
 
 export interface HealthLoadOptions {
   priority?: HealthRequestPriority;
+  signal?: AbortSignal;
 }
 
-export interface HealthLoaderDeps {
+export interface HealthLoaderDeps<T = HealthResponse> {
   getHealth: (
     baseUrl?: string,
     options?: { signal?: AbortSignal; priority?: HealthRequestPriority },
-  ) => Promise<HealthResponse>;
+  ) => Promise<T>;
   getBaseUrl?: () => string | undefined;
-  onHealth?: (health: HealthResponse, normalizedBaseUrl: string) => void;
+  onHealth?: (health: T, normalizedBaseUrl: string) => void;
   cacheTtlMs?: number;
   now?: () => number;
 }
 
-export interface HealthLoader {
-  ensureHealth: (baseUrl?: string, options?: HealthLoadOptions) => Promise<HealthResponse>;
-  refreshHealth: (baseUrl?: string, options?: HealthLoadOptions) => Promise<HealthResponse>;
+export interface HealthLoader<T = HealthResponse> {
+  ensureHealth: (baseUrl?: string, options?: HealthLoadOptions) => Promise<T>;
+  refreshHealth: (baseUrl?: string, options?: HealthLoadOptions) => Promise<T>;
   cancel: (baseUrl?: string) => void;
 }
 
-interface InFlightHealthEntry {
-  promise: Promise<HealthResponse>;
+interface InFlightHealthEntry<T = HealthResponse> {
+  promise: Promise<T>;
   controller: AbortController;
   cancelled: boolean;
+  unboundedWaiters: number;
+  signalWaiters: Set<AbortSignal>;
 }
 
-interface CachedHealthEntry {
-  health: HealthResponse;
+interface CachedHealthEntry<T = HealthResponse> {
+  health: T;
   fetchedAt: number;
+}
+
+function createAbortError(reason?: unknown): Error {
+  const err = new Error(
+    "Health check cancelled",
+    reason !== undefined ? { cause: reason } : undefined,
+  );
+  err.name = "AbortError";
+  return err;
 }
 
 export function normalizeHealthBaseUrl(url: string | undefined): string {
   return (url ?? "").trim().replace(/\/+$/, "");
 }
 
-export function createHealthLoader(deps: HealthLoaderDeps): HealthLoader {
+export function createHealthLoader<T = HealthResponse>(deps: HealthLoaderDeps<T>): HealthLoader<T> {
   const cacheTtlMs = deps.cacheTtlMs ?? DEFAULT_HEALTH_CACHE_TTL_MS;
   const now = deps.now ?? Date.now;
 
-  const inFlight = new Map<string, InFlightHealthEntry>();
-  const cache = new Map<string, CachedHealthEntry>();
+  const inFlight = new Map<string, InFlightHealthEntry<T>>();
+  const cache = new Map<string, CachedHealthEntry<T>>();
 
-  const abortAndRemoveEntry = (url: string, entry: InFlightHealthEntry) => {
+  const abortAndRemoveEntry = (url: string, entry: InFlightHealthEntry<T>) => {
     entry.cancelled = true;
     inFlight.delete(url);
     entry.controller.abort();
+  };
+
+  const attachWaiter = (
+    targetUrl: string,
+    entry: InFlightHealthEntry<T>,
+    callerSignal?: AbortSignal,
+  ): Promise<T> => {
+    if (!callerSignal) {
+      entry.unboundedWaiters += 1;
+      return entry.promise;
+    }
+
+    entry.signalWaiters.add(callerSignal);
+    return new Promise<T>((resolve, reject) => {
+      let settled = false;
+
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        entry.signalWaiters.delete(callerSignal);
+        if (
+          entry.unboundedWaiters === 0 &&
+          entry.signalWaiters.size === 0 &&
+          inFlight.get(targetUrl) === entry
+        ) {
+          abortAndRemoveEntry(targetUrl, entry);
+        }
+        reject(createAbortError(callerSignal.reason));
+      };
+
+      callerSignal.addEventListener("abort", onAbort, { once: true });
+
+      entry.promise.then(
+        (value) => {
+          if (settled) return;
+          settled = true;
+          callerSignal.removeEventListener("abort", onAbort);
+          entry.signalWaiters.delete(callerSignal);
+          resolve(value);
+        },
+        (err) => {
+          if (settled) return;
+          settled = true;
+          callerSignal.removeEventListener("abort", onAbort);
+          entry.signalWaiters.delete(callerSignal);
+          reject(err);
+        },
+      );
+    });
   };
 
   const evictOtherEndpoints = (targetUrl: string) => {
@@ -87,7 +148,11 @@ export function createHealthLoader(deps: HealthLoaderDeps): HealthLoader {
     baseUrl: string | undefined,
     options: HealthLoadOptions | undefined,
     forceRefresh: boolean,
-  ): Promise<HealthResponse> => {
+  ): Promise<T> => {
+    if (options?.signal?.aborted) {
+      return Promise.reject(createAbortError(options.signal.reason));
+    }
+
     const targetUrl = normalizeHealthBaseUrl(baseUrl ?? deps.getBaseUrl?.());
     evictOtherEndpoints(targetUrl);
 
@@ -97,7 +162,7 @@ export function createHealthLoader(deps: HealthLoaderDeps): HealthLoader {
 
     const existing = inFlight.get(targetUrl);
     if (existing && !existing.cancelled && !existing.controller.signal.aborted) {
-      return existing.promise;
+      return attachWaiter(targetUrl, existing, options?.signal);
     }
 
     if (!forceRefresh) {
@@ -116,17 +181,19 @@ export function createHealthLoader(deps: HealthLoaderDeps): HealthLoader {
         ? { signal: controller.signal, priority: options.priority }
         : { signal: controller.signal };
 
-    let rawPromise: Promise<HealthResponse>;
+    let rawPromise: Promise<T>;
     try {
       rawPromise = deps.getHealth(baseUrl, requestOptions);
     } catch (err) {
       rawPromise = Promise.reject(err);
     }
 
-    const entry: InFlightHealthEntry = {
-      promise: Promise.resolve() as unknown as Promise<HealthResponse>,
+    const entry: InFlightHealthEntry<T> = {
+      promise: Promise.resolve() as unknown as Promise<T>,
       controller,
       cancelled: false,
+      unboundedWaiters: 0,
+      signalWaiters: new Set(),
     };
 
     const promise = rawPromise
@@ -146,13 +213,13 @@ export function createHealthLoader(deps: HealthLoaderDeps): HealthLoader {
     entry.promise = promise;
     inFlight.set(targetUrl, entry);
 
-    return promise;
+    return attachWaiter(targetUrl, entry, options?.signal);
   };
 
-  const ensureHealth = (baseUrl?: string, options?: HealthLoadOptions): Promise<HealthResponse> =>
+  const ensureHealth = (baseUrl?: string, options?: HealthLoadOptions): Promise<T> =>
     load(baseUrl, options, false);
 
-  const refreshHealth = (baseUrl?: string, options?: HealthLoadOptions): Promise<HealthResponse> =>
+  const refreshHealth = (baseUrl?: string, options?: HealthLoadOptions): Promise<T> =>
     load(baseUrl, options, true);
 
   return {

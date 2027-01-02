@@ -3,6 +3,7 @@ import {
   DEFAULT_TESTNET_RPC_URL,
   DEFAULT_WEB_APP_URL,
 } from "@turq/wallet-core/stroops-format";
+import { isValidHttpEndpointUrl } from "@turq/wallet-core/url-origin";
 import type { RuntimeEndpointConfig } from "@/lib/extension-types";
 
 export const ENDPOINTS_STORAGE_KEY = "turq_endpoints_v1";
@@ -33,12 +34,7 @@ function getWindowOverride(): Partial<RuntimeEndpointConfig> | null {
 }
 
 export function isValidEndpointUrl(raw: string): boolean {
-  try {
-    const parsed = new URL(raw.trim());
-    return parsed.protocol === "https:" || parsed.protocol === "http:";
-  } catch {
-    return false;
-  }
+  return isValidHttpEndpointUrl(raw);
 }
 
 export function getCachedEndpoints(): RuntimeEndpointConfig {

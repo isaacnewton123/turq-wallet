@@ -1,3 +1,5 @@
+import { parseValidHttpOrigin } from "@turq/wallet-core/url-origin";
+
 export interface DappMessageSender {
   frameId?: number;
   origin?: string;
@@ -7,21 +9,7 @@ export interface DappMessageSender {
 }
 
 export function isAllowedDappOrigin(rawOriginOrUrl: string | null | undefined): string | null {
-  if (!rawOriginOrUrl || rawOriginOrUrl === "null") {
-    return null;
-  }
-  try {
-    const parsed = new URL(rawOriginOrUrl);
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-      return null;
-    }
-    if (!parsed.origin || parsed.origin === "null") {
-      return null;
-    }
-    return parsed.origin;
-  } catch {
-    return null;
-  }
+  return parseValidHttpOrigin(rawOriginOrUrl);
 }
 
 export function resolveValidatedDappSenderOrigin(sender: DappMessageSender): string | null {

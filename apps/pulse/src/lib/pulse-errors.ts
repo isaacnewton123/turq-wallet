@@ -1,3 +1,5 @@
+import { ApiError, formatActionableErrorDetail } from "@turq/wallet-core/api-client";
+import { WalletClientError, isKnownApiErrorCode } from "@turq/wallet-core/error-catalog";
 import {
   isAbortError as isCoreAbortError,
   isTimeoutError as isCoreTimeoutError,
@@ -12,6 +14,22 @@ function extractErrorMessage(err: unknown): string {
   if (err instanceof Error) return err.message.trim();
   if (typeof err === "string") return err.trim();
   return "";
+}
+
+function formatStructuredError(err: unknown): PulseUiError | null {
+  if (err instanceof ApiError && isKnownApiErrorCode(err.code)) {
+    const detail = formatActionableErrorDetail(err);
+    return detail.technicalDetail
+      ? { message: detail.summary, technicalDetails: detail.technicalDetail }
+      : { message: detail.summary };
+  }
+  if (err instanceof WalletClientError) {
+    const detail = formatActionableErrorDetail(err);
+    return detail.technicalDetail
+      ? { message: detail.summary, technicalDetails: detail.technicalDetail }
+      : { message: detail.summary };
+  }
+  return null;
 }
 
 function isTimeoutError(err: unknown, raw: string): boolean {
@@ -34,6 +52,8 @@ function isPlainWalletMessage(raw: string): boolean {
 }
 
 export function formatHealthError(err: unknown): PulseUiError {
+  const structured = formatStructuredError(err);
+  if (structured) return structured;
   const raw = extractErrorMessage(err);
   const message = isTimeoutError(err, raw)
     ? "Connection to the TurqPulse service timed out. Please try again."
@@ -42,6 +62,8 @@ export function formatHealthError(err: unknown): PulseUiError {
 }
 
 export function formatBalanceError(err: unknown): PulseUiError {
+  const structured = formatStructuredError(err);
+  if (structured) return structured;
   const raw = extractErrorMessage(err);
   const message = isTimeoutError(err, raw)
     ? "Loading your balances timed out. Try refreshing again."
@@ -50,6 +72,8 @@ export function formatBalanceError(err: unknown): PulseUiError {
 }
 
 export function formatTransactionError(err: unknown): PulseUiError {
+  const structured = formatStructuredError(err);
+  if (structured) return structured;
   const raw = extractErrorMessage(err);
   if (raw && isPlainWalletMessage(raw)) {
     return { message: raw };
@@ -71,6 +95,8 @@ export function formatTransactionError(err: unknown): PulseUiError {
 }
 
 export function formatConnectError(err: unknown): PulseUiError {
+  const structured = formatStructuredError(err);
+  if (structured) return structured;
   const raw = extractErrorMessage(err);
   if (raw && isPlainWalletMessage(raw)) {
     return { message: raw };

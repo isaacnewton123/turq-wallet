@@ -16,12 +16,12 @@ import {
   CompactTextButton,
   CompactTextLink,
   CopyButton,
+  InlineErrorStatus,
   NON_PROSE_INPUT_PROPS,
   SegmentedControl,
   SkipLink,
   StatusMessage,
   TestnetBadge,
-  type StatusMessageProps,
   bindPopoverFallbackPositioning,
   fluidButtonClassName,
   getToggleButtonProps,
@@ -31,6 +31,7 @@ import {
   useFocusTransition,
 } from "@turq/wallet-ui/primitives";
 import { isAbortError } from "@turq/wallet-core/fetch-with-timeout";
+import { createHealthLoader } from "@turq/wallet-core/health-loader";
 import { createLatestRequestController } from "@turq/wallet-core/wallet-refresh";
 import { useTurqTheme } from "@turq/wallet-ui/theme-toggle";
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
@@ -48,7 +49,7 @@ import {
 import {
   formatBalanceDisplay,
   formatStroopsExact,
-  parseUnits7ToStroops,
+  parseUserAmountToStroops,
   truncateAddress,
 } from "./lib/format";
 import {
@@ -56,7 +57,6 @@ import {
   formatConnectError,
   formatHealthError,
   formatTransactionError,
-  type PulseUiError,
 } from "./lib/pulse-errors";
 import { fetchPulseHealth, type PulseHealthInfo } from "./lib/pulse-health";
 import {
@@ -69,59 +69,6 @@ import {
 import { getBalanceDisplayMode, usePulseState } from "./lib/use-pulse-state";
 
 const loadPulseChain = () => import("./lib/pulse-chain");
-
-interface PulseErrorStatusProps {
-  error: PulseUiError | null;
-  testId: string;
-  restoreFocusTo: StatusMessageProps["restoreFocusTo"];
-  actionLabel: string;
-  onAction: () => void;
-  id?: string;
-}
-
-function PulseErrorStatus({
-  error,
-  testId,
-  restoreFocusTo,
-  actionLabel,
-  onAction,
-  id,
-}: PulseErrorStatusProps) {
-  return (
-    <StatusMessage
-      id={id}
-      politeness="assertive"
-      data-testid={testId}
-      restoreFocusTo={restoreFocusTo}
-      className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
-    >
-      {error ? (
-        <>
-          <div className="flex min-w-0 items-start gap-2">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <div className="min-w-0 space-y-1">
-              <span className="block break-words">{error.message}</span>
-              {error.technicalDetails ? (
-                <details className="text-caption">
-                  <summary className="inline-flex cursor-pointer items-center font-medium underline touch-target-24">
-                    Technical details
-                  </summary>
-                  <p className="mt-1 break-words font-mono">{error.technicalDetails}</p>
-                </details>
-              ) : null}
-            </div>
-          </div>
-          <CompactTextButton
-            onClick={onAction}
-            className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
-          >
-            {actionLabel}
-          </CompactTextButton>
-        </>
-      ) : null}
-    </StatusMessage>
-  );
-}
 
 interface WalletConnectOptionsProps {
   walletOptions: readonly WalletConnectionMode[];
@@ -253,6 +200,11 @@ export default function App() {
   const amountInputRef = useRef<HTMLInputElement>(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [balanceController] = useState(() => createLatestRequestController());
+  const [healthLoader] = useState(() =>
+    createHealthLoader<PulseHealthInfo>({
+      getHealth: (_baseUrl, opts) => fetchPulseHealth(opts),
+    }),
+  );
   const isDisconnected = !account;
   const { arm: armDisconnectFocus } = useFocusTransition({
     transitionKey: isDisconnected,
@@ -364,13 +316,24 @@ export default function App() {
   const pulseContractId = health?.pulseContractId || DEFAULT_PULSE_CONTRACT_ID;
 
   const loadHealth = useCallback(
-    async (options?: { signal?: AbortSignal }) => {
+    async (options?: {
+      force?: boolean;
+      priority?: "high" | "low" | "auto";
+      signal?: AbortSignal;
+    }) => {
       if (options?.signal?.aborted) return null;
       dispatch({ type: "HEALTH_LOAD_START" });
       try {
-        const info = await fetchPulseHealth(
-          options?.signal ? { signal: options.signal } : undefined,
-        );
+        const loadOptions =
+          options?.priority || options?.signal
+            ? {
+                ...(options.priority ? { priority: options.priority } : {}),
+                ...(options.signal ? { signal: options.signal } : {}),
+              }
+            : undefined;
+        const info = options?.force
+          ? await healthLoader.refreshHealth(undefined, loadOptions)
+          : await healthLoader.ensureHealth(undefined, loadOptions);
         if (options?.signal?.aborted) return null;
         dispatch({ type: "HEALTH_LOAD_SUCCESS", health: info });
         return info;
@@ -380,24 +343,23 @@ export default function App() {
         return null;
       }
     },
-    [dispatch],
+    [dispatch, healthLoader],
   );
 
   useEffect(() => {
-    const controller = new AbortController();
-    void fetchPulseHealth({ signal: controller.signal, priority: "low" })
+    void healthLoader
+      .ensureHealth(undefined, { priority: "low" })
       .then((info) => {
-        if (controller.signal.aborted) return;
         dispatch({ type: "HEALTH_LOAD_SUCCESS", health: info });
       })
       .catch((err) => {
-        if (controller.signal.aborted) return;
+        if (isAbortError(err)) return;
         dispatch({ type: "HEALTH_LOAD_ERROR", error: formatHealthError(err) });
       });
     return () => {
-      controller.abort();
+      healthLoader.cancel();
     };
-  }, [dispatch]);
+  }, [dispatch, healthLoader]);
 
   useEffect(() => {
     let active = true;
@@ -556,7 +518,7 @@ export default function App() {
     dispatch({ type: "TX_COMPLETION_DISMISS" });
     let stroops: bigint;
     try {
-      stroops = parseUnits7ToStroops(amountInput);
+      stroops = parseUserAmountToStroops(amountInput);
     } catch (err) {
       dispatch({
         type: "AMOUNT_ERROR_SET",
@@ -853,17 +815,19 @@ export default function App() {
           </div>
         </div>
 
-        <PulseErrorStatus
-          error={healthError}
-          testId="pulse-health-error"
+        <InlineErrorStatus
+          message={healthError?.message}
+          technicalDetail={healthError?.technicalDetails}
+          data-testid="pulse-health-error"
           restoreFocusTo={amountInputRef}
           actionLabel="Try again"
-          onAction={() => void loadHealth()}
+          onAction={() => void loadHealth({ force: true })}
         />
 
-        <PulseErrorStatus
-          error={connectError}
-          testId="pulse-connect-error"
+        <InlineErrorStatus
+          message={connectError?.message}
+          technicalDetail={connectError?.technicalDetails}
+          data-testid="pulse-connect-error"
           restoreFocusTo={() => connectTriggerRef.current}
           actionLabel="Dismiss"
           onAction={() => dispatch({ type: "CONNECT_ERROR_SET", error: null })}
@@ -890,9 +854,10 @@ export default function App() {
             </button>
           </div>
 
-          <PulseErrorStatus
-            error={balanceError}
-            testId="pulse-balance-error"
+          <InlineErrorStatus
+            message={balanceError?.message}
+            technicalDetail={balanceError?.technicalDetails}
+            data-testid="pulse-balance-error"
             restoreFocusTo={() =>
               (vaultAsset === "xlm" ? xlmAssetButtonRef.current : usdcAssetButtonRef.current) ??
               amountInputRef.current
@@ -1242,10 +1207,11 @@ export default function App() {
               ) : null}
             </StatusMessage>
 
-            <PulseErrorStatus
+            <InlineErrorStatus
               id={actionErrorId}
-              error={actionError}
-              testId="pulse-action-error"
+              message={actionError?.message}
+              technicalDetail={actionError?.technicalDetails}
+              data-testid="pulse-action-error"
               restoreFocusTo={() =>
                 account
                   ? amountInputRef.current

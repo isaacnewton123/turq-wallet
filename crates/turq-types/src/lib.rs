@@ -9,6 +9,7 @@ pub mod dapps;
 pub mod error;
 pub mod mcp;
 pub mod policy;
+pub mod sep41;
 pub mod stroops;
 
 pub use audit::{
@@ -35,4 +36,5 @@ pub use policy::{
     ContractCallEvaluationInput, McpErrorCode, PolicyGuardrails, RiskFlag, TokenScope,
     TransferEvaluationInput,
 };
+pub use sep41::{is_sep41_value_moving_method, sep41_amount_arg_index, sep41_recipient_arg_index};
 pub use stroops::StroopAmount;

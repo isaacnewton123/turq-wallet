@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { formatWalletDocumentTitle } from "@turq/wallet-ui/route-titles";
 import { PortfolioView } from "@turq/wallet-ui/views/portfolio-view";
 
 export const metadata: Metadata = {
   title: {
-    absolute: "Portfolio | Turq Wallet",
+    absolute: formatWalletDocumentTitle("/"),
   },
 };
 

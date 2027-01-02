@@ -5,7 +5,7 @@ import {
   isAbortError,
   isTimeoutError,
 } from "@turq/wallet-core/fetch-with-timeout";
-import { formatBalanceDisplay, formatStroopsExact, parseUnits7ToStroops } from "../format";
+import { formatBalanceDisplay, formatStroopsExact, parseUserAmountToStroops } from "../format";
 import {
   buildSimulatedCallXdr,
   buildVaultArgs,
@@ -27,18 +27,18 @@ describe("TurqPulse savings helpers", () => {
   });
 
   it("parses and formats 7-decimal stroop amounts precisely", () => {
-    expect(parseUnits7ToStroops("10")).toBe(100_000_000n);
-    expect(parseUnits7ToStroops(".5")).toBe(5_000_000n);
-    expect(parseUnits7ToStroops("1,000.00")).toBe(10_000_000_000n);
-    expect(parseUnits7ToStroops("12.3456789")).toBe(123_456_789n);
+    expect(parseUserAmountToStroops("10")).toBe(100_000_000n);
+    expect(parseUserAmountToStroops(".5")).toBe(5_000_000n);
+    expect(parseUserAmountToStroops("1,000.00")).toBe(10_000_000_000n);
+    expect(parseUserAmountToStroops("12.3456789")).toBe(123_456_789n);
     expect(formatStroopsExact(123_456_789n)).toBe("12.3456789");
     expect(formatBalanceDisplay(100_000_000n)).toBe("10.00");
     expect(formatBalanceDisplay(1_234_500_000n)).toBe("123.45");
-    expect(() => parseUnits7ToStroops("0")).toThrow();
-    expect(() => parseUnits7ToStroops("-5")).toThrow();
-    expect(() => parseUnits7ToStroops("1.12345678")).toThrow();
-    expect(() => parseUnits7ToStroops("1,00")).toThrow();
-    expect(() => parseUnits7ToStroops(",500")).toThrow();
+    expect(() => parseUserAmountToStroops("0")).toThrow();
+    expect(() => parseUserAmountToStroops("-5")).toThrow();
+    expect(() => parseUserAmountToStroops("1.12345678")).toThrow();
+    expect(() => parseUserAmountToStroops("1,00")).toThrow();
+    expect(() => parseUserAmountToStroops(",500")).toThrow();
   });
 
   it("encodes valid Soroban vault ScVal arguments", () => {

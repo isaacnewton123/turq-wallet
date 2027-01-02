@@ -1,19 +1,33 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_FACTORY_CONTRACT_ID,
+  DEFAULT_PULSE_APP_URL,
+  DEFAULT_PULSE_CONTRACT_ID,
   formatFriendlyAmount,
   formatStroopsToUnits7,
   friendlyApprovalStatus,
   friendlyAssetMeta,
   friendlyRiskMeta,
+  isSep41ValueMovingMethod,
   isValidCAddress,
   isValidGAddress,
   isValidRecipientAddress,
   NATIVE_XLM_SAC_TESTNET,
   parseUnits7ToStroops,
+  sep41AmountArgIndex,
+  sep41RecipientArgIndex,
+  SEP41_VALUE_MOVING_METHODS,
+  STELLAR_TESTNET_CAIP2,
   truncateStrKey,
+  TURQ_DOCS_URL,
+  TURQ_EXTENSION_DOWNLOAD_URL,
+  TURQ_LANDING_URL,
+  TURQ_SUPPORT_EMAIL,
   USDC_ISSUER_TESTNET,
   USDC_SAC_TESTNET,
-} from "@turq/wallet-core";
+} from "../stroops-format";
 
 describe("integer stroop math and StrKey helpers", () => {
   it("parses exact 7-decimal units to integer BigInt stroops without float drift", () => {
@@ -91,5 +105,74 @@ describe("integer stroop math and StrKey helpers", () => {
       "permanently replaces the signing key",
     );
     expect(friendlyRiskMeta("SIGNER_ROTATION").description).not.toContain("ML-DSA-65");
+  });
+
+  it("exports canonical product URLs, CAIP-2 ID, and default Testnet contract IDs", () => {
+    expect(STELLAR_TESTNET_CAIP2).toBe("stellar:testnet");
+    expect(isValidCAddress(DEFAULT_FACTORY_CONTRACT_ID)).toBe(true);
+    expect(isValidCAddress(DEFAULT_PULSE_CONTRACT_ID)).toBe(true);
+    expect(DEFAULT_PULSE_APP_URL).toBe("https://pulse.turqwallet.xyz");
+    expect(TURQ_LANDING_URL).toBe("https://turqwallet.xyz");
+    expect(TURQ_EXTENSION_DOWNLOAD_URL).toBe("https://turqwallet.xyz/#extension");
+    expect(TURQ_DOCS_URL).toBe("https://docs.turqwallet.xyz");
+    expect(TURQ_SUPPORT_EMAIL).toBe("support@turqwallet.xyz");
+  });
+
+  it("matches canonical SEP-41 classification and arg indices in crates/turq-types/src/sep41.rs", () => {
+    for (const method of SEP41_VALUE_MOVING_METHODS) {
+      expect(isSep41ValueMovingMethod(method)).toBe(true);
+    }
+    expect(isSep41ValueMovingMethod("deposit")).toBe(false);
+    expect(isSep41ValueMovingMethod("balance")).toBe(false);
+
+    expect(sep41AmountArgIndex("transfer")).toBe(2);
+    expect(sep41AmountArgIndex("transfer_muxed")).toBe(2);
+    expect(sep41AmountArgIndex("approve")).toBe(2);
+    expect(sep41AmountArgIndex("deposit")).toBe(2);
+    expect(sep41AmountArgIndex("burn_from")).toBe(2);
+    expect(sep41AmountArgIndex("transfer_from")).toBe(3);
+    expect(sep41AmountArgIndex("burn")).toBe(1);
+    expect(sep41AmountArgIndex("balance")).toBeNull();
+
+    expect(sep41RecipientArgIndex("transfer")).toBe(1);
+    expect(sep41RecipientArgIndex("transfer_muxed")).toBe(1);
+    expect(sep41RecipientArgIndex("approve")).toBe(1);
+    expect(sep41RecipientArgIndex("transfer_from")).toBe(2);
+    expect(sep41RecipientArgIndex("burn")).toBeNull();
+    expect(sep41RecipientArgIndex("deposit")).toBeNull();
+
+    // Cross-check Rust source in crates/turq-types/src/sep41.rs
+    const sep41RsPath = path.resolve(
+      import.meta.dirname,
+      "../../../../crates/turq-types/src/sep41.rs",
+    );
+    const sep41Rs = readFileSync(sep41RsPath, "utf8");
+    const parseRustMatch = (fnName: string): Map<string, number> => {
+      const fnMatch = sep41Rs.match(
+        new RegExp(`fn\\s+${fnName}\\b[\\s\\S]*?\\{([\\s\\S]*?)\\n\\}`),
+      );
+      const blockMatch = fnMatch?.[1]?.match(/match\s+method\s*\{([\s\S]*?)\}/);
+      const map = new Map<string, number>();
+      if (!blockMatch?.[1]) return map;
+      for (const arm of blockMatch[1].matchAll(/([\s\S]*?)=>\s*Some\((\d+)\),?/g)) {
+        const idx = Number.parseInt(arm[2] ?? "", 10);
+        for (const lit of (arm[1] ?? "").matchAll(/"([a-z0-9_]+)"/g)) {
+          if (lit[1]) map.set(lit[1], idx);
+        }
+      }
+      return map;
+    };
+
+    const rustAmount = parseRustMatch("sep41_amount_arg_index");
+    expect(rustAmount.size).toBeGreaterThan(0);
+    for (const [method, idx] of rustAmount) {
+      expect(sep41AmountArgIndex(method)).toBe(idx);
+    }
+
+    const rustRecipient = parseRustMatch("sep41_recipient_arg_index");
+    expect(rustRecipient.size).toBeGreaterThan(0);
+    for (const [method, idx] of rustRecipient) {
+      expect(sep41RecipientArgIndex(method)).toBe(idx);
+    }
   });
 });

@@ -510,6 +510,79 @@ describe("Soroban auth review components", () => {
     expect(typeof SorobanTransactionReviewRows).toBe("function");
   });
 
+  it("uses canonical SEP-41 indices for full 4-arg transfer_from and 3-arg transfer_muxed", () => {
+    const transferFrom = inspectSorobanAuthPreimageXdr(
+      makePreimageB64({
+        contractId: NATIVE_XLM_SAC_TESTNET,
+        functionName: "transfer_from",
+        args: [
+          encodeTypedScVal("address", RELAYER_G),
+          encodeTypedScVal("address", WALLET_C),
+          encodeTypedScVal("address", RELAYER_G),
+          encodeTypedScVal("i128", "42000000"),
+        ],
+      }),
+      { walletCAddress: WALLET_C },
+    );
+    expect(transferFrom.ok).toBe(true);
+    if (transferFrom.ok) {
+      expect(summarizeSorobanAuthPreimage(transferFrom.data, WALLET_C)).toEqual({
+        actionLabel: "Send 4.20 XLM",
+        balanceImpactLabel: "-4.20 XLM",
+        recipientAddress: RELAYER_G,
+        tokenSymbol: "XLM",
+        additionalActionsCount: 0,
+      });
+    }
+
+    const incomingTransferFrom = inspectSorobanAuthPreimageXdr(
+      makePreimageB64({
+        contractId: USDC_SAC_TESTNET,
+        functionName: "transfer_from",
+        args: [
+          encodeTypedScVal("address", RELAYER_G),
+          encodeTypedScVal("address", RELAYER_G),
+          encodeTypedScVal("address", WALLET_C),
+          encodeTypedScVal("i128", "15000000"),
+        ],
+      }),
+      { walletCAddress: WALLET_C },
+    );
+    expect(incomingTransferFrom.ok).toBe(true);
+    if (incomingTransferFrom.ok) {
+      expect(summarizeSorobanAuthPreimage(incomingTransferFrom.data, WALLET_C)).toEqual({
+        actionLabel: "Receive 1.50 USDC",
+        balanceImpactLabel: "+1.50 USDC",
+        recipientAddress: WALLET_C,
+        tokenSymbol: "USDC",
+        additionalActionsCount: 0,
+      });
+    }
+
+    const transferMuxed = inspectSorobanAuthPreimageXdr(
+      makePreimageB64({
+        contractId: NATIVE_XLM_SAC_TESTNET,
+        functionName: "transfer_muxed",
+        args: [
+          encodeTypedScVal("address", WALLET_C),
+          encodeTypedScVal("address", RELAYER_G),
+          encodeTypedScVal("i128", "25000000"),
+        ],
+      }),
+      { walletCAddress: WALLET_C },
+    );
+    expect(transferMuxed.ok).toBe(true);
+    if (transferMuxed.ok) {
+      expect(summarizeSorobanAuthPreimage(transferMuxed.data, WALLET_C)).toEqual({
+        actionLabel: "Send 2.50 XLM",
+        balanceImpactLabel: "-2.50 XLM",
+        recipientAddress: RELAYER_G,
+        tokenSymbol: "XLM",
+        additionalActionsCount: 0,
+      });
+    }
+  });
+
   it("summarizes fallback transfer/transfer_from, burn/burn_from, and mint using the last valid unsigned amount", () => {
     const fallbackTransfer = inspectSorobanAuthPreimageXdr(
       makePreimageB64({

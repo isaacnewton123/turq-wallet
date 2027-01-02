@@ -119,6 +119,7 @@ export const API_DOCS_PARITY_PATHS = Object.freeze([
   "crates/turq-server/src/*.rs",
   "crates/turq-types/src/dapps.rs",
   "crates/turq-types/src/audit.rs",
+  "crates/turq-types/src/sep41.rs",
 ]);
 const NUMBER_WORDS = [
   "zero",
@@ -962,18 +963,18 @@ export function extractSep41Methods(stateRs, fnName = "sep41_amount_arg_index") 
   return methods.length > 0 ? methods : null;
 }
 
-function verifySep41DocsParity(stateRs, errors, repoRoot = REPO_ROOT) {
-  const amountMethods = extractSep41Methods(stateRs, "sep41_amount_arg_index");
+function verifySep41DocsParity(sep41Rs, errors, repoRoot = REPO_ROOT) {
+  const amountMethods = extractSep41Methods(sep41Rs, "sep41_amount_arg_index");
   if (!amountMethods) {
     errors.push(
-      "[state.rs] Could not extract SEP-41 methods from sep41_amount_arg_index in crates/turq-server/src/state.rs.",
+      "[sep41.rs] Could not extract SEP-41 methods from sep41_amount_arg_index in crates/turq-types/src/sep41.rs.",
     );
   }
 
-  const recipientMethods = extractSep41Methods(stateRs, "sep41_recipient_arg_index");
+  const recipientMethods = extractSep41Methods(sep41Rs, "sep41_recipient_arg_index");
   if (!recipientMethods) {
     errors.push(
-      "[state.rs] Could not extract SEP-41 recipient methods from sep41_recipient_arg_index in crates/turq-server/src/state.rs.",
+      "[sep41.rs] Could not extract SEP-41 recipient methods from sep41_recipient_arg_index in crates/turq-types/src/sep41.rs.",
     );
   }
 
@@ -1834,10 +1835,10 @@ export function verifyApiDocsParity(repoRoot = REPO_ROOT, options = {}) {
   const routesRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-server/src/routes.rs"));
   const dbRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-server/src/db.rs"));
   const errorRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-server/src/error.rs"));
-  const stateRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-server/src/state.rs"));
   const xdrGuardRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-server/src/xdr_guard.rs"));
   const dappsRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-types/src/dapps.rs"));
   const auditRs = stripTestModule(readRepoFile(repoRoot, "crates/turq-types/src/audit.rs"));
+  const sep41Rs = stripTestModule(readRepoFile(repoRoot, "crates/turq-types/src/sep41.rs"));
   const architectureMd = readRepoFile(repoRoot, ARCHITECTURE_DOC_REL);
   const envMap = parseEnvFile(readRepoFile(repoRoot, ENV_EXAMPLE_REL));
 
@@ -1853,7 +1854,7 @@ export function verifyApiDocsParity(repoRoot = REPO_ROOT, options = {}) {
   verifyApprovalSummaryParity(dbRs, routesRs, openapiYaml, apiRefMdx, errors);
   verifyClientXdrLimitsParity(xdrGuardRs, openapiYaml, errors);
   const { amountMethods: sep41Methods, recipientMethods: sep41RecipientMethods } =
-    verifySep41DocsParity(stateRs, errors, repoRoot);
+    verifySep41DocsParity(sep41Rs, errors, repoRoot);
   const skillVersion = verifySkillVersionParity(errors, repoRoot);
   const { envVarsChecked: mcpEnvVarsChecked, bodyLimitKiB: mcpBodyLimitKiB } =
     verifyMcpHardeningParity(configRs, mcpRs, apiRefMdx, envMap, errors, repoRoot);

@@ -1,3 +1,9 @@
+import type {
+  TurqConnectMethod,
+  TurqDappApprovalParams,
+  TurqDappRpcMethod,
+} from "@turq/wallet-core/turq-connect";
+
 export type {
   ConnectedSiteRecord,
   OnboardingDraft,
@@ -6,30 +12,14 @@ export type {
 
 export type ExtensionSurface = "popup" | "sidepanel" | "tab" | "confirm";
 
-export type DappRpcMethod =
-  | "turq:is_connected"
-  | "turq:get_network"
-  | "turq:get_account"
-  | "turq:disconnect"
-  | "turq:connect"
-  | "turq:sign_message"
-  | "turq:sign_auth_entry"
-  | "turq:sign_transaction";
+export type DappRpcMethod = TurqDappRpcMethod;
 
-export interface DappApprovalParams {
-  appName?: string;
-  onlyIfTrusted?: boolean;
-  message?: string;
-  preimageXdr?: string;
-  unsignedXdr?: string;
-  networkPassphrase?: string;
-  summary?: string;
-}
+export type DappApprovalParams = TurqDappApprovalParams;
 
 export interface PendingDappApproval {
   reqId: string;
   origin: string;
-  method: "turq:connect" | "turq:sign_message" | "turq:sign_auth_entry" | "turq:sign_transaction";
+  method: TurqConnectMethod;
   params: DappApprovalParams;
   createdAt: string;
   expiresAt: number;

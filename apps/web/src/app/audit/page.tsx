@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { WALLET_ROUTE_TITLES } from "@turq/wallet-ui/route-titles";
 import { AuditView } from "@turq/wallet-ui/views/audit-view";
 
 export const metadata: Metadata = {
-  title: "Safety Check & Upgrade",
+  title: WALLET_ROUTE_TITLES["/audit"],
 };
 
 export default function AuditPage() {

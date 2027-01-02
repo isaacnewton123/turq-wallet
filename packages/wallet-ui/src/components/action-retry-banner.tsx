@@ -19,6 +19,8 @@ export interface ActionRetryBannerProps extends Omit<HTMLAttributes<HTMLDivEleme
    * focus can be restored to `restoreFocusTo`.
    */
   message: string | null | undefined;
+  /** Optional raw technical diagnostic rendered inside a collapsible disclosure. */
+  technicalDetail?: string | null;
   /** Handler invoked when the user activates the retry button. */
   onRetry: () => void;
   /**
@@ -49,6 +51,7 @@ export interface ActionRetryBannerProps extends Omit<HTMLAttributes<HTMLDivEleme
 
 export function ActionRetryBanner({
   message,
+  technicalDetail,
   onRetry,
   restoreFocusTo,
   retryLabel = "Retry",
@@ -62,6 +65,7 @@ export function ActionRetryBanner({
   ...rest
 }: ActionRetryBannerProps) {
   const hasMessage = !isEmptyStatusContent(message);
+  const trimmedTechnicalDetail = technicalDetail?.trim() || null;
   const baseClassName =
     responsiveMode === "dialog" ? ACTION_RETRY_BANNER_DIALOG_CLASS : ACTION_RETRY_BANNER_BASE_CLASS;
   const buttonSize = responsiveMode === "dialog" ? "md" : "md-to-lg-wallet";
@@ -84,7 +88,17 @@ export function ActionRetryBanner({
     >
       {hasMessage ? (
         <>
-          <p className="min-w-0 leading-relaxed">{message}</p>
+          <div className="min-w-0 space-y-1">
+            <p className="min-w-0 leading-relaxed">{message}</p>
+            {trimmedTechnicalDetail ? (
+              <details className="text-caption">
+                <summary className="inline-flex cursor-pointer items-center font-medium underline touch-target-24">
+                  Technical details
+                </summary>
+                <p className="mt-1 break-words font-mono">{trimmedTechnicalDetail}</p>
+              </details>
+            ) : null}
+          </div>
           <button
             type="button"
             data-testid={retryTestId}

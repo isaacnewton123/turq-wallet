@@ -6,11 +6,68 @@ export const MAX_I128 = (1n << 127n) - 1n;
 export const NATIVE_XLM_SAC_TESTNET = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 export const USDC_SAC_TESTNET = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 export const USDC_ISSUER_TESTNET = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+export const STELLAR_TESTNET_CAIP2 = "stellar:testnet";
 export const STELLAR_TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
 export const DEFAULT_TESTNET_RPC_URL = "https://soroban-testnet.stellar.org";
 export const DEFAULT_LOCAL_API_URL = "http://127.0.0.1:4000";
 export const DEFAULT_PROD_API_URL = "https://api.turqwallet.xyz";
 export const DEFAULT_WEB_APP_URL = "https://app.turqwallet.xyz";
+export const DEFAULT_FACTORY_CONTRACT_ID =
+  "CBSNNEU6E57QEZRPXY5PFIHKNTDGYSYEE2RCHIJIZEH2LP5O2P6WD7M5";
+export const DEFAULT_PULSE_CONTRACT_ID = "CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT";
+export const DEFAULT_PULSE_APP_URL = "https://pulse.turqwallet.xyz";
+export const TURQ_LANDING_URL = "https://turqwallet.xyz";
+export const TURQ_EXTENSION_DOWNLOAD_URL = "https://turqwallet.xyz/#extension";
+export const TURQ_DOCS_URL = "https://docs.turqwallet.xyz";
+export const TURQ_SUPPORT_EMAIL = "support@turqwallet.xyz";
+
+export const SEP41_VALUE_MOVING_METHODS = [
+  "transfer",
+  "transfer_muxed",
+  "transfer_from",
+  "approve",
+  "burn",
+  "burn_from",
+] as const;
+
+const SEP41_VALUE_MOVING_METHOD_SET: ReadonlySet<string> = new Set(SEP41_VALUE_MOVING_METHODS);
+
+/** Returns `true` for SEP-41 methods that move, approve, or burn token value. */
+export function isSep41ValueMovingMethod(method: string): boolean {
+  return SEP41_VALUE_MOVING_METHOD_SET.has(method);
+}
+
+/** Returns the argument index carrying the `i128` token amount for known SEP-41 and vault methods. */
+export function sep41AmountArgIndex(method: string): number | null {
+  switch (method) {
+    case "transfer":
+    case "transfer_muxed":
+    case "approve":
+    case "deposit":
+    case "burn_from":
+      return 2;
+    case "transfer_from":
+      return 3;
+    case "burn":
+      return 1;
+    default:
+      return null;
+  }
+}
+
+/** Returns the argument index carrying the recipient/spender address for known SEP-41 methods. */
+export function sep41RecipientArgIndex(method: string): number | null {
+  switch (method) {
+    case "transfer":
+    case "transfer_muxed":
+    case "approve":
+      return 1;
+    case "transfer_from":
+      return 2;
+    default:
+      return null;
+  }
+}
 
 export type AmountValidationErrorCode =
   "EMPTY" | "INVALID_FORMAT" | "TOO_MANY_DECIMALS" | "EXCEEDS_MAX" | "NON_POSITIVE";

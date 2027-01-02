@@ -1,6 +1,7 @@
 use proptest::prelude::*;
 use turq_types::{
-    classify_exposure_tier, compute_xlm_reserve_stroops, validate_c_address,
+    classify_exposure_tier, compute_xlm_reserve_stroops, is_sep41_value_moving_method,
+    sep41_amount_arg_index, sep41_recipient_arg_index, validate_c_address,
     validate_contract_call_policy, validate_g_address, validate_recipient_address,
     validate_transfer_policy, ApprovalStatus, ContractCallEvaluationInput, ExposureTier,
     McpErrorCode, PolicyGuardrails, RiskFlag, StroopAmount, ThresholdsSummary, TokenScope,
@@ -299,6 +300,38 @@ fn classic_audit_classification_and_reserve_math() {
         StroopAmount(15_000_000)
     );
     assert_eq!(compute_xlm_reserve_stroops(0, 0, 5), StroopAmount::ZERO);
+}
+
+#[test]
+fn sep41_method_classification_and_arg_indices_match_spec() {
+    for method in [
+        "transfer",
+        "transfer_muxed",
+        "transfer_from",
+        "approve",
+        "burn",
+        "burn_from",
+    ] {
+        assert!(is_sep41_value_moving_method(method), "{method}");
+    }
+    assert!(!is_sep41_value_moving_method("deposit"));
+    assert!(!is_sep41_value_moving_method("balance"));
+
+    assert_eq!(sep41_amount_arg_index("transfer"), Some(2));
+    assert_eq!(sep41_amount_arg_index("transfer_muxed"), Some(2));
+    assert_eq!(sep41_amount_arg_index("approve"), Some(2));
+    assert_eq!(sep41_amount_arg_index("deposit"), Some(2));
+    assert_eq!(sep41_amount_arg_index("burn_from"), Some(2));
+    assert_eq!(sep41_amount_arg_index("transfer_from"), Some(3));
+    assert_eq!(sep41_amount_arg_index("burn"), Some(1));
+    assert_eq!(sep41_amount_arg_index("balance"), None);
+
+    assert_eq!(sep41_recipient_arg_index("transfer"), Some(1));
+    assert_eq!(sep41_recipient_arg_index("transfer_muxed"), Some(1));
+    assert_eq!(sep41_recipient_arg_index("approve"), Some(1));
+    assert_eq!(sep41_recipient_arg_index("transfer_from"), Some(2));
+    assert_eq!(sep41_recipient_arg_index("burn"), None);
+    assert_eq!(sep41_recipient_arg_index("deposit"), None);
 }
 
 proptest! {

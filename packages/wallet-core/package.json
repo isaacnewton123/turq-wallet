@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./types": "./src/types.ts",
     "./stroops-format": "./src/stroops-format.ts",
+    "./url-origin": "./src/url-origin.ts",
     "./stellar-xdr": "./src/stellar-xdr.ts",
     "./fetch-with-timeout": "./src/fetch-with-timeout.ts",
     "./error-catalog": "./src/error-catalog.ts",

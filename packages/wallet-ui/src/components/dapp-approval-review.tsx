@@ -5,8 +5,11 @@ import type {
   InspectedSorobanAuthPreimage,
   InspectedSorobanTransaction,
 } from "@turq/wallet-core/stellar-xdr";
-import { STELLAR_TESTNET_PASSPHRASE } from "@turq/wallet-core/stroops-format";
-import type { TurqConnectMethod } from "@turq/wallet-core/turq-connect";
+import {
+  STELLAR_TESTNET_CAIP2,
+  STELLAR_TESTNET_PASSPHRASE,
+} from "@turq/wallet-core/stroops-format";
+import type { TurqConnectMethod, TurqConnectResult } from "@turq/wallet-core/turq-connect";
 import type React from "react";
 import { useEffect, useState } from "react";
 import {
@@ -260,13 +263,13 @@ export async function executeDappApproval({
   getStellarRpcUrl,
   formatActionableError,
   loadStellarXdr,
-}: ExecuteDappApprovalParams): Promise<unknown> {
+}: ExecuteDappApprovalParams): Promise<TurqConnectResult> {
   switch (request.method) {
     case "turq:connect": {
       return {
         cAddress: identity.c_address,
         publicKeyHex: identity.public_key_hex,
-        network: "stellar:testnet",
+        network: STELLAR_TESTNET_CAIP2,
       };
     }
     case "turq:sign_message": {

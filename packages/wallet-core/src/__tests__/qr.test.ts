@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { generateQrMatrix } from "@turq/wallet-core";
+import { generateQrMatrix } from "../qr";
 
 describe("QR generators", () => {
   it("produces a structured boolean QR matrix for a 56-character C... address and rejects empty input", async () => {

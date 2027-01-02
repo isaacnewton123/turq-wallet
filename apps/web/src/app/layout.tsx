@@ -5,6 +5,7 @@ import {
   VIEWPORT_THEME_COLORS,
   buildThemeInitScript,
 } from "@turq/wallet-ui/theme-bootstrap";
+import { WALLET_TITLE_TEMPLATE } from "@turq/wallet-ui/route-titles";
 import type { Metadata, Viewport } from "next";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { headers } from "next/headers";
@@ -31,7 +32,7 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://app.turqwallet.xyz"),
   title: {
     default: "Turq Wallet | Post-Quantum Stellar Smart Wallet",
-    template: "%s | Turq Wallet",
+    template: WALLET_TITLE_TEMPLATE,
   },
   description:
     "Self-custodial Stellar smart wallet using FIPS 204 ML-DSA-65 on Protocol 30 (CAP-0087), with classic account audits and scoped AI assistant approvals.",

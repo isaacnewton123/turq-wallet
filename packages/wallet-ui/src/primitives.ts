@@ -68,7 +68,9 @@ export {
   type StatusBannerTone,
 } from "./components/status-banner";
 export {
+  InlineErrorStatus,
   StatusMessage,
+  type InlineErrorStatusProps,
   type StatusMessageFocusTarget,
   type StatusMessagePoliteness,
   type StatusMessageProps,

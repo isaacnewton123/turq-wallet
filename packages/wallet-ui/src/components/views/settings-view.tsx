@@ -12,6 +12,12 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
+import {
+  TURQ_DOCS_URL,
+  TURQ_EXTENSION_DOWNLOAD_URL,
+  TURQ_LANDING_URL,
+  TURQ_SUPPORT_EMAIL,
+} from "@turq/wallet-core/stroops-format";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
@@ -1006,7 +1012,7 @@ export function SettingsView() {
         </div>
         <div className="flex flex-wrap gap-2">
           <a
-            href="https://turqwallet.xyz"
+            href={TURQ_LANDING_URL}
             target="_blank"
             rel="noopener noreferrer"
             className="rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:px-4"
@@ -1015,7 +1021,7 @@ export function SettingsView() {
           </a>
           {surface === "web" && (
             <a
-              href="https://turqwallet.xyz/#extension"
+              href={TURQ_EXTENSION_DOWNLOAD_URL}
               target="_blank"
               rel="noopener noreferrer"
               className="rounded-full bg-well px-4 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
@@ -1024,7 +1030,7 @@ export function SettingsView() {
             </a>
           )}
           <a
-            href="https://docs.turqwallet.xyz"
+            href={TURQ_DOCS_URL}
             target="_blank"
             rel="noopener noreferrer"
             className="rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:px-4"
@@ -1032,10 +1038,10 @@ export function SettingsView() {
             Documentation
           </a>
           <a
-            href="mailto:support@turqwallet.xyz"
+            href={`mailto:${TURQ_SUPPORT_EMAIL}`}
             className="rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-primary transition-colors duration-150 hover:bg-container-high @sm/wallet:px-4"
           >
-            support@turqwallet.xyz
+            {TURQ_SUPPORT_EMAIL}
           </a>
         </div>
       </section>

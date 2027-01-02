@@ -17,6 +17,7 @@
       "default": "./src/theme-bootstrap.mjs"
     },
     "./primitives": "./src/primitives.ts",
+    "./route-titles": "./src/lib/route-titles.ts",
     "./types": "./src/types.ts",
     "./context/live-announcer": "./src/context/live-announcer.tsx",
     "./context/platform-adapter": "./src/context/platform-adapter.tsx",

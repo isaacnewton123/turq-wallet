@@ -224,4 +224,70 @@ describe("createHealthLoader", () => {
     await expect(loader.ensureHealth()).resolves.toEqual(health);
     expect(getHealth).toHaveBeenCalledTimes(2);
   });
+
+  it("aborts the underlying getHealth signal when the sole caller signal aborts", async () => {
+    const deferred = createDeferred<HealthResponse>();
+    let capturedSignal: AbortSignal | undefined;
+    const onHealth = vi.fn();
+    const loader = createHealthLoader({
+      getHealth: (_baseUrl, options) => {
+        capturedSignal = options?.signal;
+        return deferred.promise;
+      },
+      getBaseUrl: () => "https://api.turqwallet.xyz",
+      onHealth,
+    });
+
+    const callerController = new AbortController();
+    const req = loader.ensureHealth(undefined, { signal: callerController.signal });
+    expect(capturedSignal?.aborted).toBe(false);
+
+    callerController.abort();
+    expect(capturedSignal?.aborted).toBe(true);
+    await expect(req).rejects.toMatchObject({ name: "AbortError" });
+
+    deferred.resolve(makeHealth(30));
+    await Promise.resolve();
+    expect(onHealth).not.toHaveBeenCalled();
+
+    const preAborted = new AbortController();
+    preAborted.abort();
+    await expect(
+      loader.ensureHealth(undefined, { signal: preAborted.signal }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("keeps the underlying getHealth request alive when one caller aborts while an unbounded waiter shares it", async () => {
+    const deferred = createDeferred<HealthResponse>();
+    let capturedSignal: AbortSignal | undefined;
+    const getHealth = vi.fn(
+      (
+        _baseUrl?: string,
+        options?: { signal?: AbortSignal; priority?: "high" | "low" | "auto" },
+      ) => {
+        capturedSignal = options?.signal;
+        return deferred.promise;
+      },
+    );
+    const onHealth = vi.fn();
+    const loader = createHealthLoader({
+      getHealth,
+      getBaseUrl: () => "https://api.turqwallet.xyz",
+      onHealth,
+    });
+
+    const callerController = new AbortController();
+    const unboundedReq = loader.ensureHealth();
+    const signalReq = loader.ensureHealth(undefined, { signal: callerController.signal });
+    expect(getHealth).toHaveBeenCalledTimes(1);
+
+    callerController.abort();
+    await expect(signalReq).rejects.toMatchObject({ name: "AbortError" });
+    expect(capturedSignal?.aborted).toBe(false);
+
+    const health = makeHealth(30);
+    deferred.resolve(health);
+    await expect(unboundedReq).resolves.toEqual(health);
+    expect(onHealth).toHaveBeenCalledTimes(1);
+  });
 });
