@@ -9,10 +9,12 @@ import {
   discoverPackageCrossAppGuardrailTargets,
   discoverUxDocsParityPaths,
   discoverWasmPackOutputWorkspaces,
+  EDGE_PUBLISH_SECRET_NAMES,
   extractApiDocsParityClause,
   extractBacktickTokens,
   extractBranchRulesetClauses,
   extractCiPathFiltersClause,
+  extractJobEnvironmentName,
   extractReferencedAppWorkspaces,
   extractReusableWorkflowCall,
   getConditionalCiJobs,
@@ -26,6 +28,7 @@ import {
   verifyContributorDocsParity,
   verifyLefthookCiPathFilters,
   verifyPackageCrossAppGuardrails,
+  verifyReleaseEdgeSecretsScoping,
   verifyReleaseGovernanceDocsParity,
   verifyRustArtifactsCacheKey,
   verifyUxDocsParity,
@@ -1602,5 +1605,142 @@ describe("verifyReleaseGovernanceDocsParity", () => {
         assert.deepEqual(verifyReleaseGovernanceDocsParity({ repoRoot: tmpDir }), []);
       });
     }
+  });
+});
+
+describe("verifyReleaseEdgeSecretsScoping", () => {
+  const realReleaseContent = fs.readFileSync(
+    path.join(REPO_ROOT, ".github", "workflows", "release.yml"),
+    "utf8",
+  );
+
+  it("passes on the live .github/workflows/release.yml", () => {
+    assert.deepEqual(verifyReleaseEdgeSecretsScoping(realReleaseContent), []);
+  });
+
+  it("accepts Edge publish secrets when job uses scalar, quoted, block-mapping, or flow-mapping environment: release", () => {
+    const variants = [
+      "    environment: release",
+      '    environment: "release" # protected release env',
+      "    environment: 'release'",
+      "    environment:\n      name: release\n      url: https://microsoftedge.microsoft.com/addons",
+      "    environment: { name: release, url: https://microsoftedge.microsoft.com/addons }",
+    ];
+
+    for (const envBlock of variants) {
+      const releaseYaml = `name: Release Extension
+jobs:
+  publish-edge-addon:
+    runs-on: ubuntu-latest
+${envBlock}
+    steps:
+      - name: Publish
+        env:
+          EDGE_PRODUCT_ID: \${{ secrets.EDGE_PRODUCT_ID }}
+          EDGE_CLIENT_ID: \${{ secrets.EDGE_CLIENT_ID }}
+          EDGE_API_KEY: \${{ secrets.EDGE_API_KEY }}
+        run: node scripts/publish-edge-addon.mjs
+`;
+      assert.deepEqual(
+        verifyReleaseEdgeSecretsScoping(releaseYaml),
+        [],
+        `Expected variant '${envBlock}' to pass`,
+      );
+    }
+  });
+
+  it("fails when a test fixture adds secrets.EDGE_API_KEY to validate-tag without environment: release", () => {
+    const mutatedRelease = realReleaseContent.replace(
+      "          node scripts/sync-release-governance.mjs --check\n",
+      `          node scripts/sync-release-governance.mjs --check
+
+      - name: Leak Edge API key outside release environment
+        env:
+          EDGE_API_KEY: \${{ secrets.EDGE_API_KEY }}
+        run: echo "check"
+`,
+    );
+    assert.notEqual(mutatedRelease, realReleaseContent);
+    const errors = verifyReleaseEdgeSecretsScoping(mutatedRelease);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /validate-tag/);
+    assert.match(errors[0], /secrets\.EDGE_API_KEY/);
+    assert.match(errors[0], /environment: release/);
+    assert.match(errors[0], /found: none/);
+  });
+
+  it("fails for each EDGE_* secret in dot or bracket notation when environment is missing or not release", () => {
+    for (const secretName of EDGE_PUBLISH_SECRET_NAMES) {
+      const dotYaml = `name: Release Extension
+jobs:
+  package-extension:
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Use secret
+        env:
+          VAL: \${{ secrets.${secretName} }}
+        run: echo "dry-run"
+`;
+      const dotErrors = verifyReleaseEdgeSecretsScoping(dotYaml);
+      assert.equal(dotErrors.length, 1);
+      assert.match(dotErrors[0], /package-extension/);
+      assert.ok(dotErrors[0].includes(`secrets.${secretName}`));
+      assert.match(dotErrors[0], /found: 'staging'/);
+
+      const bracketYaml = `name: Release Extension
+jobs:
+  validate-tag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Use bracket secret
+        env:
+          VAL: \${{ secrets['${secretName}'] }}
+        run: echo "check"
+`;
+      const bracketErrors = verifyReleaseEdgeSecretsScoping(bracketYaml);
+      assert.equal(bracketErrors.length, 1);
+      assert.match(bracketErrors[0], /validate-tag/);
+      assert.ok(bracketErrors[0].includes(`secrets.${secretName}`));
+    }
+  });
+
+  it("ignores pure YAML comments mentioning secrets.EDGE_* but flags expression references inside shell comments", () => {
+    const commentOnlyYaml = `name: Release Extension
+jobs:
+  validate-tag:
+    runs-on: ubuntu-latest
+    steps:
+      # Never read secrets.EDGE_API_KEY outside environment: release
+      - name: Check
+        run: echo "ok"
+`;
+    assert.deepEqual(verifyReleaseEdgeSecretsScoping(commentOnlyYaml), []);
+
+    const shellExprCommentYaml = `name: Release Extension
+jobs:
+  validate-tag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check
+        run: |
+          # \${{ secrets.EDGE_API_KEY }}
+          echo "ok"
+`;
+    const errors = verifyReleaseEdgeSecretsScoping(shellExprCommentYaml);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /validate-tag/);
+    assert.match(errors[0], /secrets\.EDGE_API_KEY/);
+  });
+
+  it("does not allow nested environment: release under steps to satisfy job-level environment extraction", () => {
+    const spoofedJobLines = [
+      "    runs-on: ubuntu-latest",
+      "    steps:",
+      "      - name: Fake",
+      "        with:",
+      "          environment: release",
+    ];
+    assert.equal(extractJobEnvironmentName(spoofedJobLines), null);
   });
 });

@@ -120,29 +120,6 @@ jobs:
 
           node scripts/sync-release-governance.mjs --check
 
-      - name: Verify Microsoft Edge Add-ons Publish API secrets
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
-          EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
-          EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
-        run: |
-          set -euo pipefail
-          missing=()
-          [[ -z "$EDGE_PRODUCT_ID" ]] && missing+=("EDGE_PRODUCT_ID")
-          [[ -z "$EDGE_CLIENT_ID" ]] && missing+=("EDGE_CLIENT_ID")
-          [[ -z "$EDGE_API_KEY" ]] && missing+=("EDGE_API_KEY")
-
-          if [[ "${#missing[@]}" -gt 0 ]]; then
-            if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-              echo "::warning::Microsoft Edge Add-ons secrets not yet configured (${missing[*]}); workflow_dispatch dry-run will validate archive packaging only."
-              exit 0
-            fi
-            echo "ERROR: Missing required Microsoft Edge Add-ons Publish API v1.1 secret(s): ${missing[*]}. Configure EDGE_PRODUCT_ID, EDGE_CLIENT_ID, and EDGE_API_KEY in GitHub Actions repository secrets before pushing a release tag." >&2
-            exit 1
-          fi
-          echo "Verified Microsoft Edge Add-ons Publish API v1.1 secrets are present."
-
   build-wasm:
     name: Build Soroban, turq-crypto WASM & turq-server
     needs: validate-tag

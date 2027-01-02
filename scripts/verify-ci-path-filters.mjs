@@ -54,6 +54,9 @@
  *    parity and `environment.canAdminsBypass: false` admin bypass protection)
  *    and reference `.github/workflows/release-governance-check.yml` when that
  *    workflow file exists.
+ * 10. Ensures `.github/workflows/release.yml` only references
+ *     `secrets.EDGE_PRODUCT_ID`, `secrets.EDGE_CLIENT_ID`, and
+ *     `secrets.EDGE_API_KEY` inside jobs scoped to `environment: release`.
  *
  * Usage:
  *   node scripts/verify-ci-path-filters.mjs [--ci-file <path>] [--release-file <path>] [--lefthook-file <path>]
@@ -106,6 +109,12 @@ export const RELEASE_GOVERNANCE_DOC_PATHS = Object.freeze([
   "CONTRIBUTING.md",
   "docs/security-and-testing.md",
 ]);
+export const EDGE_PUBLISH_SECRET_NAMES = Object.freeze([
+  "EDGE_PRODUCT_ID",
+  "EDGE_CLIENT_ID",
+  "EDGE_API_KEY",
+]);
+const RELEASE_ENVIRONMENT_NAME = "release";
 
 function toPosix(filePath) {
   return filePath.split(path.sep).join("/");
@@ -1922,6 +1931,82 @@ export function verifyReleaseGovernanceDocsParity({
   return errors;
 }
 
+export function extractJobEnvironmentName(jobLines) {
+  for (let i = 0; i < jobLines.length; i += 1) {
+    const line = jobLines[i];
+    const envMatch = line.match(/^ {4}environment:\s*(.*)$/);
+    if (!envMatch) continue;
+
+    const rawValue = envMatch[1].trim();
+    if (rawValue.startsWith("{")) {
+      const inlineNameMatch = rawValue.match(/(?:^|[{,\s])name\s*:\s*("[^"]*"|'[^']*'|[^,}\s#]+)/);
+      return inlineNameMatch ? parseYamlScalar(inlineNameMatch[1]) : null;
+    }
+
+    const scalar = parseYamlScalar(rawValue);
+    if (scalar) {
+      return scalar;
+    }
+
+    for (let j = i + 1; j < jobLines.length; j += 1) {
+      const subLine = jobLines[j];
+      const trimmed = subLine.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const indent = subLine.length - subLine.trimStart().length;
+      if (indent <= 4) break;
+      const nameMatch = subLine.match(/^ {6,}name:\s*(.*)$/);
+      if (nameMatch) {
+        return parseYamlScalar(nameMatch[1]);
+      }
+    }
+    return null;
+  }
+  return null;
+}
+
+export function verifyReleaseEdgeSecretsScoping(
+  releaseWorkflowContent,
+  { requiredEnvironment = RELEASE_ENVIRONMENT_NAME, workflowLabel = RELEASE_WORKFLOW_REL } = {},
+) {
+  const errors = [];
+  const jobBlocks = extractJobBlocks(releaseWorkflowContent, workflowLabel);
+  const joinedNames = EDGE_PUBLISH_SECRET_NAMES.join("|");
+  const secretPattern = new RegExp(
+    `\\bsecrets(?:\\.(${joinedNames})\\b|\\[['"](${joinedNames})['"]\\])`,
+    "g",
+  );
+
+  for (const [jobName, jobLines] of jobBlocks) {
+    const jobEnvironment = extractJobEnvironmentName(jobLines);
+    const referencedSecrets = new Set();
+
+    for (const line of jobLines) {
+      const trimmed = line.trimStart();
+      if (trimmed.startsWith("#") && !trimmed.includes("${{")) {
+        continue;
+      }
+      secretPattern.lastIndex = 0;
+      let match;
+      while ((match = secretPattern.exec(line)) !== null) {
+        const secretName = match[1] ?? match[2];
+        if (secretName) {
+          referencedSecrets.add(secretName);
+        }
+      }
+    }
+
+    if (referencedSecrets.size > 0 && jobEnvironment !== requiredEnvironment) {
+      const secretList = [...referencedSecrets].map((name) => `secrets.${name}`).join(", ");
+      const envDescription = jobEnvironment ? `'${jobEnvironment}'` : "none";
+      errors.push(
+        `[release-secrets] Job '${jobName}' in ${workflowLabel} references ${secretList} without 'environment: ${requiredEnvironment}' (found: ${envDescription}). Scope Microsoft Edge Add-ons publish secrets exclusively to jobs protected by 'environment: ${requiredEnvironment}'.`,
+      );
+    }
+  }
+
+  return errors;
+}
+
 function verify() {
   const { ciFile, releaseFile, lefthookFile } = parseArgs(process.argv.slice(2));
   const ciContent = fs.readFileSync(ciFile, "utf8");
@@ -2228,6 +2313,14 @@ function verify() {
     }),
   );
 
+  // 13. Verify `.github/workflows/release.yml` only references Edge publish secrets
+  //     inside jobs scoped to `environment: release`.
+  errors.push(
+    ...verifyReleaseEdgeSecretsScoping(releaseContent, {
+      workflowLabel: RELEASE_WORKFLOW_REL,
+    }),
+  );
+
   if (errors.length > 0) {
     console.error("CI path filter parity check FAILED:");
     for (const err of errors) {
@@ -2237,7 +2330,7 @@ function verify() {
   }
 
   console.log(
-    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${guardrailTargets.length} cross-app guardrail target checks, ${wasmBindingWorkspaces.length} Rust WASM binding checks, ${API_DOCS_PARITY_PATHS.length} api-docs-parity paths, ${SECURITY_DOCS_PARITY_PATHS.length} security-docs-parity paths, ${UX_DOCS_PARITY_PATHS.length} ux-docs-parity paths, contributor docs parity for ${packageCount} packages/*, ${conditionalJobCount} conditional CI jobs, ${watchedApiDocsMarkdownCount} watched api-docs-parity Markdown docs across ${CONTRIBUTOR_DOC_PATHS.join(" & ")}, ux-docs-parity references across ${UX_DOCS_PARITY_REFERENCE_DOC_PATHS.join(" & ")}, release governance docs parity across ${RELEASE_GOVERNANCE_DOC_PATHS.join(" & ")}, and ci-path-filters and workflow-lint hooks verified in .github/workflows/ci.yml and lefthook.yml, ${workflow.changes.declaredOutputs.length} change outputs, rust-cache shared-key '${ciRustCacheKey}' verified).`,
+    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${guardrailTargets.length} cross-app guardrail target checks, ${wasmBindingWorkspaces.length} Rust WASM binding checks, ${API_DOCS_PARITY_PATHS.length} api-docs-parity paths, ${SECURITY_DOCS_PARITY_PATHS.length} security-docs-parity paths, ${UX_DOCS_PARITY_PATHS.length} ux-docs-parity paths, contributor docs parity for ${packageCount} packages/*, ${conditionalJobCount} conditional CI jobs, ${watchedApiDocsMarkdownCount} watched api-docs-parity Markdown docs across ${CONTRIBUTOR_DOC_PATHS.join(" & ")}, ux-docs-parity references across ${UX_DOCS_PARITY_REFERENCE_DOC_PATHS.join(" & ")}, release governance docs parity across ${RELEASE_GOVERNANCE_DOC_PATHS.join(" & ")}, release Edge secrets scoped to 'environment: ${RELEASE_ENVIRONMENT_NAME}', and ci-path-filters and workflow-lint hooks verified in .github/workflows/ci.yml and lefthook.yml, ${workflow.changes.declaredOutputs.length} change outputs, rust-cache shared-key '${ciRustCacheKey}' verified).`,
   );
 }
 
