@@ -27,7 +27,7 @@ Security issues we prioritize include:
 - Key custody leaks, missing secret zeroization, or vault encryption flaws in `crates/turq-crypto`
 - Relayer fee-sponsorship abuse or XDR validation bypasses in `crates/turq-server`
 - Policy cap, allowlist, revocation, or Emergency Pause bypasses in Turq MCP
-- Cross-origin injection or unauthorized signing in `apps/extension` (`window.turq`) or `apps/web` popup flows
+- Cross-origin injection or unauthorized signing in `apps/extension` (SEP-60 `xyz.turqwallet` / SEP-43 and legacy `window.turq` providers), `apps/web` popup flows, or `apps/pulse`
 
 ## Safe Reminders
 
