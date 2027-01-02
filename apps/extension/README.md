@@ -81,7 +81,17 @@ Official releases are built and published automatically by `.github/workflows/re
    git push origin vX.Y.Z
    ```
 3. GitHub Actions validates tag/version parity, verifies `HEAD` is an ancestor of `origin/main` (`git merge-base --is-ancestor HEAD origin/main`), checks that no GitHub Release already exists for the tag (`gh release view`, preserving release immutability), runs `scripts/sync-release-governance.mjs --check` against `.github/release-governance.json` to prevent governance drift, confirms `EDGE_PRODUCT_ID`, `EDGE_CLIENT_ID`, and `EDGE_API_KEY` are configured for automated Microsoft Edge Add-ons submission, compiles `crates/turq-crypto` to WASM, runs the `dependency-audit` job (`cargo deny check advisories licenses bans sources` and `pnpm audit --audit-level=high`) alongside Rust, shared-package, and extension test gates, packages all 5 browser targets plus the Firefox source archive, runs `scripts/publish-edge-addon.mjs --dry-run` on the Edge ZIP, generates `SHA256SUMS.txt`, and pauses for required reviewer approval in the protected `release` environment before signing SLSA build provenance attestations and publishing the immutable GitHub Release.
-4. Once `publish-release` succeeds, the isolated downstream `publish-edge-addon` job uploads and submits `turq-wallet-X.Y.Z-edge.zip` to Microsoft Edge Add-ons via the **Publish API v1.1** (`scripts/publish-edge-addon.mjs` using repository secrets `EDGE_PRODUCT_ID`, `EDGE_CLIENT_ID`, and `EDGE_API_KEY`). Because it runs in its own job downstream of `publish-release`, Partner Center retries can be re-run without affecting the immutable GitHub Release.
+4. Once `publish-release` succeeds, the isolated downstream `publish-edge-addon` job runs inside the protected `release` environment (`environment: release`) and pauses for a second required reviewer approval before uploading and submitting `turq-wallet-X.Y.Z-edge.zip` to Microsoft Edge Add-ons via the **Publish API v1.1** (`scripts/publish-edge-addon.mjs` using repository secrets `EDGE_PRODUCT_ID`, `EDGE_CLIENT_ID`, and `EDGE_API_KEY`). Because it runs in its own job downstream of `publish-release`, Partner Center retries can be re-run without affecting the immutable GitHub Release.
+
+To run Edge Add-ons package validation locally or perform a manual Partner Center retry from the repository root (live submission without `--dry-run` requires `EDGE_PRODUCT_ID`, `EDGE_CLIENT_ID`, and `EDGE_API_KEY` in the environment):
+
+```bash
+# Local package dry-run validation
+pnpm release:edge:publish --dry-run --zip apps/extension/.output/turq-wallet-<version>-edge.zip --version <version>
+
+# Manual Partner Center submission retry
+pnpm release:edge:publish --zip apps/extension/.output/turq-wallet-<version>-edge.zip --version <version> --notes "Turq Wallet v<version> submission"
+```
 
 ## Installing Locally
 
