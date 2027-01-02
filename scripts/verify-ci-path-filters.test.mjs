@@ -12,6 +12,7 @@ import {
   extractApiDocsParityClause,
   extractBacktickTokens,
   extractBranchRulesetClauses,
+  extractCiPathFiltersClause,
   extractReferencedAppWorkspaces,
   extractReusableWorkflowCall,
   getConditionalCiJobs,
@@ -807,7 +808,7 @@ describe("verifyContributorDocsParity", () => {
   const completeContributorDoc = [
     "Packages: `packages/eslint-config` and `packages/wallet-core`.",
     "Conditional CI jobs: `rust-lint-and-test`, `security-docs-parity`.",
-    "Hooks: `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`), `security-docs-parity` (`node scripts/verify-security-docs-parity.mjs` on `docs/security-and-testing.md`).",
+    "Hooks: `ci-path-filters` (`node scripts/verify-ci-path-filters.mjs` on `.github/workflows/release-governance-check.yml`, `.github/release-governance.json`), `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`), `security-docs-parity` (`node scripts/verify-security-docs-parity.mjs` on `docs/security-and-testing.md`).",
   ].join("\n");
 
   const completeUxRefDoc =
@@ -872,7 +873,7 @@ echo "\`ignored-token\`"
     const missingPkgDoc = [
       "Packages: `packages/wallet-core`.",
       "Jobs: `rust-lint-and-test`, `security-docs-parity`.",
-      "Hooks: `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`).",
+      "Hooks: `ci-path-filters` (`node scripts/verify-ci-path-filters.mjs` on `.github/workflows/release-governance-check.yml`, `.github/release-governance.json`), `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`).",
     ].join("\n");
 
     withTempRepo(makeCompleteFiles({ "AGENTS.md": missingPkgDoc }), (tmpDir) => {
@@ -893,7 +894,7 @@ echo "\`ignored-token\`"
     const missingJobDoc = [
       "Packages: `packages/eslint-config`, `packages/wallet-core`.",
       "Jobs: `rust-lint-and-test`.",
-      "Hooks: `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`).",
+      "Hooks: `ci-path-filters` (`node scripts/verify-ci-path-filters.mjs` on `.github/workflows/release-governance-check.yml`, `.github/release-governance.json`), `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`).",
     ].join("\n");
 
     withTempRepo(makeCompleteFiles({ "CONTRIBUTING.md": missingJobDoc }), (tmpDir) => {
@@ -975,7 +976,7 @@ echo "\`ignored-token\`"
     const agentsMissingInApiClause = [
       "Packages: `packages/eslint-config` and `packages/wallet-core`.",
       "Conditional CI jobs: `rust-lint-and-test`, `security-docs-parity`.",
-      "Hook runs `node scripts/verify-api-docs-parity.mjs` (`api-docs-parity`) for staged `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`, `node scripts/verify-security-docs-parity.mjs` (`security-docs-parity`) for staged `mintlify/post-quantum-security.mdx`.",
+      "Hook runs `node scripts/verify-ci-path-filters.mjs` (`ci-path-filters`) for staged `.github/workflows/release-governance-check.yml` and `.github/release-governance.json`, `node scripts/verify-api-docs-parity.mjs` (`api-docs-parity`) for staged `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`, `node scripts/verify-security-docs-parity.mjs` (`security-docs-parity`) for staged `mintlify/post-quantum-security.mdx`.",
     ].join("\n");
 
     const agentsPresentInApiClause = agentsMissingInApiClause.replace(
@@ -986,7 +987,7 @@ echo "\`ignored-token\`"
     const contributingMissingInApiClause = [
       "Packages: `packages/eslint-config` and `packages/wallet-core`.",
       "Conditional CI jobs: `rust-lint-and-test`, `security-docs-parity`.",
-      "Hooks: `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`), `security-docs-parity` (`node scripts/verify-security-docs-parity.mjs` on `mintlify/post-quantum-security.mdx`).",
+      "Hooks: `ci-path-filters` (`node scripts/verify-ci-path-filters.mjs` on `.github/workflows/release-governance-check.yml`, `.github/release-governance.json`), `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`), `security-docs-parity` (`node scripts/verify-security-docs-parity.mjs` on `mintlify/post-quantum-security.mdx`).",
     ].join("\n");
 
     const contributingPresentInApiClause = contributingMissingInApiClause.replace(
@@ -1038,6 +1039,7 @@ echo "\`ignored-token\`"
     const docWithoutApiClause = [
       "Packages: `packages/eslint-config` and `packages/wallet-core`.",
       "Conditional CI jobs: `rust-lint-and-test`, `security-docs-parity`.",
+      "Hooks: `ci-path-filters` (`node scripts/verify-ci-path-filters.mjs` on `.github/workflows/release-governance-check.yml`, `.github/release-governance.json`).",
       "Docs mentioned elsewhere: `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`.",
     ].join("\n");
 
@@ -1051,6 +1053,103 @@ echo "\`ignored-token\`"
       assert.equal(errors.length, 1);
       assert.match(errors[0], /AGENTS\.md/);
       assert.match(errors[0], /api-docs-parity/);
+    });
+  });
+
+  it("extracts only the ci-path-filters hook clause in both AGENTS.md and CONTRIBUTING.md formats while ignoring fenced code blocks", () => {
+    const agentsStyle =
+      "Before commit: `node scripts/verify-ci-path-filters.mjs` (`ci-path-filters`) for staged CI workflow (including `.github/workflows/release-governance-check.yml`), release governance config (`.github/release-governance.json`), parity script (`scripts/verify-api-docs-parity.mjs`, `scripts/verify-security-docs-parity.mjs`), `node scripts/verify-api-docs-parity.mjs` (`api-docs-parity`) for staged `README.md`.";
+    const agentsClause = extractCiPathFiltersClause(agentsStyle);
+    assert.ok(agentsClause);
+    assert.ok(agentsClause.includes(".github/workflows/release-governance-check.yml"));
+    assert.ok(agentsClause.includes(".github/release-governance.json"));
+    assert.ok(agentsClause.includes("scripts/verify-security-docs-parity.mjs"));
+    assert.ok(!agentsClause.includes("README.md"));
+
+    const contributingStyle =
+      "Hooks: `ci-path-filters` (`node scripts/verify-ci-path-filters.mjs` on `.github/workflows/release-governance-check.yml`, `.github/release-governance.json`), `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `README.md`).";
+    const contributingClause = extractCiPathFiltersClause(contributingStyle);
+    assert.ok(contributingClause);
+    assert.ok(contributingClause.includes(".github/workflows/release-governance-check.yml"));
+    assert.ok(contributingClause.includes(".github/release-governance.json"));
+    assert.ok(!contributingClause.includes("README.md"));
+
+    assert.equal(
+      extractCiPathFiltersClause(
+        "```bash\n`ci-path-filters` (`node scripts/verify-ci-path-filters.mjs` on `.github/release-governance.json`, `.github/workflows/release-governance-check.yml`)\n```",
+      ),
+      null,
+    );
+  });
+
+  it("fails when governance paths are omitted from or placed outside the ci-path-filters hook clause", () => {
+    const workflow = parseCiWorkflow(makeConditionalJobsCiYaml());
+
+    const agentsOutsideClause = [
+      "Packages: `packages/eslint-config` and `packages/wallet-core`.",
+      "Conditional CI jobs: `rust-lint-and-test`, `security-docs-parity`.",
+      "Hook runs `node scripts/verify-ci-path-filters.mjs` (`ci-path-filters`) for staged `lefthook.yml`, `node scripts/verify-api-docs-parity.mjs` (`api-docs-parity`) for staged `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`, and `scripts-test` for `.github/release-governance.json` plus `.github/workflows/release-governance-check.yml`.",
+    ].join("\n");
+
+    const contributingOutsideClause = [
+      "Packages: `packages/eslint-config` and `packages/wallet-core`.",
+      "Conditional CI jobs: `rust-lint-and-test`, `security-docs-parity`.",
+      "Hooks: `scripts-test` (`.github/release-governance.json`), `ci-path-filters` (`node scripts/verify-ci-path-filters.mjs` on `.github/workflows/ci.yml`), `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`).",
+      "Weekly checks run `.github/workflows/release-governance-check.yml`.",
+    ].join("\n");
+
+    withTempRepo(
+      makeCompleteFiles({
+        "AGENTS.md": agentsOutsideClause,
+        "CONTRIBUTING.md": contributingOutsideClause,
+      }),
+      (tmpDir) => {
+        const errors = verifyContributorDocsParity({
+          workflow,
+          workspaces: sampleWorkspaces,
+          repoRoot: tmpDir,
+          apiDocsParityPaths: sampleApiDocsParityPaths,
+        });
+        assert.equal(errors.length, 4);
+        for (const docRelPath of ["AGENTS.md", "CONTRIBUTING.md"]) {
+          for (const govPath of [
+            ".github/release-governance.json",
+            ".github/workflows/release-governance-check.yml",
+          ]) {
+            assert.ok(
+              errors.some(
+                (err) =>
+                  err.includes(docRelPath) &&
+                  err.includes(govPath) &&
+                  err.includes("ci-path-filters"),
+              ),
+              `Expected ci-path-filters error for '${docRelPath}' missing '${govPath}', got: ${errors.join("; ")}`,
+            );
+          }
+        }
+      },
+    );
+  });
+
+  it("reports a clear parity failure when the ci-path-filters hook clause itself is missing", () => {
+    const workflow = parseCiWorkflow(makeConditionalJobsCiYaml());
+    const docWithoutCiFiltersClause = [
+      "Packages: `packages/eslint-config` and `packages/wallet-core`.",
+      "Conditional CI jobs: `rust-lint-and-test`, `security-docs-parity`.",
+      "Hooks: `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `docs/architecture.md`, `docs/security-and-testing.md`, `README.md`).",
+      "Governance paths elsewhere: `.github/release-governance.json`, `.github/workflows/release-governance-check.yml`.",
+    ].join("\n");
+
+    withTempRepo(makeCompleteFiles({ "CONTRIBUTING.md": docWithoutCiFiltersClause }), (tmpDir) => {
+      const errors = verifyContributorDocsParity({
+        workflow,
+        workspaces: sampleWorkspaces,
+        repoRoot: tmpDir,
+        apiDocsParityPaths: sampleApiDocsParityPaths,
+      });
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /CONTRIBUTING\.md/);
+      assert.match(errors[0], /ci-path-filters/);
     });
   });
 
@@ -1279,23 +1378,21 @@ describe("verifyPackageCrossAppGuardrails", () => {
 });
 
 describe("verifyReleaseGovernanceDocsParity", () => {
-  function makeGovernanceConfig(rules) {
-    return JSON.stringify(
-      {
-        repository: "isaacnewton123/turq-wallet",
-        branchRuleset: {
-          name: "Protect main branch",
-          target: "branch",
-          enforcement: "active",
-          include: ["~DEFAULT_BRANCH"],
-          exclude: [],
-          rules,
-          bypassActors: [],
-        },
+  function makeGovernanceConfig(rules, environment = { name: "release", canAdminsBypass: false }) {
+    const config = {
+      repository: "isaacnewton123/turq-wallet",
+      ...(environment !== null ? { environment } : {}),
+      branchRuleset: {
+        name: "Protect main branch",
+        target: "branch",
+        enforcement: "active",
+        include: ["~DEFAULT_BRANCH"],
+        exclude: [],
+        rules,
+        bypassActors: [],
       },
-      null,
-      2,
-    );
+    };
+    return JSON.stringify(config, null, 2);
   }
 
   const BASE_RULES = [
@@ -1315,17 +1412,18 @@ describe("verifyReleaseGovernanceDocsParity", () => {
         "name: Scheduled Release Governance Check\n",
       "AGENTS.md": [
         "`.github/workflows/ci.yml` triggers on `push`, `pull_request`, `merge_group` (for GitHub Merge Queue), and `workflow_dispatch`.",
+        "The `release` environment enforces required reviewers with `canAdminsBypass: false` so repository admins cannot bypass required reviewers.",
         "The `main` branch GitHub Ruleset (`Protect main branch` — enforcing pull requests, `CI Status`, deletion protection, and non-fast-forward protection) is codified in `.github/release-governance.json` (`branchRuleset`).",
         "Weekly checks run in `.github/workflows/release-governance-check.yml`.",
       ].join("\n"),
       "CONTRIBUTING.md": [
         "CI triggers and Merge Queue notes:",
         "- `merge_group` runs so GitHub Merge Queue can validate queued PRs against `main`.",
-        "- The `main` branch ruleset (`Protect main branch` — enforcing pull requests, `CI Status`, deletion protection, and non-fast-forward protection) is codified in `.github/release-governance.json` (`branchRuleset`).",
+        "- The `main` branch ruleset (`Protect main branch` — enforcing pull requests, `CI Status`, deletion protection, and non-fast-forward protection) is codified in `.github/release-governance.json` (`branchRuleset`) alongside the `release` environment (`canAdminsBypass: false`).",
         "`.github/workflows/release-governance-check.yml` runs weekly.",
       ].join("\n"),
       "docs/security-and-testing.md": [
-        "- **Release & Branch Governance Drift Verification:** `.github/workflows/release-governance-check.yml` verifies the `Protect main branch` ruleset (`branchRuleset`, enforcing pull requests, `CI Status`, deletion protection, and non-fast-forward protection).",
+        "- **Release & Branch Governance Drift Verification:** `.github/workflows/release-governance-check.yml` verifies the protected `release` environment (`canAdminsBypass: false`) and the `Protect main branch` ruleset (`branchRuleset`, enforcing pull requests, `CI Status`, deletion protection, and non-fast-forward protection).",
       ].join("\n"),
       ...overrides,
     };
@@ -1344,15 +1442,16 @@ describe("verifyReleaseGovernanceDocsParity", () => {
   it("fails when any governance doc claims Merge Queue in a Protect main branch or branchRuleset clause while merge_queue is absent", () => {
     const staleVariants = {
       "AGENTS.md": [
+        "The `release` environment sets `canAdminsBypass: false`.",
         "The `main` branch GitHub Ruleset (`Protect main branch` — enforcing pull requests, **Merge Queue**, `CI Status`, deletion protection, and non-fast-forward protection) is codified in `.github/release-governance.json` (`branchRuleset`).",
         "Weekly checks run in `.github/workflows/release-governance-check.yml`.",
       ].join("\n"),
       "CONTRIBUTING.md": [
-        "- The `main` branch ruleset (`Protect main branch` — enforcing pull requests, **Merge Queue**, `CI Status`, deletion protection, and non-fast-forward protection) is codified in `.github/release-governance.json` (`branchRuleset`).",
+        "- The `main` branch ruleset (`Protect main branch` — enforcing pull requests, **Merge Queue**, `CI Status`, deletion protection, and non-fast-forward protection) is codified in `.github/release-governance.json` (`branchRuleset`) alongside the `release` environment (`canAdminsBypass: false`).",
         "`.github/workflows/release-governance-check.yml` runs weekly.",
       ].join("\n"),
       "docs/security-and-testing.md": [
-        "`.github/workflows/release-governance-check.yml` checks the `Protect main branch` ruleset (`branchRuleset`, enforcing pull requests, `CI Status`, Merge Queue, deletion protection, and non-fast-forward protection).",
+        "`.github/workflows/release-governance-check.yml` checks the `release` environment (`canAdminsBypass: false`) and the `Protect main branch` ruleset (`branchRuleset`, enforcing pull requests, `CI Status`, Merge Queue, deletion protection, and non-fast-forward protection).",
       ].join("\n"),
     };
 
@@ -1372,6 +1471,7 @@ describe("verifyReleaseGovernanceDocsParity", () => {
 
   it("catches stale Merge Queue claims in active main branch ruleset sentences without literal Protect main branch", () => {
     const docWithMainBranchRuleset = [
+      "The `release` environment sets `canAdminsBypass: false`.",
       "An active `main` branch ruleset enforcing pull requests, `CI Status`, Merge Queue, deletion protection, and non-fast-forward protection.",
       "Weekly checks run in `.github/workflows/release-governance-check.yml`.",
     ].join("\n");
@@ -1451,5 +1551,56 @@ describe("verifyReleaseGovernanceDocsParity", () => {
     assert.deepEqual(clauses, [
       "The `Protect main branch` ruleset enforces pull requests and `CI Status`.",
     ]);
+  });
+
+  it("fails when any governance doc omits canAdminsBypass: false while environment.canAdminsBypass is false", () => {
+    for (const docRelPath of RELEASE_GOVERNANCE_DOC_PATHS) {
+      const files = makeValidGovernanceRepo();
+      files[docRelPath] = files[docRelPath].replaceAll("`canAdminsBypass: false`", "reviewers");
+      withTempRepo(files, (tmpDir) => {
+        const errors = verifyReleaseGovernanceDocsParity({ repoRoot: tmpDir });
+        assert.equal(errors.length, 1);
+        assert.ok(
+          errors[0].includes(docRelPath),
+          `Expected error for '${docRelPath}': ${errors[0]}`,
+        );
+        assert.match(errors[0], /canAdminsBypass/);
+      });
+    }
+  });
+
+  it("does not allow canAdminsBypass inside a fenced code block to satisfy governance doc parity", () => {
+    const files = makeValidGovernanceRepo();
+    files["AGENTS.md"] = [
+      "The `main` branch GitHub Ruleset (`Protect main branch` — enforcing pull requests and `CI Status`) is codified in `.github/release-governance.json` (`branchRuleset`).",
+      "Weekly checks run in `.github/workflows/release-governance-check.yml`.",
+      "```json",
+      '  "canAdminsBypass": false',
+      "```",
+      "```md",
+      "`canAdminsBypass: false`",
+      "```",
+    ].join("\n");
+
+    withTempRepo(files, (tmpDir) => {
+      const errors = verifyReleaseGovernanceDocsParity({ repoRoot: tmpDir });
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /AGENTS\.md/);
+      assert.match(errors[0], /canAdminsBypass/);
+    });
+  });
+
+  it("skips the canAdminsBypass doc requirement when environment.canAdminsBypass is true or environment is omitted", () => {
+    for (const envConfig of [{ name: "release", canAdminsBypass: true }, null]) {
+      const files = makeValidGovernanceRepo({
+        ".github/release-governance.json": makeGovernanceConfig(BASE_RULES, envConfig),
+      });
+      for (const docRelPath of RELEASE_GOVERNANCE_DOC_PATHS) {
+        files[docRelPath] = files[docRelPath].replaceAll("`canAdminsBypass: false`", "reviewers");
+      }
+      withTempRepo(files, (tmpDir) => {
+        assert.deepEqual(verifyReleaseGovernanceDocsParity({ repoRoot: tmpDir }), []);
+      });
+    }
   });
 });
