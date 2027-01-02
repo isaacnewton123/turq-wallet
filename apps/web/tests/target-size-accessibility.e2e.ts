@@ -90,6 +90,26 @@ async function setViewportAndPointerMode(
   expect(pointerState.targetSize).toBe(viewport.pointer === "coarse" ? "44px" : "24px");
 }
 
+async function waitForDetailsTransitionsToSettle(browser: {
+  evaluate: <T>(fn: () => Promise<T> | T) => Promise<T>;
+}): Promise<void> {
+  await browser.evaluate(async () => {
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+    const running = document
+      .getAnimations()
+      .filter(
+        (anim) =>
+          anim.playState === "running" && anim.effect?.getComputedTiming().iterations !== Infinity,
+      );
+    if (running.length > 0) {
+      await Promise.allSettled(running.map((anim) => anim.finished));
+    }
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+}
+
 async function auditCompactTargetsOnPage(
   browser: {
     evaluate: <T, Arg>(fn: (arg: Arg) => T, arg: Arg) => Promise<T>;
@@ -499,6 +519,7 @@ describe(
 
       await screen.getByText("Advanced cryptography & key settings").tap();
       await screen.getByText("View full 1,952-byte public key hex").waitFor();
+      await waitForDetailsTransitionsToSettle(browser);
 
       for (const viewport of VIEWPORTS) {
         await setViewportAndPointerMode(browser, viewport);
@@ -579,6 +600,7 @@ describe(
 
       await setViewportAndPointerMode(browser, VIEWPORTS[0]);
       await screen.getByText("Advanced: rotate to a raw public key").tap();
+      await waitForDetailsTransitionsToSettle(browser);
       for (const viewport of VIEWPORTS) {
         await setViewportAndPointerMode(browser, viewport);
         const ackLabelSize = await browser.evaluate(() => {

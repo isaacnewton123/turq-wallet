@@ -24,7 +24,7 @@ body:
     id: version
     attributes:
       label: Version or browser
-      placeholder: "e.g. Extension v0.1.6 on Chrome 138"
+      placeholder: "e.g. Extension v0.1.7 on Chrome 138"
   - type: textarea
     id: steps
     attributes:

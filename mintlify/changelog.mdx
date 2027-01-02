@@ -8,6 +8,23 @@ icon: "history"
 Release notes for Turq Wallet web app, browser extension, TurqPulse, and `turq-server` on Stellar Testnet Protocol 30.
 
 <Update
+  label="v0.1.7"
+  description="SEP-60 Wallet Discovery, Automated Microsoft Edge Add-ons Publishing, Shared Package Consolidation, and Settings E2E Fix"
+  tags={["Release", "Extension", "TurqPulse", "CI", "Accessibility"]}
+  rss={{
+    title: "Turq Wallet v0.1.7",
+    description: "Adds SEP-60 (xyz.turqwallet) and SEP-43 wallet discovery with backwards-compatible window.turq fallback, automated Microsoft Edge Add-ons Publish API v1.1 release submissions, shared @turq/wallet-core/@turq/wallet-ui/turq-types consolidation, and deterministic Settings details transition waiting in WCAG 2.2 target-size E2E checks.",
+    date: "2027-01-02"
+  }}
+>
+  Official `v0.1.7` release packaging Chrome, Brave, Edge, Opera, Firefox, and source archives with SLSA build provenance attestations and automated Microsoft Edge Add-ons submission.
+
+  - **SEP-60 & SEP-43 Wallet Discovery:** Added shared SEP-60 (`sep0060:announceProvider` / `sep0060:requestProvider`, `rdns: "xyz.turqwallet"`) and SEP-43 primitives to `@turq/wallet-core/turq-connect`, announced a frozen SEP-60 provider detail with all 5 SEP-43 methods (`getAddress`, `getNetwork`, `signTransaction`, base64 `signAuthEntry`, and base64 `signMessage` with `turq:message:v1` metadata) from `apps/extension/entrypoints/inpage.ts`, and migrated `apps/pulse` and Mintlify inline demos to prefer SEP-60 while keeping full fallback compatibility with legacy `window.turq` installs (including `v0.1.6`).
+  - **Microsoft Edge Add-ons Auto-Publish:** Added zero-dependency `scripts/publish-edge-addon.mjs` (Publish API v1.1 upload, poll, submit, and poll workflow with retry backoff, `--dry-run`, and secret redaction), offline `node:test` coverage (`scripts/publish-edge-addon.test.mjs`), secret preflight, and an isolated downstream `publish-edge-addon` job in `.github/workflows/release.yml`.
+  - **Shared Package Consolidation & Accessibility E2E:** Consolidated shared wallet types, UI primitives, and `turq-types` helpers (PR `#443`), reconciled live release governance drift (`.github/release-governance.json`), and awaited `details::details-content` CSS transitions in `apps/web/tests/target-size-accessibility.e2e.ts` so Settings target-size audits measure settled layout geometry.
+</Update>
+
+<Update
   label="2027-01-01"
   description="Emergency Pause Recovery, Onboarding & AI Review UX, Accessibility Guardrails, and CI Governance Updates"
   tags={["UI", "TurqPulse", "Accessibility", "API", "CI"]}

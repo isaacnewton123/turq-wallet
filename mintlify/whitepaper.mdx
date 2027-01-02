@@ -1,12 +1,12 @@
 ---
 title: "Turq Wallet whitepaper"
 sidebarTitle: "Whitepaper"
-description: "Technical overview of Turq Wallet v0.1.6: post-quantum Stellar Protocol 30 Smart Accounts (CAP-0087 ML-DSA-65), scoped AI agent approvals, trust boundaries, and roadmap."
+description: "Technical overview of Turq Wallet v0.1.7: post-quantum Stellar Protocol 30 Smart Accounts (CAP-0087 ML-DSA-65), scoped AI agent approvals, trust boundaries, and roadmap."
 keywords: ["turq whitepaper", "post-quantum wallet", "stellar protocol 30", "cap-0087", "ml-dsa-65", "smart account", "turq mcp", "ai agent wallet"]
 icon: "book-open"
 ---
 
-<Badge color="blue" icon="tag" size="md">Version v0.1.6</Badge> <Badge color="green" icon="circle-check" size="md">Stellar Testnet Protocol 30</Badge> <Badge color="gray" icon="calendar" size="md">January 1, 2027</Badge>
+<Badge color="blue" icon="tag" size="md">Version v0.1.7</Badge> <Badge color="green" icon="circle-check" size="md">Stellar Testnet Protocol 30</Badge> <Badge color="gray" icon="calendar" size="md">January 1, 2027</Badge>
 
 ## Abstract
 
@@ -14,7 +14,7 @@ Turq Wallet is a non-custodial post-quantum Smart Account wallet and policy-enfo
 
 To let AI assistants work with a wallet without taking custody of keys, Turq pairs external assistants over the Model Context Protocol (Turq MCP) using revocable, SHA-256-hashed bearer tokens bounded by explicit scopes, per-transaction and rolling 24-hour stroop limits, allowlists, and human ML-DSA-65 approval on every state-changing proposal.
 
-This whitepaper describes the `v0.1.6` system as built and running on Stellar Testnet today, documents the Stage 1 relayer boundary explicitly, and separates implemented controls from planned roadmap milestones.
+This whitepaper describes the `v0.1.7` system as built and running on Stellar Testnet today, documents the Stage 1 relayer boundary explicitly, and separates implemented controls from planned roadmap milestones.
 
 ## 1. Problem statement
 
@@ -39,7 +39,7 @@ Stellar Protocol 30 (`CAP-0087`) introduced native Soroban host verification for
 
 Turq defaults to `ML-DSA-65` (NIST FIPS 204 Category 3 security, comparable to AES-192) because it balances post-quantum security against Soroban transaction size and CPU metering:
 
-| Parameter set | NIST category | Public key | Expanded secret key | Signature | Status in `v0.1.6` |
+| Parameter set | NIST category | Public key | Expanded secret key | Signature | Status in `v0.1.7` |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `ML-DSA-44` | Category 2 | 1,312 B | 2,560 B | 2,420 B | Not used |
 | `ML-DSA-65` | Category 3 | 1,952 B | 4,032 B | 3,309 B | Active default signer |
@@ -137,13 +137,13 @@ Key operational safeguards:
 
 See [MCP Tools Reference](/mcp-tools-reference) and [Wallet Review and Approvals](/wallet-review-and-approvals) for schemas and state transitions.
 
-## 6. Ecosystem surfaces in `v0.1.6`
+## 6. Ecosystem surfaces in `v0.1.7`
 
 | Surface | Address | Function |
 | :--- | :--- | :--- |
 | Website | [turqwallet.xyz](https://turqwallet.xyz) | Product overview and browser extension release links |
 | Web wallet | [app.turqwallet.xyz](https://app.turqwallet.xyz) | Consumer wallet, classic `G...` auditor, pairing, and approval views |
-| Browser extension | [GitHub Releases v0.1.6](https://github.com/isaacnewton123/turq-wallet/releases/tag/v0.1.6) | Chrome, Brave, Edge, Opera, and Firefox builds with `window.turq` provider and SLSA attestations |
+| Browser extension | [GitHub Releases v0.1.7](https://github.com/isaacnewton123/turq-wallet/releases/tag/v0.1.7) | Chrome, Brave, Edge, Opera, and Firefox builds with SEP-60 (`xyz.turqwallet`) + `window.turq` providers and SLSA attestations |
 | TurqPulse | [pulse.turqwallet.xyz](https://pulse.turqwallet.xyz) | Standalone XLM and USDC savings vault UI (`deposit` and `withdraw` only) |
 | Relayer and MCP API | `https://api.turqwallet.xyz` | Fee sponsorship, SAC faucet, classic auditor, SSE approvals, pairing, and `/mcp` |
 | Backup API | `https://turq-api.duckdns.org` | Secondary endpoint serving the same relayer and API contract |
@@ -154,10 +154,10 @@ Classic `G...` safety checks inspect Ed25519 exposure, signers, thresholds, XLM 
 
 ## 7. Roadmap
 
-Items below are **planned future work** and are **not live in `v0.1.6`**.
+Items below are **planned future work** and are **not live in `v0.1.7`**.
 
 <Steps>
-  <Step title="Current release: v0.1.6 on Stellar Testnet Protocol 30">
+  <Step title="Current release: v0.1.7 on Stellar Testnet Protocol 30">
     Live deterministic `TurqFactory`, `TurqAccount` (`ML-DSA-65`), `TurqPulse` vault (`deposit` and `withdraw`), Web Wallet, cross-browser extension distributed via signed GitHub Releases, classic `G...` auditor, and Turq MCP gateway.
   </Step>
   <Step title="Browser extension store distribution (planned)">
