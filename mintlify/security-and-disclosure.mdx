@@ -1,12 +1,12 @@
 ---
 title: "Security and responsible disclosure"
 sidebarTitle: "Security and disclosure"
-description: "Supported versions, private vulnerability reporting to support@turqwallet.xyz, in-scope components, safe testing rules, and release artifact verification for Turq Wallet v0.1.6."
+description: "Supported versions, private vulnerability reporting to support@turqwallet.xyz, in-scope components, safe testing rules, and release artifact verification for Turq Wallet v0.1.7."
 keywords: ["security policy", "responsible disclosure", "vulnerability report", "slsa attestation", "sha256sums", "support@turqwallet.xyz", "turq wallet"]
 icon: "shield-alert"
 ---
 
-<Badge color="green" icon="shield-check" size="md">Supported: 0.1.x (current v0.1.6)</Badge> <Badge color="blue" icon="clock" size="md">48-hour acknowledgment</Badge>
+<Badge color="green" icon="shield-check" size="md">Supported: 0.1.x (current v0.1.7)</Badge> <Badge color="blue" icon="clock" size="md">48-hour acknowledgment</Badge>
 
 Security findings help protect users across Turq's smart contracts, cryptography crate, relayer, MCP server, web wallet, browser extension, and TurqPulse. Report vulnerabilities privately so fixes can ship before public disclosure.
 
@@ -14,7 +14,7 @@ Security findings help protect users across Turq's smart contracts, cryptography
 
 | Version | Security fixes |
 | :--- | :--- |
-| `0.1.x` (current: `v0.1.6`) | Yes |
+| `0.1.x` (current: `v0.1.7`) | Yes |
 | `< 0.1.0` | No |
 
 ## How to report a vulnerability
@@ -58,7 +58,7 @@ We prioritize reports affecting these security invariants:
 
 ## Audit status
 
-Turq Wallet `v0.1.6` enforces automated static analysis, Clippy (`-D warnings`), dependency auditing (`cargo deny` and `pnpm audit`), contract/integration tests, MV3 Trusted Types and CSP parity checks, and automated release governance checks in CI. An independent external third-party security audit has **not** yet been completed and is planned before any Stellar Mainnet deployment.
+Turq Wallet `v0.1.7` enforces automated static analysis, Clippy (`-D warnings`), dependency auditing (`cargo deny` and `pnpm audit`), contract/integration tests, MV3 Trusted Types and CSP parity checks, and automated release governance checks in CI. An independent external third-party security audit has **not** yet been completed and is planned before any Stellar Mainnet deployment.
 
 ## Verify browser extension releases
 
@@ -71,11 +71,11 @@ Verify downloaded archives before installing them locally:
 sha256sum -c SHA256SUMS.txt --ignore-missing
 
 # 2. Verify SLSA build provenance with GitHub CLI
-gh attestation verify turq-wallet-0.1.6-chrome.zip --repo isaacnewton123/turq-wallet
+gh attestation verify turq-wallet-0.1.7-chrome.zip --repo isaacnewton123/turq-wallet
 gh attestation verify SHA256SUMS.txt --repo isaacnewton123/turq-wallet
 ```
 
-Replace `chrome` with `brave`, `edge`, `opera`, `firefox`, or `sources` to verify other `v0.1.6` archives.
+Replace `chrome` with `brave`, `edge`, `opera`, `firefox`, or `sources` to verify other `v0.1.7` archives.
 
 ## Related pages
 

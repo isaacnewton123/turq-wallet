@@ -11,7 +11,7 @@ icon: "triangle-alert"
 Using a non-custodial Smart Account wallet places full responsibility for key security and transaction verification on you. Review these risks before creating a wallet, connecting a dApp, migrating a classic account, or pairing an AI assistant.
 
 <Danger>
-  Turq Wallet `v0.1.6` runs on **Stellar Testnet (Protocol 30)**. Testnet tokens have zero monetary value. Never send real Stellar Mainnet funds to any `C...` Smart Account or contract address shown in Turq Wallet or TurqPulse.
+  Turq Wallet `v0.1.7` runs on **Stellar Testnet (Protocol 30)**. Testnet tokens have zero monetary value. Never send real Stellar Mainnet funds to any `C...` Smart Account or contract address shown in Turq Wallet or TurqPulse.
 </Danger>
 
 ## 1. Non-custodial key loss and compromise
@@ -28,7 +28,7 @@ Using a non-custodial Smart Account wallet places full responsibility for key se
 
 ## 3. Smart contract and cryptography risks
 
-- **Protocol 30 and contract software risk.** `TurqFactory`, `TurqAccount`, and `TurqPulse` run on Stellar Protocol 30 (`CAP-0087`) and depend on Soroban runtime behavior, `soroban-sdk 30.0.0`, and `crates/turq-crypto`. Independent third-party security audits are planned before any Mainnet release and have not been completed for `v0.1.6`.
+- **Protocol 30 and contract software risk.** `TurqFactory`, `TurqAccount`, and `TurqPulse` run on Stellar Protocol 30 (`CAP-0087`) and depend on Soroban runtime behavior, `soroban-sdk 30.0.0`, and `crates/turq-crypto`. Independent third-party security audits are planned before any Mainnet release and have not been completed for `v0.1.7`.
 - **Upgrades and third-party dApps.** Calling external Soroban contracts via the browser extension (`window.turq`) or approving contract calls proposed by AI assistants exposes your account to the logic and risks of those third-party contracts. Turq does not audit or insure external dApps.
 - **Not a guarantee of total quantum immunity.** ML-DSA-65 (`FIPS 204` Category 3) protects user Smart Account authorization and domain-separated signatures against known quantum algorithms, but no software system eliminates all classical implementation bugs, side-channel risks, or future cryptographic breakthroughs.
 
