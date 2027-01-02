@@ -15,6 +15,8 @@ import {
   formatFriendlyAmount,
   friendlyAssetMeta,
   isValidRecipientAddress,
+  sep41AmountArgIndex,
+  sep41RecipientArgIndex,
 } from "@turq/wallet-core/stroops-format";
 import { useLiveAnnouncer } from "../context/live-announcer";
 import { InspectableAddress } from "./inspectable-address";
@@ -131,24 +133,34 @@ function summarizeSingleInvocation(
     const asset = friendlyAssetMeta(invocation.contractId);
     const args = invocation.args;
 
-    if (fnLower === "transfer" || fnLower === "transfer_from") {
-      const arg0 = args[0]?.trim();
-      const arg1 = args[1]?.trim();
-      const arg2 = parseUnsignedStroopsArg(args[2]);
-      if (arg0 && arg1 && arg2 && isValidRecipientAddress(arg0) && isValidRecipientAddress(arg1)) {
-        const formatted = formatFriendlyAmount(arg2);
-        if (walletCAddress && arg1 === walletCAddress && arg0 !== walletCAddress) {
+    if (fnLower === "transfer" || fnLower === "transfer_muxed" || fnLower === "transfer_from") {
+      const fromIdx = fnLower === "transfer_from" ? 1 : 0;
+      const toIdx = sep41RecipientArgIndex(fnLower);
+      const amountIdx = sep41AmountArgIndex(fnLower);
+      const fromArg = args[fromIdx]?.trim();
+      const toArg = toIdx !== null ? args[toIdx]?.trim() : undefined;
+      const amountArg = amountIdx !== null ? parseUnsignedStroopsArg(args[amountIdx]) : null;
+      if (amountArg) {
+        const formatted = formatFriendlyAmount(amountArg);
+        const validRecipient = toArg && isValidRecipientAddress(toArg) ? toArg : null;
+        if (
+          walletCAddress &&
+          validRecipient === walletCAddress &&
+          fromArg &&
+          isValidRecipientAddress(fromArg) &&
+          fromArg !== walletCAddress
+        ) {
           return {
             actionLabel: `Receive ${formatted} ${asset.symbol}`,
             balanceImpactLabel: `+${formatted} ${asset.symbol}`,
-            recipientAddress: arg1,
+            recipientAddress: validRecipient,
             tokenSymbol: asset.symbol,
           };
         }
         return {
           actionLabel: `Send ${formatted} ${asset.symbol}`,
           balanceImpactLabel: `-${formatted} ${asset.symbol}`,
-          recipientAddress: arg1,
+          recipientAddress: validRecipient,
           tokenSymbol: asset.symbol,
         };
       }
@@ -239,6 +251,7 @@ function summarizeSingleInvocation(
 
   switch (fnLower) {
     case "transfer":
+    case "transfer_muxed":
     case "transfer_from":
       return {
         actionLabel: "Transfer tokens",

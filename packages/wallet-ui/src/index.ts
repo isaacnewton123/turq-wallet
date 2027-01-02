@@ -235,7 +235,9 @@ export {
   type StatusBannerTone,
 } from "./components/status-banner";
 export {
+  InlineErrorStatus,
   StatusMessage,
+  type InlineErrorStatusProps,
   type StatusMessageFocusTarget,
   type StatusMessagePoliteness,
   type StatusMessageProps,
@@ -350,6 +352,14 @@ export {
 export { NON_PROSE_INPUT_PROPS } from "./lib/non-prose-input";
 
 export { buildOnboardingSetupHref, validateSafeReturnTo } from "./lib/return-to";
+
+export {
+  WALLET_APP_NAME,
+  WALLET_ROUTE_TITLES,
+  WALLET_TITLE_TEMPLATE,
+  formatWalletDocumentTitle,
+  type WalletRoutePath,
+} from "./lib/route-titles";
 
 export {
   DEFAULT_POPOVER_GAP_PX,

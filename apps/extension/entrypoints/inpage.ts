@@ -1,3 +1,12 @@
+import type {
+  TurqAccount,
+  TurqEventListener,
+  TurqNetworkInfo,
+  TurqProvider,
+  TurqSignedAuthEntry,
+  TurqSignedMessage,
+  TurqSignedTransaction,
+} from "@turq/wallet-core/turq-connect";
 import { isAllowedDappOrigin } from "@/lib/dapp-origin";
 import { version as EXTENSION_VERSION } from "../package.json";
 
@@ -5,8 +14,6 @@ interface PendingRpc {
   resolve: (value: unknown) => void;
   reject: (err: Error & { code?: number }) => void;
 }
-
-type TurqEventListener = (payload: unknown) => void;
 
 export default defineUnlistedScript(() => {
   const existing = (window as unknown as { turq?: { isTurq?: boolean } }).turq;
@@ -104,10 +111,10 @@ export default defineUnlistedScript(() => {
     });
   }
 
-  const provider = Object.freeze({
-    isTurq: true,
-    isPostQuantum: true,
-    algorithm: "ML-DSA-65",
+  const provider: TurqProvider = Object.freeze({
+    isTurq: true as const,
+    isPostQuantum: true as const,
+    algorithm: "ML-DSA-65" as const,
     version: EXTENSION_VERSION,
 
     request<T = unknown>(args: { method: string; params?: Record<string, unknown> }): Promise<T> {
@@ -118,13 +125,10 @@ export default defineUnlistedScript(() => {
     },
 
     connect(options?: { appName?: string; onlyIfTrusted?: boolean }) {
-      return sendRequest<{ cAddress: string; publicKeyHex: string; network: string }>(
-        "turq:connect",
-        {
-          appName: options?.appName ?? document.title,
-          onlyIfTrusted: Boolean(options?.onlyIfTrusted),
-        },
-      );
+      return sendRequest<TurqAccount>("turq:connect", {
+        appName: options?.appName ?? document.title,
+        onlyIfTrusted: Boolean(options?.onlyIfTrusted),
+      });
     },
 
     disconnect() {
@@ -136,17 +140,15 @@ export default defineUnlistedScript(() => {
     },
 
     getAccount() {
-      return sendRequest<{ cAddress: string; publicKeyHex: string; network: string } | null>(
-        "turq:get_account",
-      );
+      return sendRequest<TurqAccount | null>("turq:get_account");
     },
 
     getNetwork() {
-      return sendRequest<{ network: string; networkPassphrase: string }>("turq:get_network");
+      return sendRequest<TurqNetworkInfo>("turq:get_network");
     },
 
     signMessage(message: string, options?: { appName?: string; summary?: string }) {
-      return sendRequest("turq:sign_message", {
+      return sendRequest<TurqSignedMessage>("turq:sign_message", {
         message,
         appName: options?.appName ?? document.title,
         summary: options?.summary,
@@ -154,7 +156,7 @@ export default defineUnlistedScript(() => {
     },
 
     signAuthEntry(preimageXdr: string, options?: { appName?: string; summary?: string }) {
-      return sendRequest("turq:sign_auth_entry", {
+      return sendRequest<TurqSignedAuthEntry>("turq:sign_auth_entry", {
         preimageXdr,
         appName: options?.appName ?? document.title,
         summary: options?.summary,
@@ -165,7 +167,7 @@ export default defineUnlistedScript(() => {
       unsignedXdr: string,
       options?: { networkPassphrase?: string; appName?: string; summary?: string },
     ) {
-      return sendRequest("turq:sign_transaction", {
+      return sendRequest<TurqSignedTransaction>("turq:sign_transaction", {
         unsignedXdr,
         networkPassphrase: options?.networkPassphrase,
         appName: options?.appName ?? document.title,

@@ -185,6 +185,7 @@ export function buildUnsignedInvokeXdr(params: {
   method: string;
   args: xdr.ScVal[];
   networkPassphrase?: string;
+  timeoutSeconds?: number;
 }): string {
   const account = new Account(params.sourceGAddress, "0");
   const contract = new Contract(params.contractId);
@@ -193,7 +194,7 @@ export function buildUnsignedInvokeXdr(params: {
     networkPassphrase: params.networkPassphrase ?? STELLAR_TESTNET_PASSPHRASE,
   })
     .addOperation(contract.call(params.method, ...params.args))
-    .setTimeout(0)
+    .setTimeout(params.timeoutSeconds ?? 0)
     .build();
   return tx.toXDR();
 }
@@ -390,6 +391,7 @@ export async function runRecordingSimulation(params: {
   method: string;
   args: xdr.ScVal[];
   networkPassphrase: string;
+  timeoutSeconds?: number;
 }): Promise<{
   assembledXdrB64: string;
   latestLedger: number;
@@ -403,6 +405,7 @@ export async function runRecordingSimulation(params: {
     method: params.method,
     args: params.args,
     networkPassphrase: params.networkPassphrase,
+    timeoutSeconds: params.timeoutSeconds,
   });
   const sim = await simulateRawRpc(params.rpcUrl, baseXdr, "record");
   const assembledXdrB64 = applySimulationToEnvelope(baseXdr, sim, true);

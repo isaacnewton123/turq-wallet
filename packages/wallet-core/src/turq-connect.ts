@@ -1,7 +1,91 @@
+import type { SignedOffchainMessageResult } from "./crypto/worker-protocol";
 import { WalletClientError } from "./error-catalog";
+import { parseValidHttpOrigin } from "./url-origin";
+
+export { parseValidHttpOrigin };
 
 export type TurqConnectMethod =
   "turq:connect" | "turq:sign_auth_entry" | "turq:sign_transaction" | "turq:sign_message";
+
+export type TurqDappRpcMethod =
+  | "turq:is_connected"
+  | "turq:get_network"
+  | "turq:get_account"
+  | "turq:disconnect"
+  | TurqConnectMethod;
+
+export interface TurqDappApprovalParams {
+  appName?: string;
+  onlyIfTrusted?: boolean;
+  message?: string;
+  preimageXdr?: string;
+  unsignedXdr?: string;
+  networkPassphrase?: string;
+  summary?: string;
+}
+
+export interface TurqAccount {
+  cAddress: string;
+  publicKeyHex: string;
+  network: string;
+}
+
+export interface TurqNetworkInfo {
+  network: string;
+  networkPassphrase: string;
+}
+
+export interface TurqSignedAuthEntry {
+  cAddress: string;
+  payloadHex: string;
+  signatureHex: string;
+}
+
+export interface TurqSignedTransaction {
+  cAddress: string;
+  signedXdr: string;
+  minResourceFeeStroops: string;
+}
+
+export type TurqSignedMessage = SignedOffchainMessageResult;
+
+export interface TurqConnectResultMap {
+  "turq:connect": TurqAccount;
+  "turq:sign_message": TurqSignedMessage;
+  "turq:sign_auth_entry": TurqSignedAuthEntry;
+  "turq:sign_transaction": TurqSignedTransaction;
+}
+
+export type TurqConnectResult = TurqConnectResultMap[TurqConnectMethod];
+
+export type TurqEventListener = (payload: unknown) => void;
+
+export interface TurqProvider {
+  readonly isTurq: true;
+  readonly isPostQuantum: true;
+  readonly algorithm: "ML-DSA-65";
+  readonly version: string;
+  request<T = unknown>(args: { method: string; params?: Record<string, unknown> }): Promise<T>;
+  connect(options?: { appName?: string; onlyIfTrusted?: boolean }): Promise<TurqAccount>;
+  disconnect(): Promise<{ disconnected: boolean }>;
+  isConnected(): Promise<{ connected: boolean }>;
+  getAccount(): Promise<TurqAccount | null>;
+  getNetwork(): Promise<TurqNetworkInfo>;
+  signMessage(
+    message: string,
+    options?: { appName?: string; summary?: string },
+  ): Promise<TurqSignedMessage>;
+  signAuthEntry(
+    preimageXdr: string,
+    options?: { appName?: string; summary?: string },
+  ): Promise<TurqSignedAuthEntry>;
+  signTransaction(
+    unsignedXdr: string,
+    options?: { networkPassphrase?: string; appName?: string; summary?: string },
+  ): Promise<TurqSignedTransaction>;
+  on(event: string, listener: TurqEventListener): void;
+  off(event: string, listener: TurqEventListener): void;
+}
 
 export const SUPPORTED_TURQ_CONNECT_METHODS: readonly TurqConnectMethod[] = [
   "turq:connect",
@@ -75,24 +159,6 @@ export function resolveOffchainSignMessageDomain(input: {
   }
 
   return domain;
-}
-
-export function parseValidHttpOrigin(rawOrigin: string | null | undefined): string | null {
-  if (!rawOrigin || rawOrigin === "null") {
-    return null;
-  }
-  try {
-    const parsed = new URL(rawOrigin);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return null;
-    }
-    if (!parsed.origin || parsed.origin === "null") {
-      return null;
-    }
-    return parsed.origin;
-  } catch {
-    return null;
-  }
 }
 
 export function validateIncomingPostMessageRequest(input: {

@@ -1,17 +1,6 @@
-import {
-  Account,
-  Address,
-  Contract,
-  TransactionBuilder,
-  nativeToScVal,
-  xdr,
-} from "@stellar/stellar-sdk";
-import { TX_BROADCAST_TIMEOUT_MS, fetchWithTimeout } from "@turq/wallet-core/fetch-with-timeout";
-import {
-  applySimulationToEnvelope,
-  simulateContractRead,
-  simulateRawRpc,
-} from "@turq/wallet-core/stellar-xdr";
+import { Address, nativeToScVal, xdr } from "@stellar/stellar-sdk";
+import { createTurqApiClient } from "@turq/wallet-core/api-client";
+import { runRecordingSimulation, simulateContractRead } from "@turq/wallet-core/stellar-xdr";
 import {
   NATIVE_XLM_SAC_TESTNET,
   STELLAR_TESTNET_PASSPHRASE,
@@ -20,6 +9,8 @@ import {
   getTurqApiUrl,
   stellarExpertTxUrl,
 } from "./constants";
+
+const pulseApiClient = createTurqApiClient(getTurqApiUrl);
 
 export interface PulseBalances {
   walletXlmStroops: bigint;
@@ -117,18 +108,16 @@ export async function buildSimulatedCallXdr(params: {
   method: "deposit" | "withdraw";
   args: xdr.ScVal[];
 }): Promise<string> {
-  const account = new Account(params.relayerAddress, "0");
-  const tx = new TransactionBuilder(account, {
-    fee: "100",
+  const sim = await runRecordingSimulation({
+    rpcUrl: getStellarRpcUrl(),
+    sourceGAddress: params.relayerAddress,
+    contractId: params.pulseContractId,
+    method: params.method,
+    args: params.args,
     networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
-  })
-    .addOperation(new Contract(params.pulseContractId).call(params.method, ...params.args))
-    .setTimeout(180)
-    .build();
-
-  const txXdr = tx.toXDR();
-  const sim = await simulateRawRpc(getStellarRpcUrl(), txXdr, "record");
-  return applySimulationToEnvelope(txXdr, sim, true);
+    timeoutSeconds: 180,
+  });
+  return sim.assembledXdrB64;
 }
 
 export function buildVaultArgs(params: {
@@ -144,36 +133,14 @@ export function buildVaultArgs(params: {
 }
 
 export async function submitSponsoredTx(signedXdr: string): Promise<SponsorResult> {
-  const res = await fetchWithTimeout(`${getTurqApiUrl()}/api/v1/tx/sponsor`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ signed_tx_xdr: signedXdr }),
-    timeoutMs: TX_BROADCAST_TIMEOUT_MS,
-  });
-  const rawText = await res.text();
-  let body: {
-    tx_hash?: string;
-    ledger?: number;
-    fee_stroops?: number;
-    error?: { message?: string };
-    message?: string;
-  } = {};
-  if (rawText) {
-    try {
-      body = JSON.parse(rawText) as typeof body;
-    } catch {
-      body = { message: rawText };
-    }
-  }
-  if (!res.ok || !body.tx_hash) {
-    throw new Error(
-      body.error?.message || body.message || `Broadcast failed (HTTP ${res.status}).`,
-    );
+  const res = await pulseApiClient.sponsorTx(signedXdr);
+  if (!res.tx_hash) {
+    throw new Error("Broadcast failed: missing transaction hash.");
   }
   return {
-    txHash: body.tx_hash,
-    ledger: body.ledger ?? 0,
-    feeStroops: body.fee_stroops ?? 0,
-    explorerUrl: stellarExpertTxUrl(body.tx_hash),
+    txHash: res.tx_hash,
+    ledger: res.ledger ?? 0,
+    feeStroops: res.fee_stroops ?? 0,
+    explorerUrl: res.stellar_lab_url || stellarExpertTxUrl(res.tx_hash),
   };
 }

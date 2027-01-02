@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { WALLET_ROUTE_TITLES } from "@turq/wallet-ui/route-titles";
 import { AgentsView } from "@turq/wallet-ui/views/agents-view";
 
 export const metadata: Metadata = {
-  title: "AI Assistants",
+  title: WALLET_ROUTE_TITLES["/agents"],
 };
 
 export default function AgentsPage() {

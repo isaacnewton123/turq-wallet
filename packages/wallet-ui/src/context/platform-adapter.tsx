@@ -295,6 +295,7 @@ export interface PlatformStellarXdr {
     method: string;
     args: xdr.ScVal[];
     networkPassphrase: string;
+    timeoutSeconds?: number;
   }) => Promise<PlatformRecordingSimulationResult>;
   signAndEnforceEnvelope: (params: {
     rpcUrl: string;

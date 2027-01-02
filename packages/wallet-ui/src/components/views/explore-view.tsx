@@ -1,6 +1,7 @@
 "use client";
 
 import { isAbortError } from "@turq/wallet-core/fetch-with-timeout";
+import { DEFAULT_PULSE_APP_URL } from "@turq/wallet-core/stroops-format";
 import { ExternalLink, Search, Sparkles } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useLiveAnnouncer } from "../../context/live-announcer";
@@ -15,7 +16,7 @@ import { TechDetails } from "../tech-details";
 import { TestnetBadge } from "../testnet-badge";
 
 const EAGER_DAPP_ROW_COUNT = 8;
-const PULSE_APP_URL = "https://pulse.turqwallet.xyz";
+const PULSE_APP_URL = DEFAULT_PULSE_APP_URL;
 const DEFAULT_PULSE_TAGLINE = "Save XLM and USDC in a quantum-resistant savings vault.";
 const HIDDEN_TOKEN_IDS = new Set(["native-xlm-sac", "circle-usdc-sac", "turq-pulse"]);
 

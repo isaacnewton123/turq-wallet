@@ -11,6 +11,7 @@ use stellar_xdr::{
 };
 use tokio::sync::broadcast;
 use turq_types::{
+    is_sep41_value_moving_method, sep41_amount_arg_index, sep41_recipient_arg_index,
     validate_transfer_policy, ApprovalKind, ApprovalStatus, BalanceEntry, GetWalletOverviewOutput,
     McpErrorCode, PolicyGuardrails, ProposeActionOutput, ProposeContractCallInput,
     ProposeTransferInput, RiskFlag, StroopAmount, TransferEvaluationInput, NATIVE_XLM_SAC_TESTNET,
@@ -940,30 +941,6 @@ pub(crate) fn short_addr(addr: &str) -> String {
 fn push_unique(items: &mut Vec<String>, item: String) {
     if !items.contains(&item) {
         items.push(item);
-    }
-}
-
-fn is_sep41_value_moving_method(method: &str) -> bool {
-    matches!(
-        method,
-        "transfer" | "transfer_muxed" | "transfer_from" | "approve" | "burn" | "burn_from"
-    )
-}
-
-fn sep41_amount_arg_index(method: &str) -> Option<usize> {
-    match method {
-        "transfer" | "transfer_muxed" | "approve" | "deposit" | "burn_from" => Some(2),
-        "transfer_from" => Some(3),
-        "burn" => Some(1),
-        _ => None,
-    }
-}
-
-fn sep41_recipient_arg_index(method: &str) -> Option<usize> {
-    match method {
-        "transfer" | "transfer_muxed" | "approve" => Some(1),
-        "transfer_from" => Some(2),
-        _ => None,
     }
 }
 

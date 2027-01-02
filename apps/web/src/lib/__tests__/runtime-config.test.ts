@@ -105,7 +105,7 @@ describe("resolveRequestOrigin", () => {
     );
   });
 
-  it("falls back to host header and defaults protocol to https", () => {
+  it("falls back to host header and defaults protocol to https for non-loopback and http for loopback", () => {
     const headers = new Headers({
       host: "staging.turqwallet.xyz",
     });
@@ -113,6 +113,13 @@ describe("resolveRequestOrigin", () => {
     expect(resolveRequestOrigin(headers, "https://app.turqwallet.xyz")).toBe(
       "https://staging.turqwallet.xyz",
     );
+
+    expect(
+      resolveRequestOrigin(new Headers({ host: "localhost:3000" }), "https://app.turqwallet.xyz"),
+    ).toBe("http://localhost:3000");
+    expect(
+      resolveRequestOrigin(new Headers({ host: "127.0.0.1:3000" }), "https://app.turqwallet.xyz"),
+    ).toBe("http://127.0.0.1:3000");
   });
 
   it("falls back to metadataBase origin when host headers are missing or malformed", () => {

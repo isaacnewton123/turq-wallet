@@ -848,7 +848,9 @@ function findTargetSizeContractViolations(markdown: string, a11yCss: string): st
 
 function parsePulseErrorTestIds(pulseAppSource: string): string[] {
   const ids = new Set<string>();
-  for (const match of pulseAppSource.matchAll(/testId="(pulse-[a-z-]+-error)"/g)) {
+  for (const match of pulseAppSource.matchAll(
+    /<InlineErrorStatus\b[^>]*?data-testid="(pulse-[a-z-]+-error)"/g,
+  )) {
     const id = match[1]?.trim();
     if (id) ids.add(id);
   }

@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import { DEFAULT_PULSE_APP_URL } from "@turq/wallet-core/stroops-format";
 import { useMemo, useRef, useState } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import {
@@ -356,7 +357,7 @@ export function PortfolioView() {
           </button>
 
           <a
-            href="https://pulse.turqwallet.xyz"
+            href={DEFAULT_PULSE_APP_URL}
             target="_blank"
             rel="noopener noreferrer"
             className={fluidButtonClassName(

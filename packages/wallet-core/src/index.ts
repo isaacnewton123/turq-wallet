@@ -1,5 +1,6 @@
 export * from "./types";
 export * from "./stroops-format";
+export * from "./url-origin";
 export * from "./stellar-xdr";
 export * from "./fetch-with-timeout";
 export * from "./error-catalog";

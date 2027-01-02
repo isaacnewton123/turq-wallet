@@ -1,7 +1,9 @@
 "use client";
 
+import { AlertCircle } from "lucide-react";
 import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
 import { useFocusTransition, type FocusTransitionTarget } from "../lib/use-focus-transition";
+import { CompactTextButton } from "./compact-target";
 
 export type StatusMessagePoliteness = "polite" | "assertive";
 
@@ -126,5 +128,68 @@ export function StatusMessage({
     >
       {hasVisibleContent ? displayedContent : null}
     </div>
+  );
+}
+
+export interface InlineErrorStatusProps {
+  id?: string;
+  message: string | null | undefined;
+  technicalDetail?: string | null;
+  actionLabel: string;
+  onAction: () => void;
+  restoreFocusTo: StatusMessageFocusTarget;
+  className?: string;
+  "data-testid"?: string;
+}
+
+const DEFAULT_INLINE_ERROR_CLASS =
+  "flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container";
+
+export function InlineErrorStatus({
+  id,
+  message,
+  technicalDetail,
+  actionLabel,
+  onAction,
+  restoreFocusTo,
+  className,
+  "data-testid": testId,
+}: InlineErrorStatusProps) {
+  const hasMessage = !isEmptyStatusContent(message);
+  const trimmedTechnicalDetail = technicalDetail?.trim() || null;
+
+  return (
+    <StatusMessage
+      id={id}
+      politeness="assertive"
+      data-testid={testId}
+      restoreFocusTo={restoreFocusTo}
+      className={className ?? DEFAULT_INLINE_ERROR_CLASS}
+    >
+      {hasMessage ? (
+        <>
+          <div className="flex min-w-0 items-start gap-2">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <div className="min-w-0 space-y-1">
+              <span className="block break-words">{message}</span>
+              {trimmedTechnicalDetail ? (
+                <details className="text-caption">
+                  <summary className="inline-flex cursor-pointer items-center font-medium underline touch-target-24">
+                    Technical details
+                  </summary>
+                  <p className="mt-1 break-words font-mono">{trimmedTechnicalDetail}</p>
+                </details>
+              ) : null}
+            </div>
+          </div>
+          <CompactTextButton
+            onClick={onAction}
+            className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
+          >
+            {actionLabel}
+          </CompactTextButton>
+        </>
+      ) : null}
+    </StatusMessage>
   );
 }

@@ -101,6 +101,7 @@ pre-commit:
         - "crates/turq-server/src/*.rs"
         - "crates/turq-types/src/dapps.rs"
         - "crates/turq-types/src/audit.rs"
+        - "crates/turq-types/src/sep41.rs"
       run: node scripts/verify-api-docs-parity.mjs
     security-docs-parity:
       glob:

@@ -13,6 +13,7 @@ import type { ActionableErrorDetail } from "@turq/wallet-core/api-client";
 import { formatActionableError, formatActionableErrorDetail, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { getStellarRpcUrl } from "@/lib/runtime-config";
+import { DEFAULT_PULSE_APP_URL } from "@turq/wallet-core/stroops-format";
 import {
   buildCallbackResultUrl,
   decodeConnectRequestParam,
@@ -220,7 +221,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
               Back to Wallet
             </Link>
             <a
-              href="https://pulse.turqwallet.xyz"
+              href={DEFAULT_PULSE_APP_URL}
               target="_blank"
               rel="noopener noreferrer"
               className={fluidButtonClassName(

@@ -5,7 +5,7 @@ import {
   enqueueToast,
   removeToast,
   type ToastMessage,
-} from "@turq/wallet-core";
+} from "../toast-queue";
 
 describe("toast-queue", () => {
   it("uses expected default durations per toast kind and action presence", () => {

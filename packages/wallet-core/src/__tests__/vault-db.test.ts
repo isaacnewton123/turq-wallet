@@ -1,9 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  readStoredVault,
-  requestVaultPersistence,
-  writeStoredVault,
-} from "@turq/wallet-core/crypto/vault-db";
+import { readStoredVault, requestVaultPersistence, writeStoredVault } from "../crypto/vault-db";
 
 interface FakeIdbRequest {
   result: unknown;

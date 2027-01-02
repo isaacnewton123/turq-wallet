@@ -1,4 +1,5 @@
 import { WalletProvider } from "@turq/wallet-ui/context/wallet-context";
+import { WALLET_ROUTE_TITLES, formatWalletDocumentTitle } from "@turq/wallet-ui/route-titles";
 import { StatusMessage } from "@turq/wallet-ui/status-message";
 import { PortfolioView } from "@turq/wallet-ui/views/portfolio-view";
 import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
@@ -35,20 +36,10 @@ const ApproveDetailView = lazy(() =>
   })),
 );
 
-export const ROUTE_TITLES: Record<RoutePath, string> = {
-  "/": "Portfolio",
-  "/send": "Send",
-  "/explore": "Explore",
-  "/agents": "AI Assistants",
-  "/audit": "Safety Check & Upgrade",
-  "/settings": "Settings",
-  "/pair": "Pair Assistant",
-  "/approve": "Approve Request",
-};
+export const ROUTE_TITLES: Readonly<Record<RoutePath, string>> = WALLET_ROUTE_TITLES;
 
 export function getExtensionDocumentTitle(pathname: RoutePath): string {
-  const viewTitle = ROUTE_TITLES[pathname] ?? ROUTE_TITLES["/"];
-  return `${viewTitle} | Turq Wallet`;
+  return formatWalletDocumentTitle(pathname);
 }
 
 function DocumentTitleSync() {

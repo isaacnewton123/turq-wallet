@@ -1,5 +1,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import {
+  WALLET_ROUTE_TITLES,
+  WALLET_TITLE_TEMPLATE,
+  type WalletRoutePath,
+  formatWalletDocumentTitle,
+} from "@turq/wallet-ui/route-titles";
 import { describe, expect, it } from "vitest";
 
 const __dirname = import.meta.dirname;
@@ -51,7 +57,7 @@ function extractTitleTemplate(layoutSource: string): {
   }
   const block = titleBlockMatch[1];
   const defaultMatch = block.match(/default\s*:\s*"([^"]+)"/);
-  const templateMatch = block.match(/template\s*:\s*"([^"]+)"/);
+  const templateMatch = block.match(/template\s*:\s*(?:"([^"]+)"|(WALLET_TITLE_TEMPLATE))/);
   if (!defaultMatch || !templateMatch) {
     throw new Error(
       "Root layout.tsx metadata.title must include both default and template strings",
@@ -59,7 +65,7 @@ function extractTitleTemplate(layoutSource: string): {
   }
   return {
     defaultTitle: defaultMatch[1],
-    template: templateMatch[1],
+    template: templateMatch[1] ?? WALLET_TITLE_TEMPLATE,
   };
 }
 
@@ -75,10 +81,22 @@ function resolveRouteTitle(routePath: string, template: string): string {
   }
 
   const absoluteMatch = metadataSource.match(
-    /export\s+const\s+metadata\s*:\s*Metadata\s*=\s*\{[\s\S]*?title\s*:\s*\{\s*absolute\s*:\s*"([^"]+)"\s*,?\s*\}/,
+    /export\s+const\s+metadata\s*:\s*Metadata\s*=\s*\{[\s\S]*?title\s*:\s*\{\s*absolute\s*:\s*(?:"([^"]+)"|formatWalletDocumentTitle\("([^"]+)"\))\s*,?\s*\}/,
   );
   if (absoluteMatch) {
-    return absoluteMatch[1];
+    return absoluteMatch[1] ?? formatWalletDocumentTitle(absoluteMatch[2]!);
+  }
+
+  const routeConstMatch = metadataSource.match(
+    /export\s+const\s+metadata\s*:\s*Metadata\s*=\s*\{[\s\S]*?title\s*:\s*WALLET_ROUTE_TITLES\["([^"]+)"\]/,
+  );
+  if (routeConstMatch) {
+    const key = routeConstMatch[1] as WalletRoutePath;
+    if (!(key in WALLET_ROUTE_TITLES)) {
+      throw new Error(`Route ${routePath} references unknown WALLET_ROUTE_TITLES key "${key}"`);
+    }
+    const label = WALLET_ROUTE_TITLES[key];
+    return routePath === "/" ? label : template.replace("%s", label);
   }
 
   const stringMatch = metadataSource.match(

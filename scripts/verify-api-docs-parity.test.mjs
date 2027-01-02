@@ -187,9 +187,9 @@ describe("verify-api-docs-parity", () => {
     assert.ok(!errors.some((err) => err.includes("IGNORED_TEST_CODE")));
   });
 
-  it("fails on SEP-41 method list drift between state.rs and MCP docs", (t) => {
+  it("fails on SEP-41 method list drift between sep41.rs and MCP docs", (t) => {
     const fixtureRoot = createFixtureRepo(t);
-    mutateFile(fixtureRoot, "crates/turq-server/src/state.rs", (src) =>
+    mutateFile(fixtureRoot, "crates/turq-types/src/sep41.rs", (src) =>
       src.replace('"burn" => Some(1),', '"burn" | "mint_drift" => Some(1),'),
     );
 
