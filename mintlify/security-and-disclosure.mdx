@@ -39,8 +39,8 @@ We prioritize reports affecting these security invariants:
 - **On-chain authorization and domain separation.** Bypassing `TurqAccount::__check_auth`, `MaxPerTx` cumulative SEP-41 checks, `Frozen` enforcement, or FIPS 204 context separation (`b"turq:soroban-auth:v1"`, `b"turq:message:v1"`, `b"turq:admin-proof:v1"`).
 - **Client cryptography and vault custody.** Secret key leaks, missing `Zeroize` / `ZeroizeOnDrop` cleanup, Argon2id/AES-256-GCM vault flaws in `crates/turq-crypto`, or `turq_session_seal_v1` envelope weaknesses in `apps/extension`.
 - **Relayer and XDR validation.** Bypassing `xdr_guard` single-operation or fee-ceiling rules, spoofing the relayer fee-payer `G...` address, or circumventing rate limits and replay checks (`admin_nonces`) in `crates/turq-server`.
-- **Turq MCP policy enforcement.** Bypassing token scopes, `per_tx_limit_stroop`, rolling 24-hour `daily_limit_stroop`, `allowed_recipients` / `allowed_contracts` checks (including nested auth trees and `transfer_muxed`), `mcp-session-id` isolation, token revocation, or Emergency pause.
-- **Browser extension and web app isolation.** Cross-origin `window.turq` injection, `frameId` or tab-origin validation bypasses, unauthorized signing flows, MV3 CSP / Trusted Types bypasses, or XSS in `apps/web`, `apps/extension`, or `apps/pulse`.
+- **Turq MCP policy enforcement.** Bypassing token scopes, `per_tx_limit_stroops`, rolling 24-hour `daily_limit_stroops`, `allowed_recipients` / `allowed_contracts` checks (including nested auth trees and `transfer_muxed`), `mcp-session-id` isolation, token revocation, or Emergency pause.
+- **Browser extension and web app isolation.** Cross-origin SEP-60 (`xyz.turqwallet`) / SEP-43 or legacy `window.turq` provider injection, `frameId` or tab-origin validation bypasses, unauthorized signing flows, MV3 CSP / Trusted Types bypasses, or XSS in `apps/web`, `apps/extension`, or `apps/pulse`.
 
 ## Out of scope
 
