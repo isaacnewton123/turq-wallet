@@ -44,13 +44,16 @@
  *    `.github/workflows/reusable-rust-build.yml`.
  * 8. Ensures `AGENTS.md` and `CONTRIBUTING.md` document every workspace package
  *    under `packages/`, every conditional CI job in `.github/workflows/ci.yml`,
- *    and every watched Markdown doc in `API_DOCS_PARITY_PATHS`, and ensures
- *    `docs/security-and-testing.md` and `.github/PULL_REQUEST_TEMPLATE.md`
- *    document `ux-docs-parity`.
+ *    every watched Markdown doc in `API_DOCS_PARITY_PATHS`, and both release
+ *    governance paths (`.github/release-governance.json` and
+ *    `.github/workflows/release-governance-check.yml`) in their
+ *    `ci-path-filters` hook clause, and ensures `docs/security-and-testing.md`
+ *    and `.github/PULL_REQUEST_TEMPLATE.md` document `ux-docs-parity`.
  * 9. Ensures `AGENTS.md`, `CONTRIBUTING.md`, and `docs/security-and-testing.md`
  *    match `.github/release-governance.json` (`branchRuleset.rules` Merge Queue
- *    parity) and reference `.github/workflows/release-governance-check.yml`
- *    when that workflow file exists.
+ *    parity and `environment.canAdminsBypass: false` admin bypass protection)
+ *    and reference `.github/workflows/release-governance-check.yml` when that
+ *    workflow file exists.
  *
  * Usage:
  *   node scripts/verify-ci-path-filters.mjs [--ci-file <path>] [--release-file <path>] [--lefthook-file <path>]
@@ -1604,6 +1607,14 @@ export function getWatchedApiDocsParityMarkdownPaths(apiDocsParityPaths = API_DO
 const NEXT_HOOK_CLAUSE_BOUNDARY_RE =
   /`(?:node scripts\/verify-security-docs-parity\.mjs|security-docs-parity|ux-docs-parity|ci-path-filters|workflow-lint|scripts-test|scripts-lint|frontend-fmt|rust-fmt)`/;
 
+const NEXT_CI_PATH_FILTERS_CLAUSE_BOUNDARY_RE =
+  /`(?:node scripts\/verify-api-docs-parity\.mjs|api-docs-parity|node scripts\/verify-security-docs-parity\.mjs|security-docs-parity|ux-docs-parity|workflow-lint|scripts-test|scripts-lint|frontend-fmt|rust-fmt)`/;
+
+const REQUIRED_CI_PATH_FILTER_DOC_PATHS = Object.freeze([
+  RELEASE_GOVERNANCE_CONFIG_REL,
+  RELEASE_GOVERNANCE_CHECK_WORKFLOW_REL,
+]);
+
 function extractBalancedParenthesizedSegment(text, openParenIndex) {
   let depth = 0;
   for (let i = openParenIndex; i < text.length; i += 1) {
@@ -1658,6 +1669,44 @@ export function extractApiDocsParityClause(markdown) {
   return null;
 }
 
+export function extractCiPathFiltersClause(markdown) {
+  const prose = stripFencedCodeBlocks(markdown);
+
+  // Form B (CONTRIBUTING.md): `ci-path-filters` (`node scripts/verify-ci-path-filters.mjs` on ...)
+  const parenthesizedMatch = prose.match(
+    /`ci-path-filters`\s*\(\s*`node scripts\/verify-ci-path-filters\.mjs`/,
+  );
+  if (parenthesizedMatch && parenthesizedMatch.index !== undefined) {
+    const openParenIndex = prose.indexOf("(", parenthesizedMatch.index);
+    const segment = extractBalancedParenthesizedSegment(prose, openParenIndex);
+    if (segment) {
+      return prose.slice(parenthesizedMatch.index, openParenIndex + segment.length);
+    }
+  }
+
+  // Form A (AGENTS.md): `node scripts/verify-ci-path-filters.mjs` (`ci-path-filters`) for staged ...
+  const commandFirstMatch = prose.match(
+    /`node scripts\/verify-ci-path-filters\.mjs`\s*\(\s*`ci-path-filters`\s*\)/,
+  );
+  if (commandFirstMatch && commandFirstMatch.index !== undefined) {
+    const start = commandFirstMatch.index;
+    const afterHeader = start + commandFirstMatch[0].length;
+    const remainder = prose.slice(afterHeader);
+    const newlineIdx = remainder.indexOf("\n");
+    const nextHookMatch = remainder.match(NEXT_CI_PATH_FILTERS_CLAUSE_BOUNDARY_RE);
+    let endOffset = remainder.length;
+    if (newlineIdx !== -1 && newlineIdx < endOffset) {
+      endOffset = newlineIdx;
+    }
+    if (nextHookMatch && nextHookMatch.index !== undefined && nextHookMatch.index < endOffset) {
+      endOffset = nextHookMatch.index;
+    }
+    return prose.slice(start, afterHeader + endOffset);
+  }
+
+  return null;
+}
+
 export function verifyContributorDocsParity({
   workflow,
   workspaces,
@@ -1665,6 +1714,7 @@ export function verifyContributorDocsParity({
   docPaths = CONTRIBUTOR_DOC_PATHS,
   apiDocsParityPaths = API_DOCS_PARITY_PATHS,
   uxDocsParityReferenceDocPaths = UX_DOCS_PARITY_REFERENCE_DOC_PATHS,
+  requiredCiPathFilterDocPaths = REQUIRED_CI_PATH_FILTER_DOC_PATHS,
 }) {
   const errors = [];
   const packageDirs = [...workspaces.keys()]
@@ -1704,15 +1754,30 @@ export function verifyContributorDocsParity({
       errors.push(
         `[contributor-docs] '${docRelPath}' is missing an \`api-docs-parity\` hook clause referencing \`node scripts/verify-api-docs-parity.mjs\`. Document the \`api-docs-parity\` pre-commit hook and its watched docs in '${docRelPath}'.`,
       );
-      continue;
+    } else {
+      const apiDocsClauseTokens = extractBacktickTokens(apiDocsParityClause);
+      for (const apiDocRelPath of watchedApiDocsMarkdownPaths) {
+        if (!apiDocsClauseTokens.has(apiDocRelPath)) {
+          errors.push(
+            `[contributor-docs] '${docRelPath}' does not document api-docs-parity watched doc \`${apiDocRelPath}\` in its \`api-docs-parity\` hook clause. Add \`${apiDocRelPath}\` to the \`api-docs-parity\` clause in '${docRelPath}'.`,
+          );
+        }
+      }
     }
 
-    const apiDocsClauseTokens = extractBacktickTokens(apiDocsParityClause);
-    for (const apiDocRelPath of watchedApiDocsMarkdownPaths) {
-      if (!apiDocsClauseTokens.has(apiDocRelPath)) {
-        errors.push(
-          `[contributor-docs] '${docRelPath}' does not document api-docs-parity watched doc \`${apiDocRelPath}\` in its \`api-docs-parity\` hook clause. Add \`${apiDocRelPath}\` to the \`api-docs-parity\` clause in '${docRelPath}'.`,
-        );
+    const ciPathFiltersClause = extractCiPathFiltersClause(content);
+    if (!ciPathFiltersClause) {
+      errors.push(
+        `[contributor-docs] '${docRelPath}' is missing a \`ci-path-filters\` hook clause referencing \`node scripts/verify-ci-path-filters.mjs\`. Document the \`ci-path-filters\` pre-commit hook and its watched governance paths in '${docRelPath}'.`,
+      );
+    } else {
+      const ciPathFiltersClauseTokens = extractBacktickTokens(ciPathFiltersClause);
+      for (const requiredRelPath of requiredCiPathFilterDocPaths) {
+        if (!ciPathFiltersClauseTokens.has(requiredRelPath)) {
+          errors.push(
+            `[contributor-docs] '${docRelPath}' does not document \`${requiredRelPath}\` in its \`ci-path-filters\` hook clause. Add \`${requiredRelPath}\` to the \`ci-path-filters\` clause in '${docRelPath}'.`,
+          );
+        }
       }
     }
   }
@@ -1809,6 +1874,7 @@ export function verifyReleaseGovernanceDocsParity({
       (rule !== null && typeof rule === "object" && rule.type === "merge_queue"),
   );
   const hasGovernanceCheckWorkflow = fs.existsSync(path.join(repoRoot, governanceCheckWorkflowRel));
+  const requiresNoAdminBypassDoc = governanceConfig?.environment?.canAdminsBypass === false;
 
   for (const docRelPath of docPaths) {
     const docAbsPath = path.join(repoRoot, docRelPath);
@@ -1820,6 +1886,7 @@ export function verifyReleaseGovernanceDocsParity({
     }
 
     const content = fs.readFileSync(docAbsPath, "utf8");
+    const tokens = extractBacktickTokens(content);
     const clauses = extractBranchRulesetClauses(content, branchRulesetName);
     const mergeQueueClauses = clauses.filter((clause) => MERGE_QUEUE_MENTION_RE.test(clause));
 
@@ -1833,11 +1900,20 @@ export function verifyReleaseGovernanceDocsParity({
       );
     }
 
-    if (hasGovernanceCheckWorkflow) {
-      const tokens = extractBacktickTokens(content);
-      if (!tokens.has(governanceCheckWorkflowRel)) {
+    if (hasGovernanceCheckWorkflow && !tokens.has(governanceCheckWorkflowRel)) {
+      errors.push(
+        `[release-governance-docs] '${docRelPath}' does not reference \`${governanceCheckWorkflowRel}\`. Document \`${governanceCheckWorkflowRel}\` in '${docRelPath}'.`,
+      );
+    }
+
+    if (requiresNoAdminBypassDoc) {
+      const hasCanAdminsBypassDoc = [...tokens].some(
+        (token) =>
+          /\bcanAdminsBypass\b/.test(token) && !/\bcanAdminsBypass\s*[:=]\s*true\b/i.test(token),
+      );
+      if (!hasCanAdminsBypassDoc) {
         errors.push(
-          `[release-governance-docs] '${docRelPath}' does not reference \`${governanceCheckWorkflowRel}\`. Document \`${governanceCheckWorkflowRel}\` in '${docRelPath}'.`,
+          `[release-governance-docs] '${docRelPath}' does not document \`canAdminsBypass: false\` while '${governanceConfigRel}' sets 'environment.canAdminsBypass' to false. Document \`canAdminsBypass: false\` in '${docRelPath}'.`,
         );
       }
     }
