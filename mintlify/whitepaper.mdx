@@ -6,7 +6,7 @@ keywords: ["turq whitepaper", "post-quantum wallet", "stellar protocol 30", "cap
 icon: "book-open"
 ---
 
-<Badge color="blue" icon="tag" size="md">Version v0.1.7</Badge> <Badge color="green" icon="circle-check" size="md">Stellar Testnet Protocol 30</Badge> <Badge color="gray" icon="calendar" size="md">January 1, 2027</Badge>
+<Badge color="blue" icon="tag" size="md">Version v0.1.7</Badge> <Badge color="green" icon="circle-check" size="md">Stellar Testnet Protocol 30</Badge> <Badge color="gray" icon="calendar" size="md">January 2, 2027</Badge>
 
 ## Abstract
 
@@ -108,7 +108,7 @@ On privileged REST endpoints, `turq-server` enforces pre-authentication per-IP (
 - **Encrypted vault.** Both the web wallet and browser extension store your encrypted mnemonic locally in IndexedDB (`turq_wallet_vault_v1`, store `vaults`). Argon2id (`m = 65,536 KiB`, `t = 3`, `p = 1`) derives a 32-byte wrapping key for AES-256-GCM with fresh random salt (16 B) and nonce (12 B), binding public identity metadata as AAD. Imported vault parameters are validated (`m` in `8–256 MiB`, `t` in `1–16`, `p` in `1–4`) and rejected on out-of-range values to prevent resource exhaustion.
 - **Memory zeroization.** `crates/turq-crypto` wraps mnemonics, seeds, expanded signing keys, and wrapping keys in `Zeroize` / `ZeroizeOnDrop` buffers. Locking the wallet or reaching the auto-lock timeout drops `WasmUnlockedSigner` inside the Web Worker.
 - **Extension session sealing (`v3`).** While unlocked, the extension restricts `browser.storage.session` to `TRUSTED_CONTEXTS` and seals the passphrase and 32-byte seed inside a v3 AAD-bound AES-256-GCM envelope (`turq-session:v3|`). The non-extractable `CryptoKey` lives in extension IndexedDB (`turq_session_seal_v1`) and is deleted on explicit lock, auto-lock alarm expiry, install, or browser startup.
-- **Extension CSP and origin checks.** Manifest V3 extension pages enforce `require-trusted-types-for 'script'`, `trusted-types turq-worker`, `form-action 'self'`, `worker-src 'self'`, and `script-src 'self' 'wasm-unsafe-eval'`. Every `window.turq` request requires `frameId === 0` with matching sender origin and tab URL before reaching the wallet, and site connection approval (`4100` gate) before account disclosure or signing.
+- **Extension CSP and origin checks.** Manifest V3 extension pages enforce `require-trusted-types-for 'script'`, `trusted-types turq-worker`, `form-action 'self'`, `worker-src 'self'`, and `script-src 'self' 'wasm-unsafe-eval'`. Every SEP-60 (`xyz.turqwallet`) and `window.turq` request requires `frameId === 0` with matching sender origin and tab URL before reaching the wallet, and site connection approval (`4100` gate) before account disclosure or signing.
 
 ### 4.3 Stage 1 relayer boundary
 
@@ -154,14 +154,14 @@ Classic `G...` safety checks inspect Ed25519 exposure, signers, thresholds, XLM 
 
 ## 7. Roadmap
 
-Items below are **planned future work** and are **not live in `v0.1.7`**.
+Items marked **(planned)** below are **planned future work** and are **not live in `v0.1.7`**.
 
 <Steps>
   <Step title="Current release: v0.1.7 on Stellar Testnet Protocol 30">
-    Live deterministic `TurqFactory`, `TurqAccount` (`ML-DSA-65`), `TurqPulse` vault (`deposit` and `withdraw`), Web Wallet, cross-browser extension distributed via signed GitHub Releases, classic `G...` auditor, and Turq MCP gateway.
+    Live deterministic `TurqFactory`, `TurqAccount` (`ML-DSA-65`), `TurqPulse` vault (`deposit` and `withdraw`), Web Wallet, cross-browser extension distributed via signed GitHub Releases with automated Microsoft Edge Add-ons Publish API v1.1 submission, classic `G...` auditor, and Turq MCP gateway.
   </Step>
-  <Step title="Browser extension store distribution (planned)">
-    Submit signed `v0.1.x` packages to Chrome Web Store, Microsoft Edge Add-ons, Firefox Add-ons (AMO), and Opera Add-ons once review requirements and store listings are complete.
+  <Step title="Additional browser extension store distribution (planned)">
+    Submit signed `v0.1.x` packages to Chrome Web Store, Firefox Add-ons (AMO), and Opera Add-ons once review requirements and store listings are complete.
   </Step>
   <Step title="Independent security audit and Mainnet readiness (planned)">
     Commission external audits covering `contracts/turq-account`, `contracts/turq-factory`, `crates/turq-crypto`, `crates/turq-server`, and `apps/extension` before enabling Stellar Mainnet Protocol 30 support.
