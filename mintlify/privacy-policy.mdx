@@ -71,10 +71,10 @@ The extension requests access only to the Stellar Testnet and Turq API endpoints
 - `https://horizon-testnet.stellar.org/*` (Stellar Testnet Horizon REST API)
 - `http://127.0.0.1/*` and `http://localhost/*` (optional local development backend)
 
-### 3.3 Content script and `window.turq` provider
+### 3.3 Content script and SEP-60 / `window.turq` providers
 
 - The content script runs on `http://*/*` and `https://*/*` pages at `document_start`, exiting immediately unless `document.contentType` is `text/html` or `application/xhtml+xml` and the origin uses `http:` or `https:`.
-- Its only role is to inject `inpage.js` (the sole file listed in `web_accessible_resources`) to expose the `window.turq` provider and relay explicit `window.postMessage` RPC messages (`turq:inpage->content`) between the page and the extension background worker.
+- Its only role is to inject `inpage.js` (the sole file listed in `web_accessible_resources`) to expose the SEP-60 (`xyz.turqwallet` / SEP-43) and legacy `window.turq` providers and relay explicit `window.postMessage` RPC messages (`turq:inpage->content`) between the page and the extension background worker.
 - It does **not** scrape page text, inject ads, monitor form inputs, or report visited pages anywhere.
 - A website cannot read your `C...` address or request signatures until you approve that origin (`4100` gate), and every signature or transaction opens a dedicated confirmation view for your explicit approval.
 
@@ -83,7 +83,7 @@ The extension requests access only to the Stellar Testnet and Turq API endpoints
 | Storage location | Key / database | Contents | Lifecycle |
 | :--- | :--- | :--- | :--- |
 | `browser.storage.local` | `turq_public_identity_v1` | Public `C...` Smart Account address and ML-DSA-65 public key hex | Cleared on wallet reset or extension removal |
-| `browser.storage.local` | `turq_connected_sites_v1` | Origins you approved for `window.turq` access | Removed per site in **Settings**, on disconnect all, or on uninstall |
+| `browser.storage.local` | `turq_connected_sites_v1` | Origins you approved for SEP-60 (`xyz.turqwallet` / SEP-43) and `window.turq` access | Removed per site in **Settings**, on disconnect all, or on uninstall |
 | `browser.storage.local` | `turq_auto_lock_minutes_v1` | Inactivity auto-lock duration (default `15`, range `0` to `240`) | Retained until changed or extension removed |
 | `browser.storage.local` | `turq_endpoints_v1` | Optional custom API / Soroban RPC endpoint overrides | Retained until changed or extension removed |
 | `browser.storage.local` (mirrored to extension page `window.localStorage`) | `turq_theme` | Dark or light theme selection (reconciled on extension page load) | Retained until changed or extension removed |

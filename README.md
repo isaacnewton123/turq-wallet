@@ -259,18 +259,18 @@ Before opening a pull request, see [`CONTRIBUTING.md`](./CONTRIBUTING.md#verific
 
 ## Documentation Suite
 
-| Document                                                                       | Description                                                                                                        |
-| :----------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------- |
-| [Public Documentation Portal](https://docs.turqwallet.xyz)                     | Hosted Mintlify documentation site (`mintlify/`)                                                                   |
-| [`AGENTS.md`](./AGENTS.md)                                                     | Turq MCP client pairing guide, 8-tool reference, agent workflow rules, and repository engineering invariants       |
-| [`docs/architecture.md`](./docs/architecture.md)                               | Monorepo component topology, trust boundaries, lifecycle sequences, SQLite schema, and REST/SSE API                |
-| [`docs/cryptography.md`](./docs/cryptography.md)                               | BIP-39 → HKDF-SHA256 → ML-DSA-65 key derivation, FIPS 204 `ctx` domain separation, and WASM vault security         |
-| [`docs/smart-contracts.md`](./docs/smart-contracts.md)                         | `TurqAccount`, `TurqFactory`, and `TurqPulse` Soroban specs, two-pass simulation, and Protocol 30 resource budgets |
-| [`docs/mcp-protocol.md`](./docs/mcp-protocol.md)                               | Turq MCP transports, scoped token lifecycle, complete JSON tool schemas, risk engine, and approval state machine   |
-| [`docs/dapp-integration.md`](./docs/dapp-integration.md)                       | TurqPulse savings vault, `window.turq` extension provider, and web popup/deep-link signing protocol                |
-| [`docs/quantum-audit-and-migration.md`](./docs/quantum-audit-and-migration.md) | Classic `G...` quantum exposure analysis, issuer compliance flags, and SAC migration protocol                      |
-| [`docs/ux-and-design-system.md`](./docs/ux-and-design-system.md)               | Visual identity, color/type tokens, screen wireframes, and accessibility requirements                              |
-| [`docs/security-and-testing.md`](./docs/security-and-testing.md)               | Threat model, cryptographic & relayer mitigations, multi-layer test matrix, and verification plan                  |
+| Document                                                                       | Description                                                                                                                      |
+| :----------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- |
+| [Public Documentation Portal](https://docs.turqwallet.xyz)                     | Hosted Mintlify documentation site (`mintlify/`)                                                                                 |
+| [`AGENTS.md`](./AGENTS.md)                                                     | Turq MCP client pairing guide, 8-tool reference, agent workflow rules, and repository engineering invariants                     |
+| [`docs/architecture.md`](./docs/architecture.md)                               | Monorepo component topology, trust boundaries, lifecycle sequences, SQLite schema, and REST/SSE API                              |
+| [`docs/cryptography.md`](./docs/cryptography.md)                               | BIP-39 → HKDF-SHA256 → ML-DSA-65 key derivation, FIPS 204 `ctx` domain separation, and WASM vault security                       |
+| [`docs/smart-contracts.md`](./docs/smart-contracts.md)                         | `TurqAccount`, `TurqFactory`, and `TurqPulse` Soroban specs, two-pass simulation, and Protocol 30 resource budgets               |
+| [`docs/mcp-protocol.md`](./docs/mcp-protocol.md)                               | Turq MCP transports, scoped token lifecycle, complete JSON tool schemas, risk engine, and approval state machine                 |
+| [`docs/dapp-integration.md`](./docs/dapp-integration.md)                       | TurqPulse savings vault, SEP-60 (`xyz.turqwallet`) / `window.turq` extension providers, and web popup/deep-link signing protocol |
+| [`docs/quantum-audit-and-migration.md`](./docs/quantum-audit-and-migration.md) | Classic `G...` quantum exposure analysis, issuer compliance flags, and SAC migration protocol                                    |
+| [`docs/ux-and-design-system.md`](./docs/ux-and-design-system.md)               | Visual identity, color/type tokens, screen wireframes, and accessibility requirements                                            |
+| [`docs/security-and-testing.md`](./docs/security-and-testing.md)               | Threat model, cryptographic & relayer mitigations, multi-layer test matrix, and verification plan                                |
 
 ---
 
