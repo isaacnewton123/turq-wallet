@@ -190,7 +190,7 @@ Local defaults work out of the box without editing any files. To customize runti
 - **Optional Contract ID Overrides:** `TURQ_FACTORY_CONTRACT_ID` and `TURQ_PULSE_CONTRACT_ID` (leave unset locally to auto-bootstrap fresh Testnet contracts, or set them to reuse the live Testnet deployments).
 - **Relayer Fee Ceilings & Faucet Drip:** Stroop-denominated caps and drip size (`TURQ_FAUCET_DRIP_STROOPS`, `TURQ_MAX_RESOURCE_FEE_STROOPS`, `TURQ_MAX_INCLUSION_FEE_STROOPS`).
 - **Rate Limits, MCP Session Caps & Approval TTL:** Per-IP, per-wallet, and global hourly caps (`TURQ_DEPLOY_*`, `TURQ_FUND_*`, `TURQ_SPONSOR_*`, `TURQ_PREPARE_*`, `TURQ_PAIRING_*`), public RPC-proxying pre-RPC limits and health probe cache (`TURQ_PUBLIC_RPC_IP_HOURLY_LIMIT=300`, `TURQ_PUBLIC_RPC_GLOBAL_HOURLY_LIMIT=3000`, `TURQ_HEALTH_CACHE_TTL_SECS=5`, where `0` disables caching), pre-authentication admin/sponsor rate limits (`TURQ_ADMIN_AUTH_IP_HOURLY_LIMIT=300`, `TURQ_ADMIN_AUTH_GLOBAL_HOURLY_LIMIT=3000`), Streamable HTTP `/mcp` request and session limits (`TURQ_MCP_IP_HOURLY_LIMIT=600`, `TURQ_MCP_GLOBAL_HOURLY_LIMIT=3000`, `TURQ_MCP_MAX_SESSIONS_GLOBAL=128`, `TURQ_MCP_MAX_SESSIONS_PER_TOKEN=32`, and `TURQ_MCP_SESSION_KEEP_ALIVE_SECS=60`, clamped to at least `1` second), plus `TURQ_APPROVAL_TTL_SECS`.
-- **Frontend & MCP URLs:** Public runtime endpoints for the web wallet (`NEXT_PUBLIC_TURQ_API_URL`, `NEXT_PUBLIC_STELLAR_RPC_URL`), TurqPulse (`VITE_TURQ_API_URL`, `VITE_STELLAR_RPC_URL`, `VITE_WEB_WALLET_URL`), and the headless agent demo CLI (`TURQ_MCP_URL`, `TURQ_AGENT_TOKEN` placeholder, and optional `TURQ_DEMO_RECIPIENT` / `TURQ_DEMO_AUDIT_ADDRESS`).
+- **Frontend & MCP URLs:** Public runtime endpoints for the web wallet (`NEXT_PUBLIC_TURQ_API_URL`, `NEXT_PUBLIC_STELLAR_RPC_URL`), TurqPulse (`VITE_TURQ_API_URL`, `VITE_STELLAR_RPC_URL`, `VITE_WEB_WALLET_URL`), and the headless agent CLI (`TURQ_MCP_URL`, `TURQ_AGENT_TOKEN` placeholder, and optional `TURQ_DEMO_RECIPIENT` / `TURQ_DEMO_AUDIT_ADDRESS`, which can also be overridden via CLI flags).
 
 ### 1. Build Smart Contracts & Browser Crypto WASM
 
@@ -227,10 +227,22 @@ Open **`http://localhost:3000`** to create or restore a 24-word quantum wallet, 
 With `turq-server` running and a scoped token generated under **Assistants** in Turq Wallet:
 
 ```bash
-TURQ_AGENT_TOKEN="turq_tok_..." cargo run -p turq-agent-demo
+TURQ_AGENT_TOKEN="turq_tok_..." cargo run -p turq-agent-demo -- \
+  --mcp-url http://127.0.0.1:4000/mcp \
+  --recipient GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF \
+  --amount-stroops 10000000
 ```
 
-The CLI client authenticates against `http://127.0.0.1:4000/mcp`, inspects wallet policy and balances, audits a classic `G...` address, proposes a transfer into the Approval Queue, prints the interactive browser **Approval Link**, polls until you sign with ML-DSA-65 in the browser, and displays the resulting Stellar Testnet transaction hash.
+The CLI client authenticates against `TURQ_MCP_URL` (default `http://127.0.0.1:4000/mcp`), lists available MCP tools (`list_all_tools`), inspects wallet overview (`turq_get_wallet_overview`), policy status (`turq_get_policy_status`), and curated dApps (`turq_list_dapps`), optionally audits a classic `G...` address (`turq_audit_classic_account`), queues a transfer proposal (`turq_propose_transfer`), prints the interactive browser **Approval Link**, optionally polls `turq_get_approval_status` until terminal status, and fetches recent activity (`turq_list_recent_activity`).
+
+CLI flags:
+
+- `--mcp-url <url>`: Override `TURQ_MCP_URL` (default `http://127.0.0.1:4000/mcp`).
+- `--recipient <address>`: Override `TURQ_DEMO_RECIPIENT` (`G...` or `C...`, default `GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF`).
+- `--audit-address <g_address>`: Override `TURQ_DEMO_AUDIT_ADDRESS` (when omitted, audits `--recipient` if it starts with `G`).
+- `--amount-stroops <i128>`: Strictly positive transfer amount in stroops (default `10000000`, i.e., `1 XLM`).
+- `--poll-timeout-secs <u64>`: Positive approval polling timeout in seconds (default `120`, polled every `2s`).
+- `--no-wait`: Skip polling `turq_get_approval_status` after queueing the proposal and fetch `turq_list_recent_activity` immediately.
 
 Before opening a pull request, see [`CONTRIBUTING.md`](./CONTRIBUTING.md#verification-before-opening-a-pr) for the full pre-PR verification commands and Lefthook setup.
 

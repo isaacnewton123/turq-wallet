@@ -42,7 +42,7 @@ Turq MCP is implemented in Rust inside `crates/turq-server` using the official *
 
 All Streamable HTTP requests to `/mcp` pass through `mcp_http_guard_middleware`, `RequestBodyLimitLayer`, `DefaultBodyLimit`, and `BoundedSessionManager` before reaching `rmcp`'s `StreamableHttpService`:
 
-- **Rate Limiting (`RateLimiter::check_mcp`):** Enforces per-IP (`TURQ_MCP_IP_HOURLY_LIMIT`, default `600/h`) and global (`TURQ_MCP_GLOBAL_HOURLY_LIMIT`, default `3000/h`) sliding-window hourly limits. Exceeding either ceiling returns HTTP `429 Too Many Requests` with error code `RATE_LIMITED` and a `Retry-After` header (seconds).
+- **Rate Limiting (`EndpointRateLimiter::check_mcp`):** Enforces per-IP (`TURQ_MCP_IP_HOURLY_LIMIT`, default `600/h`) and global (`TURQ_MCP_GLOBAL_HOURLY_LIMIT`, default `3000/h`) sliding-window hourly limits. Exceeding either ceiling returns HTTP `429 Too Many Requests` with error code `RATE_LIMITED` and a `Retry-After` header (seconds).
 - **Request Body Cap (`MCP_MAX_REQUEST_BODY_BYTES`):** Enforces a `256 KiB` (`262,144` bytes) maximum HTTP `POST` body size via `RequestBodyLimitLayer`, `DefaultBodyLimit`, and `StreamableHttpServerConfig::with_max_request_body_bytes`. Payloads exceeding `256 KiB` are rejected with HTTP `413 Payload Too Large`.
 - **Concurrent Session Caps (`BoundedSessionManager` / `McpSessionTracker`):** Caps concurrent sessions at `32` per scoped agent token (`TURQ_MCP_MAX_SESSIONS_PER_TOKEN=32`) and `128` globally across all tokens (`TURQ_MCP_MAX_SESSIONS_GLOBAL=128`). Exceeding the per-token cap returns HTTP `429 Too Many Requests` (`RATE_LIMITED`) with `Retry-After`; exceeding the global cap returns HTTP `503 Service Unavailable` (`MCP_SESSION_CAPACITY_EXCEEDED`) with `Retry-After`.
 - **Idle Keep-Alive & Initialization Timeout:** Idle sessions expire after `keep_alive` (`TURQ_MCP_SESSION_KEEP_ALIVE_SECS`, default `60s`, clamped to at least `1s`), and uninitialized sessions time out after `init_timeout = keep_alive.min(30s)`.
@@ -248,10 +248,19 @@ stateDiagram-v2
 
 ## 5. End-to-End CLI Verification (`crates/turq-agent-demo`)
 
-`turq-agent-demo` uses the `rmcp` Rust client SDK over Streamable HTTP against `http://127.0.0.1:4000/mcp`:
+`turq-agent-demo` uses the `rmcp` Rust client SDK (`transport-streamable-http-client-reqwest`) over Streamable HTTP against `TURQ_MCP_URL` (default `http://127.0.0.1:4000/mcp`):
 
-1. Authenticates with `TURQ_AGENT_TOKEN` and prints the bound `C...` Smart Account and remaining 24h budget (`turq_get_wallet_overview`, `turq_get_policy_status`).
-2. Audits a sample Testnet classic `G...` address (`turq_audit_classic_account`) and prints its exposure tier and asset flags.
-3. Proposes a small Testnet XLM transfer (`turq_propose_transfer`), prints the returned `risk_flags` and `approval_url`, and polls `turq_get_approval_status`.
-4. Once the user clicks **Approve & Sign (ML-DSA)** in Turq Wallet, prints the confirmed Stellar Testnet `tx_hash` and StellarExpert link.
-5. Optionally verifies rejection/revocation behavior when the token is revoked or the wallet is frozen.
+1. Authenticates with `TURQ_AGENT_TOKEN`, calls `list_all_tools`, and prints the bound `C...` Smart Account and remaining 24h budget (`turq_get_wallet_overview`, `turq_get_policy_status`).
+2. Lists curated dApps (`turq_list_dapps` with `category: "all"`).
+3. When `--audit-address` / `TURQ_DEMO_AUDIT_ADDRESS` is set (or `--recipient` starts with `G`), audits the classic `G...` address (`turq_audit_classic_account`) and prints its exposure tier and asset count.
+4. Proposes a Testnet XLM transfer (`turq_propose_transfer`), prints the returned `risk_flags` and `approval_url`, and—unless `--no-wait` is passed—polls `turq_get_approval_status` every `2s` until terminal status or `--poll-timeout-secs` elapses.
+5. Calls `turq_list_recent_activity` (limit `10`) and cancels the MCP client session cleanly.
+
+Supported CLI flags:
+
+- `--mcp-url <url>`: Streamable HTTP endpoint (overrides `TURQ_MCP_URL`, default `http://127.0.0.1:4000/mcp`).
+- `--recipient <address>`: Transfer destination `G...` or `C...` (overrides `TURQ_DEMO_RECIPIENT`, default `GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF`).
+- `--audit-address <g_address>`: Classic `G...` address to audit (overrides `TURQ_DEMO_AUDIT_ADDRESS`; omitted falls back to `--recipient` if it starts with `G`).
+- `--amount-stroops <i128>`: Strictly positive transfer amount in stroops (default `10000000`, i.e., `1 XLM`).
+- `--poll-timeout-secs <u64>`: Positive polling timeout in seconds (default `120`).
+- `--no-wait`: Stop polling `turq_get_approval_status` after queueing the proposal and proceed directly to `turq_list_recent_activity`.
