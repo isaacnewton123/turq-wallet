@@ -14,7 +14,7 @@ The consumer Turq Wallet UI focuses on balances, transfers, AI assistant approva
 
 Inside Turq Wallet's **Apps** view, TurqPulse is listed as a featured live dApp card linking directly to `https://pulse.turqwallet.xyz`.
 
-Developers testing `window.turq` can run live connect, message signing, transaction signing, and disconnect flows directly inline at [docs.turqwallet.xyz/dapp-integration](https://docs.turqwallet.xyz/dapp-integration).
+Developers testing SEP-60 (`xyz.turqwallet`) discovery or legacy `window.turq` can run live connect, message signing, transaction signing, and disconnect flows directly inline at [docs.turqwallet.xyz/dapp-integration](https://docs.turqwallet.xyz/dapp-integration).
 
 ---
 
@@ -29,7 +29,7 @@ The Turq Wallet browser extension (Chrome, Brave, Edge, Opera, and Firefox) oper
   - `signTransaction(xdr, opts?)` -> `{ signedTxXdr, signerAddress, minResourceFeeStroops }`
   - `signAuthEntry(authEntry, opts?)` -> `{ signedAuthEntry, signerAddress, payloadHex, signatureHex }` (`signedAuthEntry` is base64 of the raw 3,309-byte ML-DSA-65 signature for `@stellar/stellar-sdk` `authorizeEntry`)
   - `signMessage(message, opts?)` -> `{ signedMessage, signerAddress, signatureHex, digestHex, timestamp, publicKeyHex, context, domain, message }` (`signedMessage` is base64 of the raw 3,309-byte signature)
-- **SEP-43 error codes:** `-1` (internal / pending queue cap `-32002`), `-2` (upstream RPC/network), `-3` (invalid request / address or passphrase mismatch), `-4` (user rejected `4001` or disconnected `4100`).
+- **SEP-43 error codes:** `-1` (internal / pending queue cap `-32002`), `-2` (upstream RPC/network), `-3` (invalid request, address mismatch, or `signAuthEntry`/`signMessage` passphrase mismatch), `-4` (user rejected `4001` or disconnected `4100`).
 
 ### Legacy `window.turq` Provider (Backwards Compatibility)
 
