@@ -45,6 +45,7 @@ const mockWaitForExtensionProvider = vi.fn(async () => false);
 
 vi.mock("../turq-wallet-client", () => ({
   isExtensionInstalled: () => mockIsExtensionInstalled(),
+  subscribeExtensionDiscovery: () => () => {},
   waitForExtensionProvider: () => mockWaitForExtensionProvider(),
   connectWallet: () => mockConnectWallet(),
   signPulseTransaction: () => mockSignPulseTransaction(),

@@ -7,7 +7,7 @@ Self-custodial post-quantum Stellar Smart Account wallet for **Chrome, Brave, Ed
 - **Post-Quantum Smart Accounts:** Deterministic 24-word BIP-39 recovery phrases deriving NIST FIPS 204 **ML-DSA-65** keys (`CAP-0087`) inside a local Web Worker running WebAssembly.
 - **Persistent Unlocked Session:** Close and reopen the toolbar popup without re-entering your passphrase until your auto-lock timer expires or you lock manually.
 - **Multiple Surfaces:** Toolbar popup (`380×600`), side panel (Chrome, Brave, Edge) / sidebar (Opera), full-tab wallet view, and dedicated dApp approval windows.
-- **dApp Provider (`window.turq`):** Connect websites, sign off-chain messages (`turq:message:v1`), authorize Soroban entries, and sign transactions with human review on every request.
+- **dApp Provider (SEP-60 & `window.turq`):** Announces Turq Wallet via **SEP-60** (`rdns: "xyz.turqwallet"`) with **SEP-43** signing methods (`getAddress`, `getNetwork`, `signTransaction`, `signAuthEntry`, `signMessage`) alongside the legacy `window.turq` provider, with human review on every request.
 - **AI Assistant Controls:** Scoped agent pairing, rolling spend caps, approval queue with live toolbar badge count, and one-click Emergency Pause.
 - **Classic Account Upgrade:** Inspect older `G…` addresses for Ed25519 exposure and build unsigned migration transfers into your `C…` Smart Account.
 - **Connected Sites & Custom Endpoints:** Manage trusted origins and switch API / Soroban RPC endpoints right from Settings.
@@ -80,7 +80,8 @@ Official releases are built and published automatically by `.github/workflows/re
    git tag vX.Y.Z
    git push origin vX.Y.Z
    ```
-3. GitHub Actions validates tag/version parity, verifies `HEAD` is an ancestor of `origin/main` (`git merge-base --is-ancestor HEAD origin/main`), checks that no GitHub Release already exists for the tag (`gh release view`, preserving release immutability), runs `scripts/sync-release-governance.mjs --check` against `.github/release-governance.json` to prevent governance drift, compiles `crates/turq-crypto` to WASM, runs the `dependency-audit` job (`cargo deny check advisories licenses bans sources` and `pnpm audit --audit-level=high`) alongside Rust, shared-package, and extension test gates, packages all 5 browser targets plus the Firefox source archive, generates `SHA256SUMS.txt`, and pauses for required reviewer approval in the protected `release` environment before signing SLSA build provenance attestations and publishing the immutable GitHub Release.
+3. GitHub Actions validates tag/version parity, verifies `HEAD` is an ancestor of `origin/main` (`git merge-base --is-ancestor HEAD origin/main`), checks that no GitHub Release already exists for the tag (`gh release view`, preserving release immutability), runs `scripts/sync-release-governance.mjs --check` against `.github/release-governance.json` to prevent governance drift, confirms `EDGE_PRODUCT_ID`, `EDGE_CLIENT_ID`, and `EDGE_API_KEY` are configured for automated Microsoft Edge Add-ons submission, compiles `crates/turq-crypto` to WASM, runs the `dependency-audit` job (`cargo deny check advisories licenses bans sources` and `pnpm audit --audit-level=high`) alongside Rust, shared-package, and extension test gates, packages all 5 browser targets plus the Firefox source archive, runs `scripts/publish-edge-addon.mjs --dry-run` on the Edge ZIP, generates `SHA256SUMS.txt`, and pauses for required reviewer approval in the protected `release` environment before signing SLSA build provenance attestations and publishing the immutable GitHub Release.
+4. Once `publish-release` succeeds, the isolated downstream `publish-edge-addon` job uploads and submits `turq-wallet-X.Y.Z-edge.zip` to Microsoft Edge Add-ons via the **Publish API v1.1** (`scripts/publish-edge-addon.mjs` using repository secrets `EDGE_PRODUCT_ID`, `EDGE_CLIENT_ID`, and `EDGE_API_KEY`). Because it runs in its own job downstream of `publish-release`, Partner Center retries can be re-run without affecting the immutable GitHub Release.
 
 ## Installing Locally
 
@@ -101,9 +102,9 @@ Official releases are built and published automatically by `.github/workflows/re
 2. Open `about:debugging#/runtime/this-firefox`.
 3. Click **Load Temporary Add-on…** and select `apps/extension/.output/firefox-mv2/manifest.json`.
 
-## Connecting a dApp (`window.turq`)
+## Connecting a dApp (SEP-60 & `window.turq`)
 
-Turq operates only on top-level (`frameId === 0`) non-opaque `http://` and `https://` frames (skipping injection on disallowed or opaque `"null"` origins) and dispatches the `turq#initialized` event:
+Turq operates only on top-level (`frameId === 0`) non-opaque `http://` and `https://` frames (skipping injection on disallowed or opaque `"null"` origins). It announces a frozen **SEP-60** provider detail (`sep0060:announceProvider` / `sep0060:requestProvider`, `rdns: "xyz.turqwallet"`) implementing the 5 **SEP-43** methods (`getAddress`, `getNetwork`, `signTransaction`, `signAuthEntry`, `signMessage`) alongside the legacy `window.turq` global and `turq#initialized` event:
 
 ```ts
 const account = await window.turq.connect();

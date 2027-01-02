@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import { TURQ_WALLET_ICON_DATA_URI } from "@turq/wallet-core/turq-connect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mirrorPublicIdentity, PUBLIC_IDENTITY_STORAGE_KEY } from "@/lib/crypto/identity-mirror";
 import { CONNECTED_SITES_KEY, SESSION_TOUCH_MIN_INTERVAL_MS } from "@/lib/extension-bridge";
@@ -2593,10 +2596,11 @@ describe("content and inpage postMessage origin enforcement", () => {
     };
   }
 
-  async function loadInpageScript(origin: string) {
+  async function loadInpageScript(origin: string, options?: { isSubframe?: boolean }) {
     vi.resetModules();
 
     const windowListeners: Array<(event: unknown) => void> = [];
+    const requestProviderListeners: Array<(event: unknown) => void> = [];
     const postMessage = vi.fn();
     const dispatchEvent = vi.fn();
 
@@ -2605,11 +2609,14 @@ describe("content and inpage postMessage origin enforcement", () => {
       addEventListener: vi.fn((type: string, fn: (event: unknown) => void) => {
         if (type === "message") {
           windowListeners.push(fn);
+        } else if (type === "sep0060:requestProvider") {
+          requestProviderListeners.push(fn);
         }
       }),
       postMessage,
       dispatchEvent,
     };
+    mockWindow.top = options?.isSubframe ? {} : mockWindow;
 
     vi.stubGlobal("window", mockWindow);
     vi.stubGlobal("document", { title: "Test dApp" });
@@ -2617,8 +2624,10 @@ describe("content and inpage postMessage origin enforcement", () => {
       "CustomEvent",
       class FakeCustomEvent {
         type: string;
-        constructor(type: string) {
+        detail: unknown;
+        constructor(type: string, init?: { detail?: unknown }) {
           this.type = type;
+          this.detail = init?.detail ?? null;
         }
       },
     );
@@ -2637,12 +2646,39 @@ describe("content and inpage postMessage origin enforcement", () => {
       on: (event: string, listener: (payload: unknown) => void) => void;
     };
 
+    const replyToLastPost = (
+      handler: (msg: { id: string; method: string; params: Record<string, unknown> }) => {
+        ok: boolean;
+        result?: unknown;
+        error?: { code?: number; message?: string };
+      },
+    ) => {
+      const lastCall = postMessage.mock.calls[postMessage.mock.calls.length - 1] as
+        [{ id: string; method: string; params: Record<string, unknown> }, string] | undefined;
+      if (!lastCall) throw new Error("No postMessage call to reply to");
+      const [msg] = lastCall;
+      const resp = handler(msg);
+      windowListeners[0]!({
+        source: mockWindow,
+        origin,
+        data: {
+          channel: "turq:content->inpage",
+          id: msg.id,
+          ok: resp.ok,
+          result: resp.result,
+          error: resp.error,
+        },
+      });
+    };
+
     return {
       mockWindow,
       windowListeners,
+      requestProviderListeners,
       postMessage,
       dispatchEvent,
       turq,
+      replyToLastPost,
     };
   }
 
@@ -2828,5 +2864,232 @@ describe("content and inpage postMessage origin enforcement", () => {
     await expect(pendingPromise).resolves.toEqual({ connected: true });
     expect(eventListener).toHaveBeenCalledTimes(1);
     expect(eventListener).toHaveBeenCalledWith({ cAddress: "CVALID" });
+  });
+
+  it("inpage.ts announces a frozen SEP-60 provider on top-level HTTP(S) origins and re-announces identically", async () => {
+    const env = await loadInpageScript("https://dapp.example");
+    const announcedEvents = env.dispatchEvent.mock.calls
+      .map((call) => call[0] as { type: string; detail?: unknown })
+      .filter((ev) => ev.type === "sep0060:announceProvider");
+
+    expect(announcedEvents).toHaveLength(1);
+    const detail = announcedEvents[0]!.detail as {
+      info: { uuid: string; name: string; icon: string; rdns: string; version: string };
+      provider: Record<string, unknown>;
+    };
+    expect(Object.isFrozen(detail)).toBe(true);
+    expect(Object.isFrozen(detail.info)).toBe(true);
+    expect(Object.isFrozen(detail.provider)).toBe(true);
+    expect(detail.info.name).toBe("Turq Wallet");
+    expect(detail.info.rdns).toBe("xyz.turqwallet");
+    expect(detail.info.icon).toBe(TURQ_WALLET_ICON_DATA_URI);
+    const expectedPng = fs.readFileSync(path.resolve(__dirname, "../public/icon/96.png"));
+    expect(
+      Buffer.from(detail.info.icon.slice("data:image/png;base64,".length), "base64").equals(
+        expectedPng,
+      ),
+    ).toBe(true);
+    expect(detail.info.uuid.length).toBeGreaterThan(8);
+
+    // Re-announce on sep0060:requestProvider returns the exact same uuid and provider reference
+    expect(env.requestProviderListeners).toHaveLength(1);
+    env.requestProviderListeners[0]!({ type: "sep0060:requestProvider" });
+
+    const allAnnounced = env.dispatchEvent.mock.calls
+      .map((call) => call[0] as { type: string; detail?: unknown })
+      .filter((ev) => ev.type === "sep0060:announceProvider");
+    expect(allAnnounced).toHaveLength(2);
+    const secondDetail = allAnnounced[1]!.detail as typeof detail;
+    expect(secondDetail.info.uuid).toBe(detail.info.uuid);
+    expect(secondDetail.provider).toBe(detail.provider);
+  });
+
+  it("inpage.ts does not announce SEP-60 on opaque null origins or cross-frame subframes", async () => {
+    const nullEnv = await loadInpageScript("null");
+    expect(
+      nullEnv.dispatchEvent.mock.calls.some(
+        (call) => (call[0] as { type: string }).type === "sep0060:announceProvider",
+      ),
+    ).toBe(false);
+
+    const subframeEnv = await loadInpageScript("https://dapp.example", { isSubframe: true });
+    expect(
+      subframeEnv.dispatchEvent.mock.calls.some(
+        (call) => (call[0] as { type: string }).type === "sep0060:announceProvider",
+      ),
+    ).toBe(false);
+    expect(subframeEnv.requestProviderListeners).toHaveLength(0);
+  });
+
+  it("inpage.ts SEP-43 provider implements all 5 methods with base64 ML-DSA-65 encoding and error mapping", async () => {
+    const env = await loadInpageScript("https://dapp.example");
+    const announced = env.dispatchEvent.mock.calls
+      .map((call) => call[0] as { type: string; detail?: unknown })
+      .find((ev) => ev.type === "sep0060:announceProvider");
+    const provider = (
+      announced!.detail as {
+        provider: {
+          getAddress: () => Promise<{ address: string; publicKeyHex?: string; network?: string }>;
+          getNetwork: () => Promise<{ network: string; networkPassphrase: string }>;
+          signTransaction: (
+            xdr: string,
+            opts?: { networkPassphrase?: string; address?: string },
+          ) => Promise<{
+            signedTxXdr: string;
+            signerAddress?: string;
+            minResourceFeeStroops?: string;
+          }>;
+          signAuthEntry: (
+            authEntry: string,
+            opts?: { networkPassphrase?: string; address?: string },
+          ) => Promise<{ signedAuthEntry: string; signerAddress?: string; signatureHex?: string }>;
+          signMessage: (
+            message: string,
+            opts?: { networkPassphrase?: string; address?: string },
+          ) => Promise<{
+            signedMessage: string;
+            signerAddress?: string;
+            signatureHex?: string;
+            context?: string;
+          }>;
+        };
+      }
+    ).provider;
+
+    const testPassphrase = "Test SDF Network ; September 2015";
+    const testAccount = {
+      cAddress: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
+      publicKeyHex: "ab".repeat(1952),
+      network: "stellar:testnet",
+    };
+    const fakeSigHex = "cd".repeat(3309);
+
+    // 1. getAddress()
+    const addrPromise = provider.getAddress();
+    env.replyToLastPost(() => ({ ok: true, result: testAccount }));
+    await expect(addrPromise).resolves.toEqual({
+      address: testAccount.cAddress,
+      publicKeyHex: testAccount.publicKeyHex,
+      network: "stellar:testnet",
+    });
+
+    // 2. getNetwork() maps passphrase to SEP-43 "TESTNET"
+    const netPromise = provider.getNetwork();
+    env.replyToLastPost(() => ({
+      ok: true,
+      result: { network: "stellar:testnet", networkPassphrase: testPassphrase },
+    }));
+    await expect(netPromise).resolves.toEqual({
+      network: "TESTNET",
+      networkPassphrase: testPassphrase,
+    });
+
+    // 3. signTransaction() auto-connects when initially disconnected, then signs
+    const txPromise = provider.signTransaction("AAAA_TX_XDR", {
+      networkPassphrase: testPassphrase,
+      address: testAccount.cAddress,
+    });
+    env.replyToLastPost((msg) => {
+      expect(msg.method).toBe("turq:is_connected");
+      return { ok: true, result: { connected: false } };
+    });
+    await flushMicrotasks();
+    env.replyToLastPost((msg) => {
+      expect(msg.method).toBe("turq:connect");
+      return { ok: true, result: testAccount };
+    });
+    await flushMicrotasks();
+    env.replyToLastPost((msg) => {
+      expect(msg.method).toBe("turq:sign_transaction");
+      expect(msg.params.networkPassphrase).toBe(testPassphrase);
+      return {
+        ok: true,
+        result: {
+          cAddress: testAccount.cAddress,
+          signedXdr: "AAAA_SIGNED",
+          minResourceFeeStroops: "42000",
+        },
+      };
+    });
+    await expect(txPromise).resolves.toEqual({
+      signedTxXdr: "AAAA_SIGNED",
+      signerAddress: testAccount.cAddress,
+      minResourceFeeStroops: "42000",
+    });
+
+    // 4. signAuthEntry() returns base64-encoded 3,309-byte signature
+    const authPromise = provider.signAuthEntry("AAAA_AUTH_PREIMAGE", {
+      networkPassphrase: testPassphrase,
+      address: testAccount.cAddress,
+    });
+    env.replyToLastPost(() => ({ ok: true, result: { connected: true } }));
+    await flushMicrotasks();
+    env.replyToLastPost(() => ({ ok: true, result: testAccount }));
+    await flushMicrotasks();
+    env.replyToLastPost((msg) => {
+      expect(msg.method).toBe("turq:sign_auth_entry");
+      return {
+        ok: true,
+        result: {
+          cAddress: testAccount.cAddress,
+          payloadHex: "ee".repeat(32),
+          signatureHex: fakeSigHex,
+        },
+      };
+    });
+    const authResult = await authPromise;
+    expect(authResult.signedAuthEntry).toHaveLength(4412);
+    expect(Buffer.from(authResult.signedAuthEntry, "base64").toString("hex")).toBe(fakeSigHex);
+    expect(authResult.signerAddress).toBe(testAccount.cAddress);
+
+    // 5. signMessage() returns base64 signedMessage plus PQ verification metadata
+    const msgPromise = provider.signMessage("hello sep60");
+    env.replyToLastPost(() => ({ ok: true, result: { connected: true } }));
+    await flushMicrotasks();
+    env.replyToLastPost(() => ({ ok: true, result: testAccount }));
+    await flushMicrotasks();
+    env.replyToLastPost((msg) => {
+      expect(msg.method).toBe("turq:sign_message");
+      return {
+        ok: true,
+        result: {
+          cAddress: testAccount.cAddress,
+          signatureHex: fakeSigHex,
+          digestHex: "ff".repeat(32),
+          timestamp: 1760000000,
+          publicKeyHex: testAccount.publicKeyHex,
+          context: "turq:message:v1",
+          domain: "https://dapp.example",
+          message: "hello sep60",
+        },
+      };
+    });
+    const msgResult = await msgPromise;
+    expect(msgResult.signedMessage).toHaveLength(4412);
+    expect(Buffer.from(msgResult.signedMessage, "base64").toString("hex")).toBe(fakeSigHex);
+    expect(msgResult.context).toBe("turq:message:v1");
+
+    // 6. Error mapping checks (-3 invalid input/mismatch, -4 user declined, -1 busy/internal)
+    await expect(provider.signTransaction("   ")).rejects.toMatchObject({ code: -3 });
+    await expect(
+      provider.signAuthEntry("AAAA", {
+        networkPassphrase: "Public Global Stellar Network ; September 2015",
+      }),
+    ).rejects.toMatchObject({ code: -3 });
+    await expect(provider.signMessage("")).rejects.toMatchObject({ code: -3 });
+
+    const mismatchPromise = provider.signTransaction("AAAA", { address: "CMISMATCH" });
+    env.replyToLastPost(() => ({ ok: true, result: { connected: true } }));
+    await flushMicrotasks();
+    env.replyToLastPost(() => ({ ok: true, result: testAccount }));
+    await expect(mismatchPromise).rejects.toMatchObject({ code: -3 });
+
+    const declinedPromise = provider.getAddress();
+    env.replyToLastPost(() => ({ ok: false, error: { code: 4001, message: "Declined" } }));
+    await expect(declinedPromise).rejects.toMatchObject({ code: -4 });
+
+    const busyPromise = provider.getAddress();
+    env.replyToLastPost(() => ({ ok: false, error: { code: -32002, message: "Pending" } }));
+    await expect(busyPromise).rejects.toMatchObject({ code: -1 });
   });
 });

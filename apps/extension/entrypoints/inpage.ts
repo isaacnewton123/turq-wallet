@@ -1,11 +1,27 @@
-import type {
-  TurqAccount,
-  TurqEventListener,
-  TurqNetworkInfo,
-  TurqProvider,
-  TurqSignedAuthEntry,
-  TurqSignedMessage,
-  TurqSignedTransaction,
+import {
+  SEP60_ANNOUNCE_PROVIDER,
+  SEP60_REQUEST_PROVIDER,
+  STELLAR_TESTNET_NETWORK_PASSPHRASE,
+  TURQ_INITIALIZED_EVENT,
+  TURQ_WALLET_ICON_DATA_URI,
+  TURQ_WALLET_NAME,
+  TURQ_WALLET_RDNS,
+  createSep43Error,
+  hexToBase64,
+  mapPassphraseToSep43Network,
+  mapTurqRpcErrorToSep43,
+  type Sep43SignOptions,
+  type Sep43SignTransactionOptions,
+  type StellarProvider,
+  type StellarProviderDetail,
+  type StellarProviderInfo,
+  type TurqAccount,
+  type TurqEventListener,
+  type TurqNetworkInfo,
+  type TurqProvider,
+  type TurqSignedAuthEntry,
+  type TurqSignedMessage,
+  type TurqSignedTransaction,
 } from "@turq/wallet-core/turq-connect";
 import { isAllowedDappOrigin } from "@/lib/dapp-origin";
 import { version as EXTENSION_VERSION } from "../package.json";
@@ -200,5 +216,167 @@ export default defineUnlistedScript(() => {
     (window as unknown as { turq?: unknown }).turq = provider;
   }
 
-  window.dispatchEvent(new CustomEvent("turq#initialized"));
+  window.dispatchEvent(new CustomEvent(TURQ_INITIALIZED_EVENT));
+
+  async function ensureConnectedAccount(requestedAddress?: string): Promise<TurqAccount> {
+    const status = await sendRequest<{ connected: boolean }>("turq:is_connected");
+    let acct: TurqAccount | null = null;
+    if (status.connected) {
+      acct = await sendRequest<TurqAccount | null>("turq:get_account");
+    }
+    if (!status.connected || !acct?.cAddress) {
+      acct = await sendRequest<TurqAccount>("turq:connect", {
+        appName: document.title,
+        onlyIfTrusted: false,
+      });
+    }
+    const trimmedRequested = requestedAddress?.trim();
+    if (trimmedRequested && trimmedRequested !== acct.cAddress) {
+      throw createSep43Error(
+        -3,
+        `Requested signer address ${trimmedRequested} does not match active Turq Wallet Smart Account ${acct.cAddress}.`,
+      );
+    }
+    return acct;
+  }
+
+  const stellarProvider: StellarProvider = Object.freeze({
+    async getAddress() {
+      try {
+        const acct = await sendRequest<TurqAccount>("turq:connect", {
+          appName: document.title,
+          onlyIfTrusted: false,
+        });
+        return {
+          address: acct.cAddress,
+          publicKeyHex: acct.publicKeyHex,
+          network: acct.network,
+        };
+      } catch (err) {
+        throw mapTurqRpcErrorToSep43(err);
+      }
+    },
+
+    async getNetwork() {
+      try {
+        const net = await sendRequest<TurqNetworkInfo>("turq:get_network");
+        return {
+          network: mapPassphraseToSep43Network(net.networkPassphrase, net.network),
+          networkPassphrase: net.networkPassphrase,
+        };
+      } catch (err) {
+        throw mapTurqRpcErrorToSep43(err);
+      }
+    },
+
+    async signTransaction(xdr: string, opts?: Sep43SignTransactionOptions) {
+      if (typeof xdr !== "string" || !xdr.trim()) {
+        throw createSep43Error(-3, "Missing transaction XDR.");
+      }
+      try {
+        await ensureConnectedAccount(opts?.address);
+        const res = await sendRequest<TurqSignedTransaction>("turq:sign_transaction", {
+          unsignedXdr: xdr,
+          networkPassphrase: opts?.networkPassphrase,
+          appName: document.title,
+        });
+        return {
+          signedTxXdr: res.signedXdr,
+          signerAddress: res.cAddress,
+          minResourceFeeStroops: res.minResourceFeeStroops,
+        };
+      } catch (err) {
+        throw mapTurqRpcErrorToSep43(err);
+      }
+    },
+
+    async signAuthEntry(authEntry: string, opts?: Sep43SignOptions) {
+      if (typeof authEntry !== "string" || !authEntry.trim()) {
+        throw createSep43Error(-3, "Missing Soroban authorization entry XDR.");
+      }
+      if (
+        opts?.networkPassphrase &&
+        opts.networkPassphrase !== STELLAR_TESTNET_NETWORK_PASSPHRASE
+      ) {
+        throw createSep43Error(
+          -3,
+          `Unsupported network passphrase "${opts.networkPassphrase}". Turq Wallet is configured for Stellar Testnet.`,
+        );
+      }
+      try {
+        await ensureConnectedAccount(opts?.address);
+        const res = await sendRequest<TurqSignedAuthEntry>("turq:sign_auth_entry", {
+          preimageXdr: authEntry,
+          appName: document.title,
+        });
+        return {
+          signedAuthEntry: hexToBase64(res.signatureHex),
+          signerAddress: res.cAddress,
+          payloadHex: res.payloadHex,
+          signatureHex: res.signatureHex,
+        };
+      } catch (err) {
+        throw mapTurqRpcErrorToSep43(err);
+      }
+    },
+
+    async signMessage(message: string, opts?: Sep43SignOptions) {
+      if (typeof message !== "string" || !message.trim()) {
+        throw createSep43Error(-3, "Message must be a non-empty string.");
+      }
+      if (
+        opts?.networkPassphrase &&
+        opts.networkPassphrase !== STELLAR_TESTNET_NETWORK_PASSPHRASE
+      ) {
+        throw createSep43Error(
+          -3,
+          `Unsupported network passphrase "${opts.networkPassphrase}". Turq Wallet is configured for Stellar Testnet.`,
+        );
+      }
+      try {
+        await ensureConnectedAccount(opts?.address);
+        const res = await sendRequest<TurqSignedMessage>("turq:sign_message", {
+          message,
+          appName: document.title,
+        });
+        return {
+          signedMessage: hexToBase64(res.signatureHex),
+          signerAddress: res.cAddress,
+          signatureHex: res.signatureHex,
+          digestHex: res.digestHex,
+          timestamp: res.timestamp,
+          publicKeyHex: res.publicKeyHex,
+          context: res.context,
+          domain: res.domain,
+          message: res.message,
+        };
+      } catch (err) {
+        throw mapTurqRpcErrorToSep43(err);
+      }
+    },
+  });
+
+  const isTopFrame = !window.top || window.top === (window as unknown as Window);
+  if (expectedOrigin && isTopFrame) {
+    const providerUuid =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `turq-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const providerInfo: StellarProviderInfo = Object.freeze({
+      uuid: providerUuid,
+      name: TURQ_WALLET_NAME,
+      icon: TURQ_WALLET_ICON_DATA_URI,
+      rdns: TURQ_WALLET_RDNS,
+      version: EXTENSION_VERSION,
+    });
+    const providerDetail: StellarProviderDetail = Object.freeze({
+      info: providerInfo,
+      provider: stellarProvider,
+    });
+    const announceSep60Provider = () => {
+      window.dispatchEvent(new CustomEvent(SEP60_ANNOUNCE_PROVIDER, { detail: providerDetail }));
+    };
+    window.addEventListener(SEP60_REQUEST_PROVIDER, announceSep60Provider);
+    announceSep60Provider();
+  }
 });

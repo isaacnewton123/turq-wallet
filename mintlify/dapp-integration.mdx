@@ -1,13 +1,13 @@
 ---
 title: "dApp integration and TurqPulse"
-description: "Integrate Turq Wallet into any Stellar Protocol 30 dApp with window.turq, inline live extension controls, Soroban invocations, and ML-DSA-65 proof verification."
-keywords: ["turq-pulse", "dapps", "window.turq", "soroban", "developer guide", "ml-dsa-65"]
+description: "Integrate Turq Wallet into any Stellar Protocol 30 dApp with SEP-60 discovery, SEP-43 methods, legacy window.turq compatibility, Soroban invocations, and ML-DSA-65 proof verification."
+keywords: ["turq-pulse", "dapps", "sep-60", "sep-43", "window.turq", "soroban", "developer guide", "ml-dsa-65"]
 icon: "blocks"
 ---
 
 import { TurqConnectInline, TurqSignMessageInline, TurqSignTransactionInline } from "/snippets/turq-extension-demos.jsx";
 
-Turq Wallet keeps the consumer wallet interface focused on balances, transfers, AI approvals, and account upgrades. Developer integration guides, provider APIs, and live interactive `window.turq` controls live inline on this page.
+Turq Wallet keeps the consumer wallet interface focused on balances, transfers, AI approvals, and account upgrades. Developer integration guides, SEP-60 / SEP-43 provider APIs, legacy `window.turq` compatibility, and live interactive extension controls live inline on this page.
 
 ## Live reference dApp: TurqPulse
 
@@ -15,11 +15,64 @@ Turq Wallet keeps the consumer wallet interface focused on balances, transfers, 
 
 - Savings vault (XLM and USDC): calls `deposit(user, token, amount)`, `withdraw(user, token, amount)`, and `balance_of(user, token)` through `TurqAccount::__check_auth`.
 
-TurqPulse connects through the `window.turq` browser extension provider and falls back to the hosted web wallet at `https://app.turqwallet.xyz` when the extension is absent.
+TurqPulse discovers Turq Wallet via **SEP-60** (`xyz.turqwallet`) first, falls back to the legacy `window.turq` global for older extension installs (such as `v0.1.6`), and falls back to the hosted web wallet at `https://app.turqwallet.xyz` when the extension is absent.
 
-## 1. Browser extension provider (`window.turq`)
+## 1. SEP-60 wallet discovery and SEP-43 provider
 
-The Turq Wallet browser extension (Chrome, Brave, Edge, Opera, and Firefox) operates only on top-level (`frameId === 0`) non-opaque `http://` and `https://` frames—skipping injection on disallowed or opaque `"null"` origins such as sandboxed `iframe`s—dispatches `turq#initialized`, and delivers `accountsChanged` and `disconnect` events only to top-level frames (`frameId === 0`).
+The Turq Wallet browser extension (Chrome, Brave, Edge, Opera, and Firefox) operates only on top-level (`frameId === 0`) non-opaque `http://` and `https://` frames—skipping injection on disallowed or opaque `"null"` origins such as sandboxed `iframe`s—and announces a frozen **SEP-60** provider detail alongside `window.turq` (`turq#initialized`).
+
+| Field | Value | Notes |
+| :--- | :--- | :--- |
+| `info.uuid` | Random UUIDv4 per page session | Deduplicate announcements by `uuid` and ignore collisions with a different `provider` reference. |
+| `info.name` | `"Turq Wallet"` | Display label for wallet pickers. |
+| `info.rdns` | `"xyz.turqwallet"` | Reverse-DNS identifier used by `@stellar-wallets-kit/sep60` (`Sep60Module`) and direct listeners. |
+| `info.icon` | `data:image/png;base64,...` (`96×96` PNG) | Render strictly with `<img src={info.icon} alt="" />` — never inline SVG. |
+| `info.version` | Extension semver (e.g. `"0.1.6"`) | Matches `apps/extension/package.json`. |
+
+### Discovering Turq Wallet via SEP-60
+
+Attach the `sep0060:announceProvider` listener **before** dispatching `sep0060:requestProvider`, keep listening for late announcements, and fall back to `window.turq` when an installed client does not yet announce SEP-60:
+
+```ts
+const TURQ_RDNS = "xyz.turqwallet";
+const providersByUuid = new Map<string, StellarProviderDetail>();
+
+window.addEventListener("sep0060:announceProvider", (event: Event) => {
+  const detail = (event as CustomEvent<StellarProviderDetail>).detail;
+  if (!detail?.info?.uuid || providersByUuid.has(detail.info.uuid)) return;
+  providersByUuid.set(detail.info.uuid, detail);
+});
+
+window.dispatchEvent(new Event("sep0060:requestProvider"));
+
+const turqDetail = Array.from(providersByUuid.values()).find(
+  (entry) => entry.info.rdns.toLowerCase() === TURQ_RDNS,
+);
+const stellarProvider = turqDetail?.provider ?? null;
+```
+
+### SEP-43 methods on `detail.provider`
+
+| Method | Return shape | Notes |
+| :--- | :--- | :--- |
+| `getAddress()` | `{ address, publicKeyHex, network }` | Prompts `confirm.html` when unconnected and returns the `C...` Smart Account address. |
+| `getNetwork()` | `{ network, networkPassphrase }` | Maps Testnet passphrase to SEP-43 `"TESTNET"` (`"PUBLIC"` for Mainnet). |
+| `signTransaction(xdr, opts?)` | `{ signedTxXdr, signerAddress, minResourceFeeStroops }` | Connects first if disconnected, validates `opts.address` and `opts.networkPassphrase`, and signs with ML-DSA-65. |
+| `signAuthEntry(authEntry, opts?)` | `{ signedAuthEntry, signerAddress, payloadHex, signatureHex }` | `signedAuthEntry` is **base64** of the raw 3,309-byte ML-DSA-65 signature (ready for `@stellar/stellar-sdk` `authorizeEntry`). |
+| `signMessage(message, opts?)` | `{ signedMessage, signerAddress, signatureHex, digestHex, timestamp, publicKeyHex, context, domain, message }` | `signedMessage` is **base64** of the raw 3,309-byte signature alongside full `turq:message:v1` verification metadata. |
+
+### SEP-43 error codes
+
+| Code | Mapped from | Meaning |
+| :--- | :--- | :--- |
+| `-1` | `-32002`, `-32603`, internal errors | Pending approval limit reached or internal wallet failure. |
+| `-2` | RPC / network errors | Upstream Horizon, Soroban RPC, or network failure. |
+| `-3` | `-32601`, `-32602`, input/address/passphrase mismatch | Invalid request parameters or requested signer/network mismatch. |
+| `-4` | `4001`, `4100` | User declined, popup closed/expired, or site disconnected during signing. |
+
+### Legacy `window.turq` provider (backwards compatibility)
+
+Turq Wallet keeps `window.turq` and `turq#initialized` intact for existing integrations and pre-SEP-60 clients (including `v0.1.6`). Events (`accountsChanged`, `disconnect`) are delivered only to top-level frames (`frameId === 0`), and `disconnect()` clears the site connection.
 
 ```ts
 export interface TurqProvider {

@@ -554,7 +554,9 @@ async function main() {
       console.log(`  ✓ ${surfacePath} rendered unlocked with 87.5 XLM`);
     }
 
-    console.log("[6/6] Testing window.turq provider and confirm.html approval popup...");
+    console.log(
+      "[6/6] Testing SEP-60 discovery, window.turq provider, and confirm.html approval popup...",
+    );
     const dappPage = await context.newPage();
     await dappPage.goto(dappServer.origin);
     await dappPage.waitForFunction(
@@ -562,6 +564,86 @@ async function main() {
       undefined,
       { timeout: 15_000 },
     );
+
+    const sep60Info = await dappPage.evaluate(async () => {
+      const announcements = [];
+      const onAnnounce = (ev) => {
+        announcements.push(ev.detail);
+      };
+      window.addEventListener("sep0060:announceProvider", onAnnounce);
+      window.dispatchEvent(new Event("sep0060:requestProvider"));
+      window.dispatchEvent(new Event("sep0060:requestProvider"));
+      window.removeEventListener("sep0060:announceProvider", onAnnounce);
+      const first = announcements[0];
+      const second = announcements[1];
+      window.__sep60Turq = first?.provider ?? null;
+      const net = await first.provider.getNetwork();
+      return {
+        count: announcements.length,
+        sameUuid: first.info.uuid === second.info.uuid,
+        sameProviderRef: first.provider === second.provider,
+        name: first.info.name,
+        rdns: first.info.rdns,
+        version: first.info.version,
+        hasPngIcon: first.info.icon.startsWith("data:image/png;base64,"),
+        frozenDetail: Object.isFrozen(first),
+        frozenInfo: Object.isFrozen(first.info),
+        frozenProvider: Object.isFrozen(first.provider),
+        network: net.network,
+      };
+    });
+    assert.deepEqual(sep60Info, {
+      count: 2,
+      sameUuid: true,
+      sameProviderRef: true,
+      name: "Turq Wallet",
+      rdns: "xyz.turqwallet",
+      version: EXPECTED_VERSION,
+      hasPngIcon: true,
+      frozenDetail: true,
+      frozenInfo: true,
+      frozenProvider: true,
+      network: "TESTNET",
+    });
+    console.log("  ✓ SEP-60 discovery announced frozen xyz.turqwallet provider");
+
+    const sep60ConnectPopupPromise = context.waitForEvent("page", { timeout: 15_000 });
+    const sep60ConnectPromise = dappPage.evaluate(() => window.__sep60Turq.getAddress());
+    const sep60ConnectPopup = await sep60ConnectPopupPromise;
+    await sep60ConnectPopup.waitForURL(/confirm\.html/, { timeout: 15_000 });
+    await sep60ConnectPopup
+      .getByTestId("dapp-confirm-origin")
+      .waitFor({ state: "visible", timeout: 15_000 });
+    await sep60ConnectPopup.getByTestId("dapp-confirm-approve-btn").click();
+    const sep60Addr = await sep60ConnectPromise;
+    assert.equal(sep60Addr.address, createdCAddress);
+    console.log("  ✓ SEP-43 getAddress() approved via confirm.html");
+
+    const sep60SignPopupPromise = context.waitForEvent("page", { timeout: 15_000 });
+    const sep60SignPromise = dappPage.evaluate(() =>
+      window.__sep60Turq.signMessage("Hello via SEP-60"),
+    );
+    const sep60SignPopup = await sep60SignPopupPromise;
+    await sep60SignPopup.waitForURL(/confirm\.html/, { timeout: 15_000 });
+    await sep60SignPopup
+      .getByTestId("dapp-confirm-origin")
+      .waitFor({ state: "visible", timeout: 15_000 });
+    await sep60SignPopup.getByTestId("dapp-confirm-approve-btn").click();
+    const sep60Signed = await sep60SignPromise;
+    assert.equal(sep60Signed.signerAddress, createdCAddress);
+    assert.equal(sep60Signed.signedMessage.length, 4412);
+    assert.equal(
+      Buffer.from(sep60Signed.signedMessage, "base64").toString("hex"),
+      sep60Signed.signatureHex,
+    );
+    console.log("  ✓ SEP-43 signMessage() returned base64 3,309-byte ML-DSA-65 signature");
+
+    await dappPage.evaluate(() => window.turq.disconnect());
+    assert.equal(
+      await dappPage.evaluate(async () => (await window.turq.isConnected()).connected),
+      false,
+    );
+
     const providerInfo = await dappPage.evaluate(async () => ({
       isTurq: window.turq.isTurq,
       isPostQuantum: window.turq.isPostQuantum,

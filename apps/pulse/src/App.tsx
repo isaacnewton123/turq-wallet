@@ -63,6 +63,7 @@ import {
   connectWallet,
   isExtensionInstalled,
   signPulseTransaction,
+  subscribeExtensionDiscovery,
   waitForExtensionProvider,
   type WalletConnectionMode,
 } from "./lib/turq-wallet-client";
@@ -395,10 +396,15 @@ export default function App() {
       window.turq?.on("disconnect", onDisconnect);
     };
     attach();
-    window.addEventListener("turq#initialized", attach);
+    const unsubscribeDiscovery = subscribeExtensionDiscovery(() => {
+      if (active) {
+        dispatch({ type: "EXTENSION_READY_SET", ready: true });
+      }
+      attach();
+    });
     return () => {
       active = false;
-      window.removeEventListener("turq#initialized", attach);
+      unsubscribeDiscovery();
       window.turq?.off("accountsChanged", onAccountsChanged);
       window.turq?.off("disconnect", onDisconnect);
     };
@@ -582,6 +588,7 @@ export default function App() {
         mode: walletMode,
         unsignedXdr,
         summary,
+        address: account.cAddress,
       });
 
       dispatch({ type: "TX_STEP_SET", step: "Submitting to Stellar Testnet…" });

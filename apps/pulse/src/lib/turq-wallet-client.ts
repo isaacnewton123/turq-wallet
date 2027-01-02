@@ -1,27 +1,100 @@
-import { encodeConnectPayload } from "@turq/wallet-core/turq-connect";
+import {
+  TURQ_INITIALIZED_EVENT,
+  TURQ_WALLET_RDNS,
+  createSep60Discovery,
+  encodeConnectPayload,
+  type Sep60Discovery,
+  type StellarProviderDetail,
+} from "@turq/wallet-core/turq-connect";
 import { STELLAR_TESTNET_PASSPHRASE, getWebWalletUrl } from "./constants";
 import type { TurqAccount, TurqSignedTransaction } from "../vite-env";
 
 export type WalletConnectionMode = "extension" | "web";
 
+const sep60ByWindow = new WeakMap<object, Sep60Discovery>();
+
+function getWindowSep60Discovery(): Sep60Discovery | null {
+  if (typeof window === "undefined" || !window) return null;
+  const key = window as unknown as object;
+  let discovery = sep60ByWindow.get(key);
+  if (!discovery) {
+    discovery = createSep60Discovery(window);
+    sep60ByWindow.set(key, discovery);
+  }
+  discovery.start();
+  return discovery;
+}
+
+export function getDiscoveredSep60TurqProvider(): StellarProviderDetail | null {
+  return getWindowSep60Discovery()?.findByRdns(TURQ_WALLET_RDNS) ?? null;
+}
+
 export function isExtensionInstalled(): boolean {
-  return typeof window !== "undefined" && Boolean(window.turq?.isTurq);
+  return (
+    typeof window !== "undefined" &&
+    Boolean(getDiscoveredSep60TurqProvider() || window.turq?.isTurq)
+  );
+}
+
+export function subscribeExtensionDiscovery(onDetected: () => void): () => void {
+  if (typeof window === "undefined") {
+    return () => {};
+  }
+  const discovery = getWindowSep60Discovery();
+  const unsubscribeSep60 = discovery
+    ? discovery.subscribe(() => {
+        if (discovery.findByRdns(TURQ_WALLET_RDNS)) {
+          onDetected();
+        }
+      })
+    : () => {};
+  const onLegacyInit = () => onDetected();
+  if (typeof window.addEventListener === "function") {
+    window.addEventListener(TURQ_INITIALIZED_EVENT, onLegacyInit);
+  }
+  return () => {
+    unsubscribeSep60();
+    if (typeof window.removeEventListener === "function") {
+      window.removeEventListener(TURQ_INITIALIZED_EVENT, onLegacyInit);
+    }
+  };
 }
 
 export function waitForExtensionProvider(timeoutMs = 1500): Promise<boolean> {
   if (isExtensionInstalled()) return Promise.resolve(true);
+  if (typeof window === "undefined") return Promise.resolve(false);
   return new Promise((resolve) => {
     let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let unsubscribeSep60 = () => {};
+    const discovery = getWindowSep60Discovery();
     const finish = (found: boolean) => {
       if (settled) return;
       settled = true;
-      window.removeEventListener("turq#initialized", onInit);
-      clearTimeout(timer);
+      unsubscribeSep60();
+      if (typeof window.removeEventListener === "function") {
+        window.removeEventListener(TURQ_INITIALIZED_EVENT, onInit);
+      }
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
       resolve(found);
     };
     const onInit = () => finish(true);
-    const timer = setTimeout(() => finish(isExtensionInstalled()), timeoutMs);
-    window.addEventListener("turq#initialized", onInit, { once: true });
+    unsubscribeSep60 = discovery
+      ? discovery.subscribe(() => {
+          if (discovery.findByRdns(TURQ_WALLET_RDNS)) {
+            finish(true);
+          }
+        })
+      : () => {};
+    if (typeof window.addEventListener === "function") {
+      window.addEventListener(TURQ_INITIALIZED_EVENT, onInit, { once: true });
+    }
+    discovery?.request();
+    if (!settled) {
+      timer = setTimeout(() => finish(isExtensionInstalled()), timeoutMs);
+    }
   });
 }
 
@@ -136,10 +209,28 @@ function openWebWalletPopup<T>(
 
 export async function connectWallet(mode: WalletConnectionMode): Promise<TurqAccount> {
   if (mode === "extension") {
-    if (!window.turq?.isTurq) {
-      throw new Error("Turq Wallet browser extension was not detected.");
+    const sep60 = getDiscoveredSep60TurqProvider();
+    if (sep60) {
+      const res = await sep60.provider.getAddress();
+      let publicKeyHex = res.publicKeyHex ?? "";
+      let network = res.network ?? "stellar:testnet";
+      if (!publicKeyHex && window.turq?.isTurq) {
+        const legacyAccount = await window.turq.getAccount().catch(() => null);
+        if (legacyAccount?.cAddress === res.address) {
+          publicKeyHex = legacyAccount.publicKeyHex;
+          network = legacyAccount.network || network;
+        }
+      }
+      return {
+        cAddress: res.address,
+        publicKeyHex,
+        network,
+      };
     }
-    return window.turq.connect({ appName: "TurqPulse" });
+    if (window.turq?.isTurq) {
+      return window.turq.connect({ appName: "TurqPulse" });
+    }
+    throw new Error("Turq Wallet browser extension was not detected.");
   }
   return openWebWalletPopup<TurqAccount>("/connect", "turq:connect", {});
 }
@@ -148,16 +239,29 @@ export async function signPulseTransaction(params: {
   mode: WalletConnectionMode;
   unsignedXdr: string;
   summary: string;
+  address?: string;
 }): Promise<TurqSignedTransaction> {
   if (params.mode === "extension") {
-    if (!window.turq?.isTurq) {
-      throw new Error("Turq Wallet browser extension is disconnected.");
+    const sep60 = getDiscoveredSep60TurqProvider();
+    if (sep60) {
+      const res = await sep60.provider.signTransaction(params.unsignedXdr, {
+        networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+        ...(params.address ? { address: params.address } : {}),
+      });
+      return {
+        cAddress: res.signerAddress ?? params.address ?? "",
+        signedXdr: res.signedTxXdr,
+        minResourceFeeStroops: res.minResourceFeeStroops ?? "0",
+      };
     }
-    return window.turq.signTransaction(params.unsignedXdr, {
-      appName: "TurqPulse",
-      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
-      summary: params.summary,
-    });
+    if (window.turq?.isTurq) {
+      return window.turq.signTransaction(params.unsignedXdr, {
+        appName: "TurqPulse",
+        networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+        summary: params.summary,
+      });
+    }
+    throw new Error("Turq Wallet browser extension is disconnected.");
   }
   return openWebWalletPopup<TurqSignedTransaction>("/sign", "turq:sign_transaction", {
     unsignedXdr: params.unsignedXdr,
