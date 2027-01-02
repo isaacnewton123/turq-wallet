@@ -18,9 +18,22 @@ Developers testing `window.turq` can run live connect, message signing, transact
 
 ---
 
-## 2. Browser Extension Provider (`window.turq`)
+## 2. SEP-60 Discovery, SEP-43 Provider & Legacy `window.turq`
 
-The Turq Wallet browser extension (Chrome, Brave, Edge, Opera, and Firefox) injects `window.turq` only on top-level (`frameId === 0`) non-opaque `http://` and `https://` frames (skipping injection on disallowed or opaque `"null"` origins such as sandboxed `iframe`s) and dispatches `turq#initialized`:
+The Turq Wallet browser extension (Chrome, Brave, Edge, Opera, and Firefox) operates only on top-level (`frameId === 0`) non-opaque `http://` and `https://` frames (skipping injection on disallowed or opaque `"null"` origins such as sandboxed `iframe`s). It announces a frozen **SEP-60** provider detail alongside the legacy `window.turq` global (`turq#initialized`):
+
+- **SEP-60 handshake:** Listen for `sep0060:announceProvider` before dispatching `sep0060:requestProvider`. Deduplicate by `info.uuid` (rejecting collisions with a different `provider` reference) and match `info.rdns === "xyz.turqwallet"`. Compatible with `@stellar-wallets-kit/sep60` (`Sep60Module`). Render `info.icon` (`96×96` PNG data URI) strictly with `<img>`.
+- **SEP-43 methods on `detail.provider`:**
+  - `getAddress()` -> `{ address, publicKeyHex, network }`
+  - `getNetwork()` -> `{ network, networkPassphrase }` (`"TESTNET"` on Stellar Testnet)
+  - `signTransaction(xdr, opts?)` -> `{ signedTxXdr, signerAddress, minResourceFeeStroops }`
+  - `signAuthEntry(authEntry, opts?)` -> `{ signedAuthEntry, signerAddress, payloadHex, signatureHex }` (`signedAuthEntry` is base64 of the raw 3,309-byte ML-DSA-65 signature for `@stellar/stellar-sdk` `authorizeEntry`)
+  - `signMessage(message, opts?)` -> `{ signedMessage, signerAddress, signatureHex, digestHex, timestamp, publicKeyHex, context, domain, message }` (`signedMessage` is base64 of the raw 3,309-byte signature)
+- **SEP-43 error codes:** `-1` (internal / pending queue cap `-32002`), `-2` (upstream RPC/network), `-3` (invalid request / address or passphrase mismatch), `-4` (user rejected `4001` or disconnected `4100`).
+
+### Legacy `window.turq` Provider (Backwards Compatibility)
+
+For integrations targeting `window.turq` directly or supporting pre-SEP-60 extension installs (such as `v0.1.6`), `window.turq` remains available unchanged:
 
 - `request({ method, params? })` -> raw JSON-RPC dispatch helper
 - `connect({ appName?, onlyIfTrusted? })` -> `{ cAddress, publicKeyHex, network }`

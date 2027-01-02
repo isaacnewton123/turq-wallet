@@ -1,14 +1,31 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  SEP60_ANNOUNCE_PROVIDER,
+  SEP60_REQUEST_PROVIDER,
+  STELLAR_PUBLIC_NETWORK_PASSPHRASE,
+  STELLAR_TESTNET_NETWORK_PASSPHRASE,
+  TURQ_WALLET_ICON_DATA_URI,
+  TURQ_WALLET_NAME,
+  TURQ_WALLET_RDNS,
+  base64ToHex,
   buildCallbackResultUrl,
+  createSep43Error,
+  createSep60Discovery,
   decodeConnectRequestParam,
   encodeConnectPayload,
+  hexToBase64,
   isReservedAdminDomain,
+  isValidSep60IconDataUri,
+  isValidSep60ProviderDetail,
+  isValidSep60Rdns,
+  mapPassphraseToSep43Network,
+  mapTurqRpcErrorToSep43,
   parseValidHttpOrigin,
   resolveOffchainSignMessageDomain,
   resolvePopupReplyTarget,
   validateCallbackUrl,
   validateIncomingPostMessageRequest,
+  type StellarProvider,
   type TurqConnectRequestPayload,
 } from "../turq-connect";
 import { isLoopbackHostname, isLoopbackHttpUrl, isValidHttpEndpointUrl } from "../url-origin";
@@ -420,5 +437,193 @@ describe("Turq Connect protocol & security validation", () => {
     expect(isLoopbackHttpUrl("http://[::1]:4000")).toBe(true);
     expect(isLoopbackHttpUrl("https://api.turqwallet.xyz")).toBe(false);
     expect(isLoopbackHttpUrl("not-a-url")).toBe(false);
+  });
+});
+
+function makeStubStellarProvider(): StellarProvider {
+  return Object.freeze({
+    getAddress: vi.fn(async () => ({ address: "CTURQ" })),
+    getNetwork: vi.fn(async () => ({
+      network: "TESTNET",
+      networkPassphrase: STELLAR_TESTNET_NETWORK_PASSPHRASE,
+    })),
+    signTransaction: vi.fn(async () => ({ signedTxXdr: "AAAA" })),
+    signAuthEntry: vi.fn(async () => ({ signedAuthEntry: "BBBB" })),
+    signMessage: vi.fn(async () => ({ signedMessage: "CCCC" })),
+  });
+}
+
+describe("SEP-60 wallet discovery and SEP-43 helpers", () => {
+  it("embeds a valid 96x96 PNG icon data URI", () => {
+    expect(TURQ_WALLET_ICON_DATA_URI.startsWith("data:image/png;base64,")).toBe(true);
+    const decoded = Buffer.from(
+      TURQ_WALLET_ICON_DATA_URI.slice("data:image/png;base64,".length),
+      "base64",
+    );
+    expect(decoded.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+    expect(decoded.readUInt32BE(16)).toBe(96);
+    expect(decoded.readUInt32BE(20)).toBe(96);
+  });
+
+  it("round-trips hex and base64 cleanly including 3,309-byte ML-DSA-65 signatures", () => {
+    const rawHex = Array.from({ length: 3309 }, (_, i) =>
+      ((i * 37 + 13) & 0xff).toString(16).padStart(2, "0"),
+    ).join("");
+    expect(rawHex).toHaveLength(6618);
+    const b64 = hexToBase64(rawHex);
+    expect(b64).toHaveLength(4412);
+    expect(base64ToHex(b64)).toBe(rawHex);
+    expect(hexToBase64("")).toBe("");
+    expect(base64ToHex("")).toBe("");
+    expect(() => hexToBase64("abc")).toThrow(/invalid hex/i);
+    expect(() => hexToBase64("zzzz")).toThrow(/invalid hex/i);
+  });
+
+  it("maps network passphrases and Turq RPC errors to SEP-43 codes", () => {
+    expect(mapPassphraseToSep43Network(STELLAR_TESTNET_NETWORK_PASSPHRASE)).toBe("TESTNET");
+    expect(mapPassphraseToSep43Network(STELLAR_PUBLIC_NETWORK_PASSPHRASE)).toBe("PUBLIC");
+    expect(mapPassphraseToSep43Network("Custom ; Passphrase", "LOCAL")).toBe("LOCAL");
+
+    const explicit = createSep43Error(-3, "Bad request", ["detail"]);
+    expect(explicit).toBeInstanceOf(Error);
+    expect(explicit.code).toBe(-3);
+    expect(explicit.ext).toEqual(["detail"]);
+    expect(mapTurqRpcErrorToSep43(explicit)).toBe(explicit);
+
+    expect(mapTurqRpcErrorToSep43({ code: 4001, message: "Declined" }).code).toBe(-4);
+    expect(mapTurqRpcErrorToSep43({ code: 4100, message: "Disconnected" }).code).toBe(-4);
+    expect(mapTurqRpcErrorToSep43({ code: -32601, message: "No method" }).code).toBe(-3);
+    expect(mapTurqRpcErrorToSep43({ code: -32602, message: "Invalid params" }).code).toBe(-3);
+    expect(mapTurqRpcErrorToSep43({ code: -32002, message: "Pending" }).code).toBe(-1);
+    expect(mapTurqRpcErrorToSep43({ code: -32603, message: "Internal" }).code).toBe(-1);
+    expect(mapTurqRpcErrorToSep43(new Error("Soroban RPC timeout")).code).toBe(-2);
+    expect(mapTurqRpcErrorToSep43(new Error("Failed to fetch")).code).toBe(-2);
+  });
+
+  it("validates SEP-60 rdns, icon data URIs, and provider details strictly", () => {
+    expect(isValidSep60Rdns(TURQ_WALLET_RDNS)).toBe(true);
+    expect(isValidSep60Rdns("io.example.wallet-1")).toBe(true);
+    expect(isValidSep60Rdns("singlelabel")).toBe(false);
+    expect(isValidSep60Rdns("bad rdns.com")).toBe(false);
+    expect(isValidSep60Rdns("")).toBe(false);
+
+    expect(isValidSep60IconDataUri(TURQ_WALLET_ICON_DATA_URI)).toBe(true);
+    expect(isValidSep60IconDataUri("data:image/svg+xml;base64,PHN2Zz4=")).toBe(true);
+    expect(isValidSep60IconDataUri("https://turqwallet.xyz/icon.png")).toBe(false);
+    expect(isValidSep60IconDataUri("data:text/html,<h1>x</h1>")).toBe(false);
+
+    const provider = makeStubStellarProvider();
+    const validDetail = Object.freeze({
+      info: Object.freeze({
+        uuid: "11111111-1111-4111-8111-111111111111",
+        name: TURQ_WALLET_NAME,
+        icon: TURQ_WALLET_ICON_DATA_URI,
+        rdns: TURQ_WALLET_RDNS,
+        version: "0.1.6",
+      }),
+      provider,
+    });
+    expect(isValidSep60ProviderDetail(validDetail)).toBe(true);
+    expect(
+      isValidSep60ProviderDetail({
+        info: { ...validDetail.info, icon: "https://evil.example/icon.png" },
+        provider,
+      }),
+    ).toBe(false);
+    expect(
+      isValidSep60ProviderDetail({
+        info: { ...validDetail.info, rdns: "invalid" },
+        provider,
+      }),
+    ).toBe(false);
+    expect(
+      isValidSep60ProviderDetail({
+        info: validDetail.info,
+        provider: { getAddress: provider.getAddress },
+      }),
+    ).toBe(false);
+  });
+
+  it("attaches sep0060:announceProvider before requesting, deduplicates uuid, and rejects spoofed collisions", async () => {
+    const callOrder: string[] = [];
+    const listeners = new Map<string, Set<(event: Event) => void>>();
+    const providerA = makeStubStellarProvider();
+    const providerSpoof = makeStubStellarProvider();
+    const detailA = Object.freeze({
+      info: Object.freeze({
+        uuid: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        name: TURQ_WALLET_NAME,
+        icon: TURQ_WALLET_ICON_DATA_URI,
+        rdns: TURQ_WALLET_RDNS,
+        version: "0.1.6",
+      }),
+      provider: providerA,
+    });
+    const detailSpoof = Object.freeze({
+      info: detailA.info,
+      provider: providerSpoof,
+    });
+
+    const target = {
+      addEventListener: (type: string, listener: (event: Event) => void) => {
+        callOrder.push(`add:${type}`);
+        let set = listeners.get(type);
+        if (!set) {
+          set = new Set();
+          listeners.set(type, set);
+        }
+        set.add(listener);
+      },
+      removeEventListener: (type: string, listener: (event: Event) => void) => {
+        listeners.get(type)?.delete(listener);
+      },
+      dispatchEvent: (event: Event) => {
+        callOrder.push(`dispatch:${event.type}`);
+        for (const fn of listeners.get(event.type) ?? []) {
+          fn(event);
+        }
+        return true;
+      },
+    };
+
+    const discovery = createSep60Discovery(target);
+    const updates: number[] = [];
+    const unsubscribe = discovery.subscribe((providers) => {
+      updates.push(providers.length);
+    });
+
+    expect(callOrder).toEqual([
+      `add:${SEP60_ANNOUNCE_PROVIDER}`,
+      `dispatch:${SEP60_REQUEST_PROVIDER}`,
+    ]);
+
+    const announce = (detail: unknown) => {
+      target.dispatchEvent({ type: SEP60_ANNOUNCE_PROVIDER, detail } as unknown as Event);
+    };
+
+    announce(detailA);
+    announce(detailA);
+    announce(detailSpoof);
+
+    expect(discovery.getProviders()).toHaveLength(1);
+    expect(discovery.findByRdns("XYZ.TURQWALLET")?.provider).toBe(providerA);
+    expect(updates).toEqual([1]);
+
+    const immediate = await discovery.waitForProviderByRdns(TURQ_WALLET_RDNS, 20);
+    expect(immediate?.provider).toBe(providerA);
+    unsubscribe();
+    discovery.stop();
+
+    // Late announcement resolution and timeout null check
+    const lateDiscovery = createSep60Discovery(target);
+    const latePromise = lateDiscovery.waitForProviderByRdns(TURQ_WALLET_RDNS, 100);
+    setTimeout(() => announce(detailA), 5);
+    const lateResolved = await latePromise;
+    expect(lateResolved?.provider).toBe(providerA);
+    lateDiscovery.stop();
+
+    const emptyDiscovery = createSep60Discovery({});
+    expect(await emptyDiscovery.waitForProviderByRdns(TURQ_WALLET_RDNS, 10)).toBeNull();
+    emptyDiscovery.stop();
   });
 });

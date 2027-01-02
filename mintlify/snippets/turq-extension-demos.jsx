@@ -1,6 +1,89 @@
+const SEP60_ANNOUNCE_EVENT = "sep0060:announceProvider";
+const SEP60_REQUEST_EVENT = "sep0060:requestProvider";
+const TURQ_WALLET_RDNS = "xyz.turqwallet";
+
+const turqSep60State = {
+  started: false,
+  byUuid: new Map(),
+  subscribers: new Set(),
+};
+
+const isValidSep60Detail = (detail) => {
+  if (!detail || typeof detail !== "object") return false;
+  const info = detail.info;
+  const provider = detail.provider;
+  if (!info || typeof info !== "object" || !provider || typeof provider !== "object") {
+    return false;
+  }
+  if (typeof info.uuid !== "string" || !info.uuid.trim()) return false;
+  if (typeof info.name !== "string" || !info.name.trim()) return false;
+  if (typeof info.rdns !== "string" || !info.rdns.includes(".")) return false;
+  if (
+    typeof info.icon !== "string" ||
+    !/^data:image\/[a-z0-9][a-z0-9!#$&^_.+-]*(?:;[^,]*)?,/i.test(info.icon)
+  ) {
+    return false;
+  }
+  return (
+    typeof provider.getAddress === "function" &&
+    typeof provider.getNetwork === "function" &&
+    typeof provider.signTransaction === "function" &&
+    typeof provider.signAuthEntry === "function" &&
+    typeof provider.signMessage === "function"
+  );
+};
+
+const getTurqSep60Detail = () => {
+  for (const detail of turqSep60State.byUuid.values()) {
+    if (String(detail.info.rdns).toLowerCase() === TURQ_WALLET_RDNS) {
+      return detail;
+    }
+  }
+  return null;
+};
+
+const ensureTurqSep60Discovery = () => {
+  if (typeof window === "undefined") return;
+  if (!turqSep60State.started) {
+    turqSep60State.started = true;
+    window.addEventListener(SEP60_ANNOUNCE_EVENT, (ev) => {
+      const detail = ev && ev.detail;
+      if (!isValidSep60Detail(detail)) return;
+      if (turqSep60State.byUuid.has(detail.info.uuid)) return;
+      turqSep60State.byUuid.set(detail.info.uuid, detail);
+      for (const cb of turqSep60State.subscribers) {
+        try {
+          cb(detail);
+        } catch {
+          // Ignore subscriber errors
+        }
+      }
+    });
+  }
+  window.dispatchEvent(new Event(SEP60_REQUEST_EVENT));
+};
+
+const subscribeTurqSep60 = (cb) => {
+  ensureTurqSep60Discovery();
+  turqSep60State.subscribers.add(cb);
+  return () => {
+    turqSep60State.subscribers.delete(cb);
+  };
+};
+
+const getBase64ByteLength = (b64) => {
+  if (!b64 || typeof b64 !== "string") return 0;
+  try {
+    return atob(b64).length;
+  } catch {
+    return 0;
+  }
+};
+
 export const TurqConnectInline = () => {
   const [providerReady, setProviderReady] = useState(false);
   const [providerVersion, setProviderVersion] = useState(null);
+  const [providerTransport, setProviderTransport] = useState(null);
   const [account, setAccount] = useState(null);
   const [network, setNetwork] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -20,27 +103,36 @@ export const TurqConnectInline = () => {
     let active = true;
 
     const syncFromProvider = () => {
-      if (!window.turq || !window.turq.isTurq) return;
+      const sep60 = getTurqSep60Detail();
+      const hasLegacy = Boolean(window.turq && window.turq.isTurq);
+      if (!sep60 && !hasLegacy) return;
       setProviderReady(true);
-      setProviderVersion(window.turq.version || null);
-      window.turq
-        .getAccount()
-        .then((existing) => {
-          if (!active) return;
-          if (existing && existing.cAddress) {
-            setAccount(existing);
-            window.turq
-              .getNetwork()
-              .then((net) => {
-                if (active && net) setNetwork(net);
-              })
-              .catch(() => {});
-          } else {
-            setAccount(null);
-            setNetwork(null);
-          }
-        })
-        .catch(() => {});
+      setProviderVersion(
+        (sep60 && sep60.info.version) || (hasLegacy && window.turq.version) || null,
+      );
+      setProviderTransport(sep60 ? "SEP-60" : "window.turq");
+      if (hasLegacy) {
+        window.turq
+          .getAccount()
+          .then((existing) => {
+            if (!active) return;
+            if (existing && existing.cAddress) {
+              setAccount(existing);
+              const netPromise = sep60
+                ? sep60.provider.getNetwork()
+                : window.turq.getNetwork();
+              netPromise
+                .then((net) => {
+                  if (active && net) setNetwork(net);
+                })
+                .catch(() => {});
+            } else {
+              setAccount(null);
+              setNetwork(null);
+            }
+          })
+          .catch(() => {});
+      }
     };
 
     const onInit = () => {
@@ -69,8 +161,30 @@ export const TurqConnectInline = () => {
       window.turq.on("disconnect", onDisconnect);
     };
 
+    const unsubscribeSep60 = subscribeTurqSep60((detail) => {
+      if (String(detail.info.rdns).toLowerCase() === TURQ_WALLET_RDNS) {
+        pushLog(
+          "event",
+          "sep0060:announceProvider",
+          String(detail.info.rdns) + " v" + String(detail.info.version || ""),
+        );
+        syncFromProvider();
+      }
+    });
+
+    const initialSep60 = getTurqSep60Detail();
+    if (initialSep60) {
+      pushLog(
+        "event",
+        "sep0060:announceProvider",
+        String(initialSep60.info.rdns) + " v" + String(initialSep60.info.version || ""),
+      );
+      syncFromProvider();
+    }
+
     if (window.turq && window.turq.isTurq) {
-      onInit();
+      if (!initialSep60) onInit();
+      else syncFromProvider();
       attachProviderListeners();
     }
 
@@ -82,7 +196,8 @@ export const TurqConnectInline = () => {
     window.addEventListener("turq#initialized", onWindowInit);
     window.addEventListener("turq:docs-sync", onDocsSync);
     const timer = window.setTimeout(() => {
-      if (active && window.turq && window.turq.isTurq) {
+      if (active) {
+        ensureTurqSep60Discovery();
         syncFromProvider();
         attachProviderListeners();
       }
@@ -90,6 +205,7 @@ export const TurqConnectInline = () => {
 
     return () => {
       active = false;
+      unsubscribeSep60();
       window.clearTimeout(timer);
       window.removeEventListener("turq#initialized", onWindowInit);
       window.removeEventListener("turq:docs-sync", onDocsSync);
@@ -101,30 +217,49 @@ export const TurqConnectInline = () => {
   }, [pushLog]);
 
   const handleConnect = async () => {
-    if (typeof window === "undefined" || !window.turq || !window.turq.isTurq) {
+    const sep60 = getTurqSep60Detail();
+    const hasLegacy = typeof window !== "undefined" && Boolean(window.turq && window.turq.isTurq);
+    if (!sep60 && !hasLegacy) {
       setErrorMsg("Turq Wallet browser extension was not detected in this browser.");
       return;
     }
     setBusy(true);
     setErrorMsg(null);
     try {
-      const acct = await window.turq.connect({ appName: "Turq Docs" });
-      const net = await window.turq.getNetwork();
+      let acct;
+      let net;
+      if (sep60) {
+        const res = await sep60.provider.getAddress();
+        acct = {
+          cAddress: res.address,
+          publicKeyHex: res.publicKeyHex || "",
+          network: res.network || "stellar:testnet",
+        };
+        net = await sep60.provider.getNetwork();
+        pushLog("rpc", "sep60.getAddress()", acct.cAddress);
+      } else {
+        acct = await window.turq.connect({ appName: "Turq Docs" });
+        net = await window.turq.getNetwork();
+        pushLog("rpc", "connect()", acct.cAddress);
+      }
       setAccount(acct);
       setNetwork(net);
-      pushLog("rpc", "connect()", acct.cAddress);
       window.dispatchEvent(new CustomEvent("turq:docs-sync"));
     } catch (err) {
       const msg = err && err.message ? err.message : "Connection declined.";
       setErrorMsg(msg);
-      pushLog("error", "connect()", msg);
+      pushLog("error", sep60 ? "sep60.getAddress()" : "connect()", msg);
     } finally {
       setBusy(false);
     }
   };
 
   const handleDisconnect = async () => {
-    if (typeof window === "undefined" || !window.turq || !window.turq.isTurq) return;
+    if (typeof window === "undefined" || !window.turq || !window.turq.isTurq) {
+      setAccount(null);
+      setNetwork(null);
+      return;
+    }
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -167,7 +302,10 @@ export const TurqConnectInline = () => {
             }
           />
           {providerReady
-            ? "Extension detected (v" + String(providerVersion || "?") + ")"
+            ? "Extension detected (v" +
+              String(providerVersion || "?") +
+              (providerTransport ? " · " + providerTransport : "") +
+              ")"
             : "Extension not detected"}
         </span>
       </div>
@@ -298,21 +436,33 @@ export const TurqSignMessageInline = () => {
     let active = true;
 
     const syncFromProvider = () => {
-      if (!window.turq || !window.turq.isTurq) return;
+      const sep60 = getTurqSep60Detail();
+      const hasLegacy = Boolean(window.turq && window.turq.isTurq);
+      if (!sep60 && !hasLegacy) return;
       setProviderReady(true);
-      window.turq
-        .getAccount()
-        .then((existing) => {
-          if (active) setAccount(existing && existing.cAddress ? existing : null);
-        })
-        .catch(() => {});
+      if (hasLegacy) {
+        window.turq
+          .getAccount()
+          .then((existing) => {
+            if (active) setAccount(existing && existing.cAddress ? existing : null);
+          })
+          .catch(() => {});
+      }
     };
 
     const onDisconnect = () => setAccount(null);
     const onChange = () => syncFromProvider();
 
-    if (window.turq && window.turq.isTurq) {
+    const unsubscribeSep60 = subscribeTurqSep60((detail) => {
+      if (String(detail.info.rdns).toLowerCase() === TURQ_WALLET_RDNS) {
+        syncFromProvider();
+      }
+    });
+
+    if (getTurqSep60Detail() || (window.turq && window.turq.isTurq)) {
       syncFromProvider();
+    }
+    if (window.turq && window.turq.isTurq) {
       window.turq.on("accountsChanged", onChange);
       window.turq.on("disconnect", onDisconnect);
     }
@@ -328,11 +478,15 @@ export const TurqSignMessageInline = () => {
     window.addEventListener("turq#initialized", onInit);
     window.addEventListener("turq:docs-sync", onChange);
     const timer = window.setTimeout(() => {
-      if (active && window.turq && window.turq.isTurq) syncFromProvider();
+      if (active) {
+        ensureTurqSep60Discovery();
+        syncFromProvider();
+      }
     }, 1000);
 
     return () => {
       active = false;
+      unsubscribeSep60();
       window.clearTimeout(timer);
       window.removeEventListener("turq#initialized", onInit);
       window.removeEventListener("turq:docs-sync", onChange);
@@ -344,7 +498,9 @@ export const TurqSignMessageInline = () => {
   }, []);
 
   const handleSign = async () => {
-    if (typeof window === "undefined" || !window.turq || !window.turq.isTurq) {
+    const sep60 = getTurqSep60Detail();
+    const hasLegacy = typeof window !== "undefined" && Boolean(window.turq && window.turq.isTurq);
+    if (!sep60 && !hasLegacy) {
       setErrorMsg("Turq Wallet browser extension was not detected in this browser.");
       return;
     }
@@ -354,14 +510,25 @@ export const TurqSignMessageInline = () => {
     try {
       let current = account;
       if (!current || !current.cAddress) {
-        current = await window.turq.connect({ appName: "Turq Docs" });
+        if (sep60) {
+          const res = await sep60.provider.getAddress();
+          current = {
+            cAddress: res.address,
+            publicKeyHex: res.publicKeyHex || "",
+            network: res.network || "stellar:testnet",
+          };
+        } else {
+          current = await window.turq.connect({ appName: "Turq Docs" });
+        }
         setAccount(current);
         window.dispatchEvent(new CustomEvent("turq:docs-sync"));
       }
-      const proof = await window.turq.signMessage(message, {
-        appName: "Turq Docs",
-        summary: "Sign test message on docs.turqwallet.xyz",
-      });
+      const proof = sep60
+        ? await sep60.provider.signMessage(message, { address: current.cAddress })
+        : await window.turq.signMessage(message, {
+            appName: "Turq Docs",
+            summary: "Sign test message on docs.turqwallet.xyz",
+          });
       setResult(proof);
     } catch (err) {
       setErrorMsg(err && err.message ? err.message : "Message signing declined.");
@@ -442,8 +609,13 @@ export const TurqSignMessageInline = () => {
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold text-zinc-900 dark:text-zinc-100">
-                Signed ({String((result.signatureHex || "").length / 2)} bytes ·{" "}
-                {result.context || "turq:message:v1"})
+                Signed (
+                {String(
+                  result.signatureHex
+                    ? result.signatureHex.length / 2
+                    : getBase64ByteLength(result.signedMessage),
+                )}{" "}
+                bytes · {result.context || "turq:message:v1"})
               </span>
               <button
                 type="button"
@@ -487,20 +659,24 @@ export const TurqSignTransactionInline = () => {
     let active = true;
 
     const syncFromProvider = () => {
-      if (!window.turq || !window.turq.isTurq) return;
+      const sep60 = getTurqSep60Detail();
+      const hasLegacy = Boolean(window.turq && window.turq.isTurq);
+      if (!sep60 && !hasLegacy) return;
       setProviderReady(true);
-      window.turq
-        .getAccount()
-        .then((existing) => {
-          if (!active) return;
-          if (existing && existing.cAddress) {
-            setAccount(existing);
-            setRecipient((cur) => cur || existing.cAddress);
-          } else {
-            setAccount(null);
-          }
-        })
-        .catch(() => {});
+      if (hasLegacy) {
+        window.turq
+          .getAccount()
+          .then((existing) => {
+            if (!active) return;
+            if (existing && existing.cAddress) {
+              setAccount(existing);
+              setRecipient((cur) => cur || existing.cAddress);
+            } else {
+              setAccount(null);
+            }
+          })
+          .catch(() => {});
+      }
     };
 
     const onDisconnect = () => {
@@ -510,8 +686,16 @@ export const TurqSignTransactionInline = () => {
     };
     const onChange = () => syncFromProvider();
 
-    if (window.turq && window.turq.isTurq) {
+    const unsubscribeSep60 = subscribeTurqSep60((detail) => {
+      if (String(detail.info.rdns).toLowerCase() === TURQ_WALLET_RDNS) {
+        syncFromProvider();
+      }
+    });
+
+    if (getTurqSep60Detail() || (window.turq && window.turq.isTurq)) {
       syncFromProvider();
+    }
+    if (window.turq && window.turq.isTurq) {
       window.turq.on("accountsChanged", onChange);
       window.turq.on("disconnect", onDisconnect);
     }
@@ -527,11 +711,15 @@ export const TurqSignTransactionInline = () => {
     window.addEventListener("turq#initialized", onInit);
     window.addEventListener("turq:docs-sync", onChange);
     const timer = window.setTimeout(() => {
-      if (active && window.turq && window.turq.isTurq) syncFromProvider();
+      if (active) {
+        ensureTurqSep60Discovery();
+        syncFromProvider();
+      }
     }, 1000);
 
     return () => {
       active = false;
+      unsubscribeSep60();
       window.clearTimeout(timer);
       window.removeEventListener("turq#initialized", onInit);
       window.removeEventListener("turq:docs-sync", onChange);
@@ -560,7 +748,9 @@ export const TurqSignTransactionInline = () => {
   const isValidStellarAddress = (addr) => /^[GC][A-Z2-7]{55}$/.test(String(addr || "").trim());
 
   const handlePrepareAndSign = async () => {
-    if (typeof window === "undefined" || !window.turq || !window.turq.isTurq) {
+    const sep60 = getTurqSep60Detail();
+    const hasLegacy = typeof window !== "undefined" && Boolean(window.turq && window.turq.isTurq);
+    if (!sep60 && !hasLegacy) {
       setErrorMsg("Turq Wallet browser extension was not detected in this browser.");
       return;
     }
@@ -571,7 +761,16 @@ export const TurqSignTransactionInline = () => {
     try {
       let current = account;
       if (!current || !current.cAddress) {
-        current = await window.turq.connect({ appName: "Turq Docs" });
+        if (sep60) {
+          const res = await sep60.provider.getAddress();
+          current = {
+            cAddress: res.address,
+            publicKeyHex: res.publicKeyHex || "",
+            network: res.network || "stellar:testnet",
+          };
+        } else {
+          current = await window.turq.connect({ appName: "Turq Docs" });
+        }
         setAccount(current);
         window.dispatchEvent(new CustomEvent("turq:docs-sync"));
       }
@@ -609,11 +808,16 @@ export const TurqSignTransactionInline = () => {
       }
 
       setBusyStep("Approve and sign in Turq Wallet...");
-      const signed = await window.turq.signTransaction(prepJson.unsigned_tx_xdr, {
-        appName: "Turq Docs",
-        networkPassphrase: PASSPHRASE,
-        summary: "Send " + amount.trim() + " XLM from Turq Docs",
-      });
+      const signed = sep60
+        ? await sep60.provider.signTransaction(prepJson.unsigned_tx_xdr, {
+            networkPassphrase: PASSPHRASE,
+            address: current.cAddress,
+          })
+        : await window.turq.signTransaction(prepJson.unsigned_tx_xdr, {
+            appName: "Turq Docs",
+            networkPassphrase: PASSPHRASE,
+            summary: "Send " + amount.trim() + " XLM from Turq Docs",
+          });
       setSignedTx(signed);
       setRecipient(target);
     } catch (err) {
@@ -624,14 +828,15 @@ export const TurqSignTransactionInline = () => {
   };
 
   const handleBroadcast = async () => {
-    if (!signedTx || !signedTx.signedXdr) return;
+    const signedXdr = signedTx && (signedTx.signedTxXdr || signedTx.signedXdr);
+    if (!signedXdr) return;
     setBusyStep("Broadcasting sponsored transaction...");
     setErrorMsg(null);
     try {
       const res = await fetch(API_URL + "/api/v1/tx/sponsor", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ signed_tx_xdr: signedTx.signedXdr }),
+        body: JSON.stringify({ signed_tx_xdr: signedXdr }),
       });
       const rawText = await res.text();
       let body = {};

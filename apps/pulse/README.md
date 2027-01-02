@@ -4,7 +4,7 @@ Standalone Stellar Protocol 30 savings vault app for Native XLM SAC and Circle U
 
 - Live URL: [https://pulse.turqwallet.xyz](https://pulse.turqwallet.xyz)
 - Contract ID: `CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT`
-- Wallet connectivity: `window.turq` browser extension provider, with fallback to `https://app.turqwallet.xyz` popups
+- Wallet connectivity: **SEP-60** (`xyz.turqwallet`) browser extension discovery first, with fallback to legacy `window.turq` (`v0.1.6`) and `https://app.turqwallet.xyz` popups
 
 ## Environment variables
 

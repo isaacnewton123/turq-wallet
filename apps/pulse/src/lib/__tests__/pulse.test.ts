@@ -19,7 +19,19 @@ import {
   NATIVE_XLM_SAC_TESTNET,
   stellarExpertTxUrl,
 } from "../constants";
-import { connectWallet } from "../turq-wallet-client";
+import {
+  connectWallet,
+  isExtensionInstalled,
+  signPulseTransaction,
+  waitForExtensionProvider,
+} from "../turq-wallet-client";
+import {
+  SEP60_ANNOUNCE_PROVIDER,
+  SEP60_REQUEST_PROVIDER,
+  TURQ_WALLET_ICON_DATA_URI,
+  TURQ_WALLET_NAME,
+  TURQ_WALLET_RDNS,
+} from "@turq/wallet-core/turq-connect";
 
 describe("TurqPulse savings helpers", () => {
   afterEach(() => {
@@ -654,6 +666,177 @@ describe("TurqPulse savings helpers", () => {
       expect(formatTransactionError(abortErr).message).toBe(
         "Something went wrong while processing your transaction. Please try again.",
       );
+    }
+  });
+
+  it("discovers, connects, and signs via SEP-60 first and falls back to window.turq for v0.1.6", async () => {
+    const createWindowTarget = () => {
+      const listeners = new Map<string, Set<(event: Event) => void>>();
+      return {
+        listeners,
+        win: {
+          location: { origin: "https://pulse.turqwallet.xyz", hostname: "pulse.turqwallet.xyz" },
+          addEventListener: vi.fn((type: string, cb: (event: Event) => void) => {
+            let set = listeners.get(type);
+            if (!set) {
+              set = new Set();
+              listeners.set(type, set);
+            }
+            set.add(cb);
+          }),
+          removeEventListener: vi.fn((type: string, cb: (event: Event) => void) => {
+            listeners.get(type)?.delete(cb);
+          }),
+          dispatchEvent: vi.fn((event: Event) => {
+            for (const fn of listeners.get(event.type) ?? []) {
+              fn(event);
+            }
+            return true;
+          }),
+        } as Record<string, unknown>,
+      };
+    };
+
+    const makeDetail = (overrides?: {
+      getAddress?: ReturnType<typeof vi.fn>;
+      signTransaction?: ReturnType<typeof vi.fn>;
+    }) =>
+      Object.freeze({
+        info: Object.freeze({
+          uuid: "12345678-1234-4234-8234-1234567890ab",
+          name: TURQ_WALLET_NAME,
+          icon: TURQ_WALLET_ICON_DATA_URI,
+          rdns: TURQ_WALLET_RDNS,
+          version: "0.1.6",
+        }),
+        provider: Object.freeze({
+          getAddress:
+            overrides?.getAddress ??
+            vi.fn(async () => ({
+              address: "CSEP60ACCOUNT",
+              publicKeyHex: "ab".repeat(32),
+              network: "stellar:testnet",
+            })),
+          getNetwork: vi.fn(async () => ({
+            network: "TESTNET",
+            networkPassphrase: "Test SDF Network ; September 2015",
+          })),
+          signTransaction:
+            overrides?.signTransaction ??
+            vi.fn(async () => ({
+              signedTxXdr: "AAAA_SEP60_SIGNED",
+              signerAddress: "CSEP60ACCOUNT",
+              minResourceFeeStroops: "32100",
+            })),
+          signAuthEntry: vi.fn(async () => ({ signedAuthEntry: "AAAA" })),
+          signMessage: vi.fn(async () => ({ signedMessage: "BBBB" })),
+        }),
+      });
+
+    try {
+      // 1. SEP-60-only environment (no window.turq)
+      const sep60Only = createWindowTarget();
+      const sep60Detail = makeDetail();
+      sep60Only.win.addEventListener = vi.fn((type: string, cb: (event: Event) => void) => {
+        let set = sep60Only.listeners.get(type);
+        if (!set) {
+          set = new Set();
+          sep60Only.listeners.set(type, set);
+        }
+        set.add(cb);
+      });
+      vi.stubGlobal("window", sep60Only.win);
+
+      expect(isExtensionInstalled()).toBe(false);
+      (sep60Only.win.dispatchEvent as ReturnType<typeof vi.fn>).mockImplementation(
+        (event: Event) => {
+          for (const fn of sep60Only.listeners.get(event.type) ?? []) {
+            fn(event);
+          }
+          if (event.type === SEP60_REQUEST_PROVIDER) {
+            for (const fn of sep60Only.listeners.get(SEP60_ANNOUNCE_PROVIDER) ?? []) {
+              fn({ type: SEP60_ANNOUNCE_PROVIDER, detail: sep60Detail } as unknown as Event);
+            }
+          }
+          return true;
+        },
+      );
+
+      expect(await waitForExtensionProvider(50)).toBe(true);
+      expect(isExtensionInstalled()).toBe(true);
+      await expect(connectWallet("extension")).resolves.toEqual({
+        cAddress: "CSEP60ACCOUNT",
+        publicKeyHex: "ab".repeat(32),
+        network: "stellar:testnet",
+      });
+      await expect(
+        signPulseTransaction({
+          mode: "extension",
+          unsignedXdr: "AAAA_UNSIGNED",
+          summary: "Deposit 1 XLM",
+          address: "CSEP60ACCOUNT",
+        }),
+      ).resolves.toEqual({
+        cAddress: "CSEP60ACCOUNT",
+        signedXdr: "AAAA_SEP60_SIGNED",
+        minResourceFeeStroops: "32100",
+      });
+
+      // 2. Both SEP-60 and window.turq present -> SEP-60 preferred
+      const legacyConnect = vi.fn(async () => ({
+        cAddress: "CLEGACY",
+        publicKeyHex: "cd".repeat(32),
+        network: "stellar:testnet",
+      }));
+      const legacySign = vi.fn(async () => ({
+        cAddress: "CLEGACY",
+        signedXdr: "AAAA_LEGACY",
+        minResourceFeeStroops: "100",
+      }));
+      const both = createWindowTarget();
+      both.win.turq = { isTurq: true, connect: legacyConnect, signTransaction: legacySign };
+      const preferredDetail = makeDetail();
+      vi.stubGlobal("window", both.win);
+      (both.win.dispatchEvent as ReturnType<typeof vi.fn>).mockImplementation((event: Event) => {
+        if (event.type === SEP60_REQUEST_PROVIDER) {
+          for (const fn of both.listeners.get(SEP60_ANNOUNCE_PROVIDER) ?? []) {
+            fn({ type: SEP60_ANNOUNCE_PROVIDER, detail: preferredDetail } as unknown as Event);
+          }
+        }
+        return true;
+      });
+      const connectedBoth = await connectWallet("extension");
+      expect(connectedBoth.cAddress).toBe("CSEP60ACCOUNT");
+      expect(legacyConnect).not.toHaveBeenCalled();
+      await signPulseTransaction({
+        mode: "extension",
+        unsignedXdr: "AAAA_UNSIGNED",
+        summary: "Deposit",
+        address: "CSEP60ACCOUNT",
+      });
+      expect(legacySign).not.toHaveBeenCalled();
+
+      // 3. Legacy window.turq-only environment (live Microsoft Edge v0.1.6 fallback)
+      const legacyOnly = createWindowTarget();
+      legacyOnly.win.turq = {
+        isTurq: true,
+        connect: legacyConnect,
+        signTransaction: legacySign,
+      };
+      vi.stubGlobal("window", legacyOnly.win);
+      expect(isExtensionInstalled()).toBe(true);
+      await expect(connectWallet("extension")).resolves.toMatchObject({ cAddress: "CLEGACY" });
+      await expect(
+        signPulseTransaction({
+          mode: "extension",
+          unsignedXdr: "AAAA_UNSIGNED",
+          summary: "Deposit",
+        }),
+      ).resolves.toMatchObject({ signedXdr: "AAAA_LEGACY" });
+      expect(legacyConnect).toHaveBeenCalledTimes(1);
+      expect(legacySign).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });

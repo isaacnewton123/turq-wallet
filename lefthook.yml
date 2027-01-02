@@ -45,6 +45,7 @@ pre-commit:
     scripts-test:
       glob:
         - ".github/release-governance.json"
+        - "scripts/publish-edge-addon.mjs"
         - "scripts/sync-release-governance.mjs"
         - "scripts/verify-api-docs-parity.mjs"
         - "scripts/verify-bundle-guardrails.mjs"
